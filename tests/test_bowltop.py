@@ -1670,6 +1670,10 @@ class Fishing(unittest.TestCase):
         src = RealSource()
         first = next(p.name for p in src.sample().procs if p.pid == 1)
         lone = "고아" if first in ("launchd", "systemd", "init") else ""        # Containers often have nothing that adopts orphans
+        if sys.platform == "linux":
+            from src.linux import cared
+            if any(cared(line.partition("::")[2], 0) for line in Path("/proc/self/cgroup").read_text().splitlines()):
+                lone = ""                                                       # Started inside a systemd service, as on GitHub: systemd looks after it
         out = subprocess.run(["/bin/sh", "-c", "exec 2>/dev/null; sleep 300 >/dev/null & echo $!"], capture_output=True, text=True, preexec_fn=os.setpgrp)
         pid = int(out.stdout)
         self.addCleanup(finish_off, pid)
@@ -3171,7 +3175,8 @@ class Insides(unittest.TestCase):
                 spent = subprocess.run(["ps", "-o", "time=", "-p", str(child.pid)], capture_output=True, text=True).stdout.strip()
                 self.assertAlmostEqual(used, sum(float(x) * 60 ** i for i, x in enumerate(reversed(spent.split(":")))), delta=0.1)
                 self.assertGreater(wrote, 15_000_000)
-                self.assertTrue(0 < watts < 60 or inside.kind == 4, watts)
+                virtual = subprocess.run(["sysctl", "-n", "kern.hv_vmm_present"], capture_output=True, text=True).stdout.strip() == "1"        # Power isn't measured there, as on GitHub
+                self.assertTrue(0 < watts < 60 or not watts and (virtual or inside.kind == 4), watts)
             finally:
                 child.kill()
                 child.wait()
