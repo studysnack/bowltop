@@ -13,15 +13,47 @@ Find the ones that were left behind or are eating your CPU, and close them.</p>
 
 ![Finding a forgotten dev server and closing it](pictures/en/demo.gif)
 
-## Try it
+## Install
+
+**macOS**
+
+```bash
+brew install studysnack/tap/bowltop
+```
+
+**Debian, Ubuntu**
+
+```bash
+curl -fLO https://github.com/studysnack/bowltop/releases/download/v0.1.0/bowltop_0.1.0_all.deb
+sudo apt install ./bowltop_0.1.0_all.deb
+```
+
+**Fedora, Rocky**
+
+```bash
+sudo dnf install https://github.com/studysnack/bowltop/releases/download/v0.1.0/bowltop-0.1.0-1.noarch.rpm
+```
+
+**Windows**: download the zip from [Releases](https://github.com/studysnack/bowltop/releases/latest), unpack it and run `bowltop.exe` in a terminal. It doesn't need Python.
+
+Then start it. `bowl` is the same command, only shorter.
+
+```bash
+bowltop --demo    # fake programs, nothing real is touched
+bowltop           # your real programs
+```
+
+<details>
+<summary>Run it without installing</summary>
+
+All you need is Python 3.9 or newer. On Windows, type `py` instead of `python3`.
 
 ```bash
 git clone https://github.com/studysnack/bowltop && cd bowltop
-python3 bowltop.py --demo    # fake programs, nothing real is touched
-python3 bowltop.py           # your real programs
+python3 bowltop.py --demo
 ```
 
-All you need is Python 3.9 or newer. On Windows, type `py` instead of `python3`.
+</details>
 
 ## What it's good for
 
@@ -76,7 +108,7 @@ Press `w`. bowltop says what is short, who is using it and what you can do about
 
 ## Show only this
 
-Pick a fish and press `o`, or press `o` first and type a name, a port or a folder. You can also start that way: `python3 bowltop.py --only claude,node`, or `--only .` for this folder.
+Pick a fish and press `o`, or press `o` first and type a name, a port or a folder. You can also start that way: `bowltop --only claude,node`, or `--only .` for this folder.
 
 A name that isn't running yet is fine. bowltop waits and shows it when it starts. When it's done, you see how long it took and whether that was faster than last time.
 

@@ -13,15 +13,47 @@
 
 ![잊고 있던 개발 서버를 찾아 끄기](pictures/ko/demo.gif)
 
-## 써 보기
+## 설치
+
+**macOS**
+
+```bash
+brew install studysnack/tap/bowltop
+```
+
+**데비안, 우분투**
+
+```bash
+curl -fLO https://github.com/studysnack/bowltop/releases/download/v0.1.0/bowltop_0.1.0_all.deb
+sudo apt install ./bowltop_0.1.0_all.deb
+```
+
+**페도라, 로키**
+
+```bash
+sudo dnf install https://github.com/studysnack/bowltop/releases/download/v0.1.0/bowltop-0.1.0-1.noarch.rpm
+```
+
+**윈도우**: [Releases](https://github.com/studysnack/bowltop/releases/latest)에서 zip을 받아 풀고, 터미널에서 `bowltop.exe`를 켭니다. 파이썬이 없어도 됩니다.
+
+이제 켜면 됩니다. `bowl`이라고 짧게 쳐도 같습니다.
+
+```bash
+bowltop --demo    # 가짜 프로그램으로 연습. 진짜는 건드리지 않음
+bowltop           # 진짜 프로그램
+```
+
+<details>
+<summary>설치하지 않고 써 보기</summary>
+
+파이썬 3.9 이상만 있으면 됩니다. 윈도우에서는 `python3` 대신 `py`라고 치세요.
 
 ```bash
 git clone https://github.com/studysnack/bowltop && cd bowltop
-python3 bowltop.py --demo    # 가짜 프로그램으로 연습. 진짜는 건드리지 않음
-python3 bowltop.py           # 진짜 프로그램
+python3 bowltop.py --demo
 ```
 
-파이썬 3.9 이상만 있으면 됩니다. 윈도우에서는 `python3` 대신 `py`라고 치세요.
+</details>
 
 ## 이럴 때 쓰세요
 
@@ -76,7 +108,7 @@ python3 bowltop.py           # 진짜 프로그램
 
 ## 이것만 보기
 
-물고기를 고르고 `o`를 누르거나, `o`를 먼저 누르고 이름, 포트, 폴더를 적습니다. 켤 때부터 정할 수도 있습니다. `python3 bowltop.py --only claude,node`, 지금 폴더만 보려면 `--only .`입니다.
+물고기를 고르고 `o`를 누르거나, `o`를 먼저 누르고 이름, 포트, 폴더를 적습니다. 켤 때부터 정할 수도 있습니다. `bowltop --only claude,node`, 지금 폴더만 보려면 `--only .`입니다.
 
 아직 안 켠 이름도 됩니다. 기다렸다가 켜지면 보여 주고, 끝나면 얼마나 걸렸는지와 지난번보다 빨라졌는지 알려 줍니다.
 

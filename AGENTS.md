@@ -156,7 +156,8 @@ The version is written in one place, `VERSION` in `src/__init__.py`, and `CHANGE
 | `packaging/winget.py`, `.github/workflows/winget.yml` | Tests the winget manifest on real Windows, then submits it |
 
 - Installed, run and removed in ARM containers on 2026-12-25: the deb on Debian 12 and Ubuntu 22.04, 24.04 and 26.04, the rpm on Fedora 45 and Rocky 9, brew with Homebrew on Linux. The Windows zip was built and run under Wine. The winget manifest was only checked against its schema.
-- Not tried yet: brew on a Mac, installing with winget, the zip for x64 Windows, and the release workflow itself.
+- v0.1.0 was published on 2026-12-25. The release workflow passed, both Windows zips started on real Windows there, and `brew install studysnack/tap/bowltop` works on an Apple chip Mac. Not working yet: winget. Not tried yet: the PPA and Copr.
+- The install commands in both READMEs name the version. Change them after each release, once the new files can be downloaded.
 - A new module in `src/` goes into the packages by itself. If you add another folder inside it, change `nfpm.yaml`, `bowltop.spec` and `debian/rules`. If a file that isn't `.py` is needed at run time, change all of `build.sh`, `nfpm.yaml`, `bowltop.rb` and `windows.py`.
 
 ## Traps already stepped on
