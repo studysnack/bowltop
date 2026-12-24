@@ -2,7 +2,7 @@
 
 Bug reports, ideas and pull requests are welcome, in English or Korean. 한국어로 쓰셔도 됩니다.
 
-The most useful thing right now is a report from a **real Windows PC** or a **Linux desktop**. So far those were only tested in Wine and in containers.
+The most useful thing right now is a report from a **real Windows PC** or a **Linux desktop**. The tests pass on both, but nobody has seen the real screen there yet, only in Wine and in containers.
 
 ## Reporting a problem
 

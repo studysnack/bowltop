@@ -132,7 +132,7 @@ The mouse works too: click a fish, a line in a list, or a hint at the bottom. Pr
 | `--lang en` | language, `en` or `ko`. Follows your system by default |
 | `--dots braille` | if the fish look like broken boxes |
 | `--no-mouse` | leave the mouse to the terminal, for selecting text |
-| `--every 5`, `--fps 8` | update less often. By default it used about 10% of one core on an Apple M5, not counting system tools it calls such as `ps` |
+| `--every 5`, `--fps 8` | update less often. By default it used about 7% of one core on an Apple M5, not counting system tools it calls such as `ps` |
 
 </details>
 
@@ -166,8 +166,8 @@ Both are built on first use and need the Xcode command line tools.
 **How far it was tested**
 
 - **macOS**: used every day.
-- **Linux**: every test and the real screen ran in Debian and Alpine containers, but not yet on a desktop.
-- **Windows**: the tests and the real screen ran in Wine, but **not yet on a real Windows PC**. If you try it, please tell me how it went.
+- **Linux**: the tests pass on Ubuntu, and the real screen ran in Debian and Alpine containers, but not yet on a desktop.
+- **Windows**: the tests pass on Windows Server 2025, but the real screen was only seen in Wine, **not yet on a real Windows PC**. If you try it, please tell me how it went.
 
 On Linux, undoing "slow down" usually needs admin rights, so bowltop asks before slowing something down.
 

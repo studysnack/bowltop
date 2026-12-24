@@ -123,10 +123,10 @@ python3 tools/measure.py cost        # CPU and memory
 - Look at 80×24, 120×30 and 180×48, and at `?` (guide), `r` (look back), `t` (family tree) and `x` (kill list) as well.
 - Reference for `noise` (real processes, 110×32): about 500 cells changing per second, 11 flickering, 28 text cells. Before movement was reduced it was 2239, 78 and 301. Real processes vary from moment to moment, so leave out `--real` when comparing before and after a change.
 - `crowd` is 0 pairs in `solid` and `quarter`. In `sixth`, 4 pairs overlap by one row at 80×24.
-- `cost` is about 10% of one core and 50 MB at 120×36.
+- `cost` is about 7% of one core and 40 MB at 120×36.
 - Check Linux with Docker: `docker run --rm --init -v "$PWD":/app:ro -w /app -e PYTHONDONTWRITEBYTECODE=1 python:3.13-alpine python3 -m unittest`
-- Windows was checked with Wine in a container: Wine 12 on `debian:sid-slim`, with Python for Windows ARM (the embed zip from python.org, with `python312._pth` deleted), run with `LANG=C.UTF-8`. For building packages, `pythonarm64` from nuget is easier because it includes pip. Wine 10 in Debian 13 hangs while starting on an M5. Wine has no command line lookup, thread states or disk amounts, so it can differ from real Windows.
-- `.github/workflows/test.yml` runs the tests on all three systems for pushes to main and for PRs. It has never run yet.
+- The Windows screen was checked with Wine in a container: Wine 12 on `debian:sid-slim`, with Python for Windows ARM (the embed zip from python.org, with `python312._pth` deleted), run with `LANG=C.UTF-8`. For building packages, `pythonarm64` from nuget is easier because it includes pip. Wine 10 in Debian 13 hangs while starting on an M5. Wine has no command line lookup, thread states or disk amounts, so it can differ from real Windows.
+- `.github/workflows/test.yml` runs the tests on all three systems for pushes to main and for PRs, with Python 3.9 and 3.15. All of them passed on 2026-12-25. Its computers differ from a real one: Linux runs everything inside a systemd service, macOS is a virtual machine without power readings, and both can be slow, so don't measure time only once.
 - Leftover `__pycache__` can mix in old art. If something looks odd, delete it and look again.
 
 The README pictures are in `pictures/`, and all but the menu bar one (`bar.png`) are made again with this command. Run it when the look of the screen changes. It takes about a minute and a half.
@@ -155,7 +155,7 @@ The version is written in one place, `VERSION` in `src/__init__.py`, and `CHANGE
 | `packaging/publish.py` | The filled-in formula and winget manifest into `dist/publish/` |
 | `packaging/winget.py`, `.github/workflows/winget.yml` | Tests the winget manifest on real Windows, then submits it |
 
-- Installed, run and removed in containers on 2026-12-25: the deb on Debian 12 and Ubuntu 22.04, the rpm on Fedora 45 and Rocky 9, brew with Homebrew on Linux. The Windows zip was built and run under Wine. The winget manifest was only checked against its schema.
+- Installed, run and removed in ARM containers on 2026-12-25: the deb on Debian 12 and Ubuntu 22.04, 24.04 and 26.04, the rpm on Fedora 45 and Rocky 9, brew with Homebrew on Linux. The Windows zip was built and run under Wine. The winget manifest was only checked against its schema.
 - Not tried yet: brew on a Mac, installing with winget, the zip for x64 Windows, and the release workflow itself.
 - A new module in `src/` goes into the packages by itself. If you add another folder inside it, change `nfpm.yaml`, `bowltop.spec` and `debian/rules`. If a file that isn't `.py` is needed at run time, change all of `build.sh`, `nfpm.yaml`, `bowltop.rb` and `windows.py`.
 
@@ -178,7 +178,7 @@ The version is written in one place, `VERSION` in `src/__init__.py`, and `CHANGE
 - How `quarter` looks in the Mac's own Terminal. Only checked, under the same conditions, that no braille comes out.
 - How `sixth` looks in iTerm.
 - The opened menu of the menu bar aquarium. Only seen as an image file.
-- A real Windows computer and a Linux desktop. Notifications (`notify`) haven't been shown on either.
+- The screen on a real Windows computer and on a Linux desktop. Only the tests ran on real Windows. Notifications (`notify`) haven't been shown on either.
 - Killing on Windows by asking a window to close (`WM_CLOSE`). Only programs without a window have been killed.
 
 ## Worth trying next
