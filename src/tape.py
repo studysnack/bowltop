@@ -164,11 +164,11 @@ class Tape:
             tide = [t * 0.93 + rng.gauss(0, 0.12) for t in tide]
             calm = 0.3 + 0.7 * max(0.0, 1 - back / 6) ** 2
             procs = [replace(p, cpu=max(0.0, p.cpu * (calm + 0.15 * tide[k % 4]))) for k, p in enumerate(sample.procs) if p.start < at]
-            for name, middle, half, many, load in (("clang", 19, 2.2, 7, 96), ("mds_stores", 34, 1.4, 1, 310), ("ffmpeg", 41, 0.9, 1, 620)):
-                swell = min(1.0, 2.5 * (1 - abs(back - middle) / half) + 0.15)
+            for name, middle, half, many, load in (("clang", 19, 4.2, 7, 96), ("mds_stores", 32, 2.6, 1, 310), ("ffmpeg", 40, 2.8, 1, 620)):
                 if abs(back - middle) < half:
+                    swell = math.cos((back - middle) / half * math.pi / 2) ** 2          # Rises and falls gently, so the surface is a round wave
                     path = f"/usr/bin/{name}" if name != "ffmpeg" else "/opt/homebrew/bin/ffmpeg"
-                    procs += [Proc(9000 + middle * 10 + k, 1, self.uid, 260_000, load * swell * rng.uniform(0.9, 1.04), "R", now - (middle + half) * 60 - 5, path, name, name, watts=load * swell * 0.06) for k in range(many)]
+                    procs += [Proc(9000 + middle * 10 + k, 1, self.uid, 260_000, load * swell * rng.uniform(0.97, 1.0), "R", now - (middle + half) * 60 - 5, path, name, name, watts=load * swell * 0.06) for k in range(many)]
             self.add(replace(sample, procs=procs), at)
 
 
@@ -225,7 +225,7 @@ class Past(World):
         if self.loads[0] != key:
             self.loads = key, self.tape.levels(wide)
         loads = self.loads[1]
-        high = (tall - 10.5 if tall >= 16 else tall - 3.5) / max(40.0, *loads)
+        high = (min(6.0, tall - 10.5) if tall >= 16 else tall - 3.5) / max(40.0, *loads)
         return [max(0, min(tall - 1, round(tall - 2 - load * high + 0.6 * math.sin(x / 7 + self.time)))) for x, load in enumerate(loads)]
 
     def water(self) -> list[tuple[int, int]]:
