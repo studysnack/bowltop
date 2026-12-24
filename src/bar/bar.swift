@@ -1,0 +1,449 @@
+// The menu bar aquarium. The water level is memory, and the fish are the three apps using the most CPU now.
+// Uses nothing that needs permission. To build: swiftc -O bar.swift -o bowltop-bar   (python3 bowltop.py --bar does it for you)
+import AppKit
+
+// Looks -----------------------------------------------------------------------
+let bodies: [[String]] = [
+    ["###.", "####", "###."],
+    ["...##...", ".#####..", "#######.", "####-x##", "########", ".#####.."],
+    ["....###...", "..######..", ".########.", "##########", "######-x##", "##########", ".########.", "..#####..."],
+]
+let tails: [(Int, [String])] = [(1, ["#", ".", "#"]), (3, ["#..", "##.", ".##", "##.", "#.."]), (4, ["##.", "###", ".##", "###", "##."])]
+
+struct Ink { let r, g, b, a: CGFloat
+    init(_ hex: Int, _ a: CGFloat = 1) { r = CGFloat(hex >> 16 & 255) / 255; g = CGFloat(hex >> 8 & 255) / 255; b = CGFloat(hex & 255) / 255; self.a = a }
+    func mix(_ o: Ink, _ t: CGFloat) -> Ink { Ink(r + (o.r - r) * t, g + (o.g - g) * t, b + (o.b - b) * t, a) }
+    init(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat, _ a: CGFloat) { self.r = r; self.g = g; self.b = b; self.a = a }
+    var cg: CGColor { CGColor(srgbRed: r, green: g, blue: b, alpha: a) }
+}
+
+/// From blue-gray to coral as CPU use grows. A little darker on a light menu bar.
+func heat(_ cpu: Double, dark: Bool) -> Ink {
+    let stops: [(CGFloat, Ink)] = [(0, Ink(0x7E92A5)), (0.45, Ink(0xB4BAB8)), (0.75, Ink(0xE2B48A)), (1, Ink(0xE07A55))]
+    let at = CGFloat(min(1, (max(0, cpu) / 100).squareRoot()))
+    var out = stops[3].1
+    for (low, high) in zip(stops, stops.dropFirst()) where at <= high.0 && at >= low.0 { out = low.1.mix(high.1, (at - low.0) / (high.0 - low.0)); break }
+    return dark ? out : out.mix(Ink(0x20262E), 0.28)
+}
+
+/// A picture made of dots. The top left is (0, 0).
+final class Pad {
+    let w, h, scale: Int, c: CGContext
+    init(_ w: Int, _ h: Int, scale: Int = 2) {
+        self.w = w; self.h = h; self.scale = scale
+        c = CGContext(data: nil, width: w * scale, height: h * scale, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+    }
+    func dot(_ x: Int, _ y: Int, _ ink: Ink, _ wide: Int = 1, _ tall: Int = 1) {
+        c.setFillColor(ink.cg)
+        c.fill(CGRect(x: x * scale, y: (h - y - tall) * scale, width: wide * scale, height: tall * scale))
+    }
+    func wipe(_ x: Int, _ y: Int) { c.clear(CGRect(x: x * scale, y: (h - y - 1) * scale, width: scale, height: scale)) }
+    var image: NSImage { NSImage(cgImage: c.makeImage()!, size: NSSize(width: w, height: h)) }
+}
+
+func size(of fish: Int) -> (Int, Int) { (bodies[fish][0].count + tails[fish].1[0].count - (fish == 0 ? 0 : 1), bodies[fish].count) }
+
+/// The dots of one fish. (x, y, what: "#" body, "b" belly, "x" eye)
+func dots(fish: Int, left: Bool, wag: Bool) -> [(Int, Int, Character)] {
+    let (wide, _) = size(of: fish), (row, tail) = tails[fish], body = bodies[fish]
+    let shift = tail[0].count - (fish == 0 ? 0 : 1), start = fish == 0 ? 0 : max(0, row - tail.count / 2) + (wag ? 0 : 1)
+    var out: [(Int, Int, Character)] = []
+    for (j, line) in tail.enumerated() { for (i, c) in line.enumerated() where c == "#" { out.append((i, start + j, "#")) } }
+    for (j, line) in body.enumerated() {
+        for (i, c) in line.enumerated() where c != "." { out.append((i + shift, j, c == "x" ? "x" : fish > 0 && j >= body.count - 2 ? "b" : "#")) }
+    }
+    return left ? out.map { (wide - 1 - $0.0, $0.1, $0.2) } : out
+}
+
+/// around is the water color that fills one dot around the fish, so overlapping ones stay apart. Above top is out of the water and is left alone.
+func draw(_ pad: Pad, fish: Int, x: Int, y: Int, left: Bool, wag: Bool, ink: Ink, around: Ink? = nil, top: Int = 0) {
+    let spots = dots(fish: fish, left: left, wag: wag), belly = ink.mix(Ink(0xF2F0EA), 0.35)
+    if let around {
+        let near = Set(spots.flatMap { s in [(-1, 0), (1, 0), (0, -1), (0, 1)].map { [s.0 + $0.0, s.1 + $0.1] } })
+        for n in near where y + n[1] > top && y + n[1] < pad.h - 2 && x + n[0] > 0 && x + n[0] < pad.w - 1 {
+            pad.wipe(x + n[0], y + n[1])
+            pad.dot(x + n[0], y + n[1], around)
+        }
+    }
+    for (i, j, c) in spots { pad.dot(x + i, y + j, c == "x" ? Ink(0x1E252D) : c == "b" ? belly : ink) }
+}
+
+// Measuring -------------------------------------------------------------------
+let systemNames: Set<String> = ["WindowServer", "init", "kernel_task", "launchd", "loginwindow", "systemd"]
+let systemPaths = ["/System/Library/", "/usr/libexec/", "/usr/sbin/", "/sbin/", "/Library/Apple/", "/lib/systemd/", "/usr/lib/systemd/"]
+
+struct Proc { let pid: Int32, ppid: Int32, uid: UInt32, mb: Double, spent: Double, path: String }
+struct App { let name: String, uid: UInt32; var cpu = 0.0, mb = 0.0, pids: [Int32] = [], path = ""
+    var key: String { "\(uid)/\(name)" }                       // So it isn't confused with someone else's of the same name
+    /// Whether it may be touched. The rules are the same as Proc.system in procs.py.
+    var mine: Bool { uid == getuid() && !systemNames.contains(name) && !systemPaths.contains { path.hasPrefix($0) } && !(path.hasPrefix("/System/") && !path.contains("/Applications/")) }
+}
+
+func run(_ path: String, _ args: [String]) -> (Int32, String) {
+    let p = Process(), pipe = Pipe()
+    p.executableURL = URL(fileURLWithPath: path); p.arguments = args
+    p.standardOutput = pipe; p.standardError = FileHandle.nullDevice; p.standardInput = FileHandle.nullDevice
+    do { try p.run() } catch { return (-1, "") }
+    let data = pipe.fileHandleForReading.readDataToEndOfFile()
+    p.waitUntilExit()
+    return (p.terminationStatus, String(decoding: data, as: UTF8.self))
+}
+
+/// "1:02:03.45" or "2-03:04:05" to seconds.
+func seconds(_ text: Substring) -> Double {
+    let days = text.split(separator: "-")
+    let clock = days.last!.split(separator: ":").reduce(0.0) { $0 * 60 + (Double($1) ?? 0) }
+    return clock + (days.count > 1 ? (Double(days[0]) ?? 0) * 86400 : 0)
+}
+
+func parse(_ text: String) -> [Proc] {
+    text.split(separator: "\n").compactMap { line in
+        let f = line.split(separator: " ", maxSplits: 5, omittingEmptySubsequences: true)
+        guard f.count == 6, let pid = Int32(f[0]), let ppid = Int32(f[1]), let uid = UInt32(f[2]), let kb = Double(f[3]) else { return nil }
+        return Proc(pid: pid, ppid: ppid, uid: uid, mb: kb / 1024, spent: seconds(f[4]), path: String(f[5]).trimmingCharacters(in: .whitespaces))
+    }
+}
+
+func title(_ path: String) -> String {
+    if let at = path.range(of: ".app/"), !path.contains("/Python.app/") {
+        let name = String(path[..<at.lowerBound].split(separator: "/").last ?? "")
+        return name.hasSuffix(".app") ? String(name.dropLast(4)) : name                     // Some have it twice, like Bitwarden.app.app
+    }
+    let name = String(path.split(separator: "/").last ?? Substring(path))
+    return name.hasPrefix("-") ? String(name.dropFirst()) : name
+}
+
+let runners: Set<String> = ["python", "python3", "node", "ruby", "perl", "php", "deno", "bun", "java", "uv", "npm", "npx", "sh", "bash", "zsh"]
+
+/// train.py from "python3 -u tools/train.py --fast". Empty if unknown.
+func script(_ line: Substring) -> String {
+    let words = line.split(separator: " ").dropFirst()
+    if let m = words.firstIndex(of: "-m"), m + 1 < words.endIndex { return String(words[m + 1]) }
+    if words.contains("-c") || words.contains("-e") { return "" }
+    return words.first { !$0.hasPrefix("-") }.flatMap { $0.split(separator: "/").last.map(String.init) } ?? ""
+}
+
+/// The same memory as Activity Monitor (MB). nil for other users' processes, which can't be read.
+func footprint(_ pid: Int32) -> Double? {
+    var info = rusage_info_v2()
+    let failed = withUnsafeMutablePointer(to: &info) { $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(pid, RUSAGE_INFO_V2, $0) } }
+    return failed == 0 ? Double(info.ri_phys_footprint) / 1_048_576 : nil
+}
+
+final class Meter {
+    private var scripts: [Int32: (String, String)] = [:]      // For each process (path, script name)
+
+    /// python and node are called by what they run. Only new ones are asked about.
+    private func learn(_ procs: [Proc]) {
+        let some = procs.filter { runners.contains(title($0.path).lowercased()) }
+        let new = some.filter { scripts[$0.pid]?.0 != $0.path }
+        scripts = scripts.filter { old in some.contains { $0.pid == old.key } }
+        if new.isEmpty { return }
+        let paths = Dictionary(new.map { ($0.pid, $0.path) }, uniquingKeysWith: { a, _ in a })
+        for line in run("/bin/ps", ["-wwo", "pid=,args=", "-p", new.map { String($0.pid) }.joined(separator: ",")]).1.split(separator: "\n") {
+            let f = line.split(separator: " ", maxSplits: 1, omittingEmptySubsequences: true)
+            if f.count == 2, let pid = Int32(f[0]), let path = paths[pid] { scripts[pid] = (path, script(f[1])) }
+        }
+    }
+
+    var apps: [App] = [], cpu = 0.0, used = 0.0, total = Double(ProcessInfo.processInfo.physicalMemory)
+    private var before: [Int32: (Double, String)] = [:], at = 0.0, ticks: (Double, Double) = (0, 0)
+
+    /// CPU is known from the second time on. May be called in the background.
+    func sample() {
+        let procs = parse(run("/bin/ps", ["-Axwwo", "pid=,ppid=,uid=,rss=,time=,comm="]).1)
+        let now = ProcessInfo.processInfo.systemUptime, gone = now - at
+        learn(procs)
+        var found: [String: App] = [:]
+        for p in procs where p.pid != getpid() && !p.path.hasSuffix("/ps") && p.path != "ps" {
+            let known = scripts[p.pid]?.1 ?? "", name = known.isEmpty ? title(p.path) : known, key = "\(p.uid)/\(name)"
+            var app = found[key] ?? App(name: name, uid: p.uid)
+            if let old = before[p.pid], old.1 == p.path, at > 0 { app.cpu += max(0, p.spent - old.0) / gone * 100 }
+            if app.pids.isEmpty || p.path.contains(".app/Contents/MacOS/") { app.path = p.path }
+            app.mb += (p.uid == getuid() ? footprint(p.pid) : nil) ?? p.mb; app.pids.append(p.pid)
+            found[key] = app
+        }
+        before = Dictionary(procs.map { ($0.pid, ($0.spent, $0.path)) }, uniquingKeysWith: { a, _ in a })
+        at = now
+        apps = found.values.sorted { ($0.cpu, $0.mb) > ($1.cpu, $1.mb) }
+        whole()
+    }
+
+    /// Excludes ones that ended and whose number went to another. Called on the same queue (work) as sample.
+    func still(_ pids: [Int32]) -> [Int32] {
+        parse(run("/bin/ps", ["-Axwwo", "pid=,ppid=,uid=,rss=,time=,comm="]).1)
+            .filter { p in pids.contains(p.pid) && p.uid == getuid() && before[p.pid].map { $0.1 == p.path && $0.0 <= p.spent } == true }.map(\.pid)
+    }
+
+    private func whole() {
+        var load = host_cpu_load_info(), n = mach_msg_type_number_t(MemoryLayout<host_cpu_load_info>.size / 4)
+        _ = withUnsafeMutablePointer(to: &load) { $0.withMemoryRebound(to: integer_t.self, capacity: Int(n)) { host_statistics(mach_host_self(), HOST_CPU_LOAD_INFO, $0, &n) } }
+        let t = load.cpu_ticks, idle = Double(t.2), all = Double(t.0) + Double(t.1) + Double(t.2) + Double(t.3)
+        if ticks.1 > 0, all > ticks.1 { cpu = 100 * (1 - (idle - ticks.0) / (all - ticks.1)) }
+        ticks = (idle, all)
+        var vm = vm_statistics64(), m = mach_msg_type_number_t(MemoryLayout<vm_statistics64>.size / 4)
+        _ = withUnsafeMutablePointer(to: &vm) { $0.withMemoryRebound(to: integer_t.self, capacity: Int(m)) { host_statistics64(mach_host_self(), HOST_VM_INFO64, $0, &m) } }
+        used = Double(UInt64(vm.internal_page_count) - min(UInt64(vm.internal_page_count), UInt64(vm.purgeable_count)) + UInt64(vm.wire_count) + UInt64(vm.compressor_page_count)) * Double(vm_kernel_page_size)
+    }
+
+    /// Reasons it may be slow, worst first.
+    func reasons() -> [String] {
+        var out: [String] = [], level: Int32 = 1, n = 4
+        let hot = ProcessInfo.processInfo.thermalState
+        if hot == .serious || hot == .critical { out.append(tr("뜨거워서 맥이 속도를 낮췄어요", "The Mac is hot and slowed down")) }
+        if sysctlbyname("kern.memorystatus_vm_pressure_level", &level, &n, nil, 0) == 0, level > 1 { out.append(level > 2 ? tr("메모리가 모자라요", "Memory has run short") : tr("메모리가 빠듯해요", "Memory is tight")) }
+        if cpu >= 80 { out.append(tr("CPU를 거의 다 쓰고 있어요", "Nearly all of the CPU is in use")) }
+        if ProcessInfo.processInfo.isLowPowerModeEnabled { out.append(tr("저전력 모드라서 천천히 돌아요", "Low power mode makes everything run slower")) }
+        return out
+    }
+}
+
+/// Korean if the system language is Korean, English otherwise. The same rule as lang.py.
+let korean = (ProcessInfo.processInfo.environment["BOWLTOP_LANG"].flatMap { $0.isEmpty ? nil : $0 } ?? Locale.preferredLanguages.first ?? "en").lowercased().hasPrefix("ko")
+func tr(_ ko: String, _ en: String) -> String { korean ? ko : en }
+
+func memory(_ mb: Double) -> String { mb >= 1000 ? String(format: "%.1fGB", mb / 1024) : String(format: "%.0fMB", mb) }
+
+// Aquarium --------------------------------------------------------------------
+struct Swimmer { var key: String, cpu = 0.0, size = 0, x = 0.0, left = false, lane = 0, beat = 0.0 }
+
+final class Tank {
+    static let wide = 38, tall = 18
+    var fish: [Swimmer] = [], level = 0.6, time = 0.0
+
+    /// The three apps using most. Fish already there keep their places.
+    func stock(_ apps: [App], level: Double) {
+        self.level = level
+        let top = apps.filter { $0.cpu >= 0.5 }.prefix(3)
+        var free = Set(0..<3).subtracting(fish.filter { f in top.contains { $0.key == f.key } }.map(\.lane))
+        fish = top.enumerated().map { k, a in
+            var f = fish.first { $0.key == a.key } ?? Swimmer(key: a.key, x: Double((k * 13 + 4) % 26), left: k % 2 == 1, lane: free.removeFirst(at: 0))
+            f.cpu = a.cpu
+            f.size = k == 0 && a.cpu >= 40 ? 1 : 0
+            return f
+        }
+    }
+
+    func step(_ dt: Double) {
+        time += dt
+        for i in fish.indices {
+            let wide = Double(size(of: fish[i].size).0), room = Double(Tank.wide - 4) - wide
+            let speed = 1 + min(5, fish[i].cpu / 25)
+            fish[i].x += (fish[i].left ? -1 : 1) * speed * dt
+            if fish[i].x <= 0 { fish[i].x = 0; fish[i].left = false }
+            if fish[i].x >= room { fish[i].x = room; fish[i].left = true }
+            fish[i].beat += dt * (0.5 + min(1.5, fish[i].cpu / 80))
+        }
+    }
+
+    /// The wave moves only twice a second.
+    var wave: Double { (time * 2).rounded(.down) / 2 }
+
+    /// If this is the same, so is the picture.
+    func look(dark: Bool) -> String {
+        "\(dark) \(wave) \(Int(level * 40)) " + fish.map { "\(Int($0.x)),\($0.lane),\($0.size),\($0.left),\(Int($0.beat * 2) % 2),\(Int($0.cpu / 5))" }.joined(separator: " ")
+    }
+
+    func picture(dark: Bool, scale: Int = 2) -> NSImage {
+        let pad = Pad(Tank.wide, Tank.tall, scale: scale), w = Tank.wide, h = Tank.tall
+        let glass = dark ? Ink(0xDCDFE4, 0.55) : Ink(0x2A3038, 0.55), water = dark ? Ink(0x6F9DBD) : Ink(0x3F7296)
+        let deepWater = Ink(water.r, water.g, water.b, dark ? 0.24 : 0.18)
+        let top = h - 3 - Int((Double(h - 5) * min(1, max(0.25, level))).rounded())
+        for x in 1..<(w - 1) {
+            let y = top + Int((0.9 * sin(Double(x) / 3.2 + wave * 1.3)).rounded())
+            let floor = x < 3 || x > w - 4 ? h - 2 : h - 1
+            pad.dot(x, max(0, y), water)
+            if y + 1 < floor { pad.dot(x, y + 1, deepWater, 1, floor - y - 1) }
+        }
+        pad.dot(0, 1, glass, 1, h - 3); pad.dot(w - 1, 1, glass, 1, h - 3)
+        pad.dot(1, h - 2, glass); pad.dot(w - 2, h - 2, glass); pad.dot(2, h - 1, glass, w - 4)
+        let low = h - 2, deep = max(3, low - top - 2)
+        for f in fish.sorted(by: { $0.size < $1.size }) {
+            let tall = size(of: f.size).1
+            let y = min(low - tall, top + 2 + (deep - tall) * f.lane / 2)
+            draw(pad, fish: f.size, x: 2 + Int(f.x), y: max(top + 1, y), left: f.left, wag: Int(f.beat * 2) % 2 == 0, ink: heat(f.cpu, dark: dark), around: deepWater, top: top + 1)
+        }
+        if fish.isEmpty { draw(pad, fish: 0, x: 15, y: low - 4, left: false, wag: false, ink: dark ? Ink(0x6B7884) : Ink(0x6B7884)) }
+        return pad.image
+    }
+}
+
+extension Set where Element == Int { mutating func removeFirst(at _: Int) -> Int { let n = self.min() ?? 0; remove(n); return n } }
+
+// Menu ------------------------------------------------------------------------
+final class Bar: NSObject, NSApplicationDelegate, NSMenuDelegate {
+    let item = NSStatusBar.system.statusItem(withLength: CGFloat(Tank.wide + 8)), meter = Meter(), tank = Tank(), menu = NSMenu()
+    let work = DispatchQueue(label: "재기", qos: .utility)
+    var slowed: Set<String> = [], asleep = false, open = false, measured = 0.0, busy = false, shown = "", timer: Timer?
+
+    func applicationDidFinishLaunching(_: Notification) {
+        menu.delegate = self
+        menu.autoenablesItems = false
+        item.menu = menu
+        item.button?.setAccessibilityLabel("bowltop")
+        paint()
+        measure()
+        let t = Timer(timeInterval: 0.33, repeats: true) { [weak self] _ in self?.tick() }
+        t.tolerance = 0.05
+        RunLoop.main.add(t, forMode: .common)
+        timer = t
+        let space = NSWorkspace.shared.notificationCenter
+        space.addObserver(forName: NSWorkspace.screensDidSleepNotification, object: nil, queue: .main) { [weak self] _ in self?.asleep = true }
+        space.addObserver(forName: NSWorkspace.screensDidWakeNotification, object: nil, queue: .main) { [weak self] _ in self?.asleep = false }
+    }
+
+    func tick() {
+        if asleep { return }                                 // Rest while the display is off
+        let now = ProcessInfo.processInfo.systemUptime
+        if now - measured > (open ? 2 : 8) { measure() }
+        tank.step(0.33)
+        paint()
+    }
+
+    func paint() {
+        guard let button = item.button else { return }
+        let dark = button.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) != .aqua, now = tank.look(dark: dark)
+        if now == shown { return }
+        shown = now
+        button.image = tank.picture(dark: dark)
+    }
+
+    func measure() {
+        measured = ProcessInfo.processInfo.systemUptime
+        if busy { return }
+        busy = true
+        work.async { [self] in
+            meter.sample()
+            DispatchQueue.main.async { [self] in
+                busy = false
+                tank.stock(meter.apps, level: meter.used / meter.total)
+                if open { fill() }
+            }
+        }
+    }
+
+    func menuWillOpen(_: NSMenu) { open = true; fill(); measure() }
+    func menuDidClose(_: NSMenu) { open = false }
+
+    /// Name, CPU and memory, lined up.
+    func row(_ a: App) -> NSAttributedString {
+        let style = NSMutableParagraphStyle()
+        style.tabStops = [NSTextTab(textAlignment: .right, location: 210), NSTextTab(textAlignment: .right, location: 280)]
+        let font = NSFont.menuFont(ofSize: 0), figures = NSFont.monospacedDigitSystemFont(ofSize: font.pointSize, weight: .regular)
+        let name = a.name.count > 22 ? a.name.prefix(21) + "…" : Substring(a.name)
+        let out = NSMutableAttributedString(string: String(name), attributes: [.font: font, .paragraphStyle: style])
+        out.append(NSAttributedString(string: String(format: "\t%.0f%%", a.cpu), attributes: [.font: figures, .paragraphStyle: style]))
+        out.append(NSAttributedString(string: "\t" + memory(a.mb), attributes: [.font: figures, .paragraphStyle: style, .foregroundColor: NSColor.secondaryLabelColor]))
+        return out
+    }
+
+    func icon(_ a: App) -> NSImage {
+        let size = a.mb > 1500 ? 2 : a.mb > 300 ? 1 : 0, (wide, tall) = bowltopSize(size), pad = Pad(14, 12)
+        draw(pad, fish: size, x: (14 - wide) / 2, y: (12 - tall) / 2, left: false, wag: true, ink: heat(a.cpu, dark: NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua))
+        return pad.image
+    }
+
+    /// Keeps existing rows and changes only their text, so the highlighted row doesn't jump while the menu is open.
+    func fill() {
+        var want: [NSMenuItem] = []
+        func add(_ title: String, _ action: Selector? = nil, on: Bool = false) -> NSMenuItem {
+            let i = NSMenuItem(title: title, action: action, keyEquivalent: "")
+            i.target = self; i.isEnabled = action != nil || on
+            want.append(i)
+            return i
+        }
+        _ = add(String(format: tr("CPU %.0f%%   메모리 %.0f/%.0fGB", "CPU %.0f%%   RAM %.0f/%.0fGB"), meter.cpu, meter.used / 1_073_741_824, meter.total / 1_073_741_824))
+        for r in meter.reasons() { _ = add("● " + r) }
+        want.append(.separator())
+        for a in meter.apps.prefix(7) {
+            let i = add(a.name, on: true)
+            i.attributedTitle = row(a); i.image = icon(a)
+            let sub = NSMenu()
+            sub.autoenablesItems = false
+            func more(_ title: String, _ action: Selector?) {
+                let s = NSMenuItem(title: title, action: action, keyEquivalent: "")
+                s.target = self; s.representedObject = a.name; s.isEnabled = action != nil
+                sub.addItem(s)
+            }
+            if a.mine {
+                more(slowed.contains(a.name) ? tr("제 속도로 돌리기", "Back to full speed") : tr("느리게 돌리기", "Slow down"), #selector(slow(_:)))
+                if NSWorkspace.shared.runningApplications.contains(where: { a.pids.contains($0.processIdentifier) && $0.activationPolicy == .regular }) { more(tr("끝내기", "Quit"), #selector(quit(_:))) }
+            } else { more(tr("macOS가 쓰는 것이라 손대지 않아요", "macOS needs this one, so it's left alone"), nil) }
+            i.submenu = sub
+        }
+        want.append(.separator())
+        _ = add(tr("큰 어항 열기", "Open the big aquarium"), #selector(big))
+        _ = add(tr("메뉴 막대에서 치우기", "Remove from menu bar"), #selector(bye))
+        if open, menu.items.count == want.count, zip(menu.items, want).allSatisfy({ $0.isSeparatorItem == $1.isSeparatorItem }) {
+            for (old, new) in zip(menu.items, want) where !old.isSeparatorItem && menu.highlightedItem !== old {
+                old.title = new.title; old.attributedTitle = new.attributedTitle; old.image = new.image; old.action = new.action
+                let sub = new.submenu; new.submenu = nil; old.submenu = sub
+            }
+        } else {
+            menu.removeAllItems()
+            want.forEach(menu.addItem)
+        }
+    }
+
+    @objc func slow(_ sender: NSMenuItem) {
+        guard let name = sender.representedObject as? String, let a = meter.apps.first(where: { $0.name == name && $0.mine }) else { return }
+        let on = !slowed.contains(name)
+        work.async { [self] in for pid in meter.still(a.pids) { _ = run("/usr/sbin/taskpolicy", [on ? "-b" : "-B", "-p", String(pid)]) } }
+        if on { slowed.insert(name) } else { slowed.remove(name) }
+    }
+
+    /// The same as ⌘Q. If there is something to save, the app asks.
+    @objc func quit(_ sender: NSMenuItem) {
+        guard let name = sender.representedObject as? String, let a = meter.apps.first(where: { $0.name == name && $0.mine }) else { return }
+        NSWorkspace.shared.runningApplications.filter { a.pids.contains($0.processIdentifier) && $0.activationPolicy == .regular }.forEach { $0.terminate() }
+    }
+
+    @objc func big() {
+        guard let file = ProcessInfo.processInfo.environment["BOWLTOP_OPEN"] else { return }        // The compiled program lives outside the install folder, so bowltop.py tells it
+        NSWorkspace.shared.open(URL(fileURLWithPath: file))
+    }
+
+    @objc func bye() { NSApp.terminate(nil) }
+}
+
+func bowltopSize(_ n: Int) -> (Int, Int) { size(of: n) }
+
+// Start -----------------------------------------------------------------------
+let args = Array(CommandLine.arguments.dropFirst())
+if args.first == "--once" {                                  // Text only
+    let m = Meter()
+    m.sample(); Thread.sleep(forTimeInterval: 1.5); m.sample()
+    print(String(format: tr("CPU %.0f%% 메모리 %.1f/%.0fGB", "CPU %.0f%% RAM %.1f/%.0fGB"), m.cpu, m.used / 1_073_741_824, m.total / 1_073_741_824), m.reasons().joined(separator: ", "))
+    for a in m.apps.prefix(7) { print(String(format: "%5.1f%%  %@  ", a.cpu, memory(a.mb)) + a.name + (a.mine ? "" : " (macOS)")) }
+} else if args.first == "--shot", args.count > 1 {           // The picture to a file. It doesn't capture the screen
+    let cases: [([App], Double)] = [([], 0.3), ([App(name: "a", uid: 501, cpu: 6)], 0.45), ([App(name: "a", uid: 501, cpu: 70), App(name: "b", uid: 501, cpu: 12), App(name: "c", uid: 501, cpu: 4)], 0.63),
+                                    ([App(name: "a", uid: 501, cpu: 480), App(name: "b", uid: 501, cpu: 95), App(name: "c", uid: 501, cpu: 40)], 0.95)]
+    let s = 8, sheet = CGContext(data: nil, width: (Tank.wide + 6) * s * cases.count, height: (Tank.tall + 6) * s * 2, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+    for (row, dark) in [true, false].enumerated() {
+        sheet.setFillColor((dark ? Ink(0x23272E) : Ink(0xEDEFF2)).cg)
+        sheet.fill(CGRect(x: 0, y: (1 - row) * (Tank.tall + 6) * s, width: sheet.width, height: (Tank.tall + 6) * s))
+        for (k, c) in cases.enumerated() {
+            let tank = Tank()
+            tank.stock(c.0, level: c.1)
+            for _ in 0..<9 { tank.step(0.16) }
+            var box = CGRect(x: 0, y: 0, width: Tank.wide, height: Tank.tall)
+            let picture = tank.picture(dark: dark, scale: s).cgImage(forProposedRect: &box, context: nil, hints: nil)!
+            sheet.draw(picture, in: CGRect(x: (k * (Tank.wide + 6) + 3) * s, y: ((1 - row) * (Tank.tall + 6) + 3) * s, width: Tank.wide * s, height: Tank.tall * s))
+        }
+    }
+    try! NSBitmapImageRep(cgImage: sheet.makeImage()!).representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: args[1]))
+} else if args.first == "--menu" {                           // Checks the text for the menu
+    _ = NSApplication.shared
+    let bar = Bar()
+    bar.meter.sample(); Thread.sleep(forTimeInterval: 1.5); bar.meter.sample()
+    for round in 0..<2 {                                      // Including changes while it is open
+        bar.open = round == 1
+        bar.fill()
+    }
+    for i in bar.menu.items { print(i.isSeparatorItem ? "---" : (i.attributedTitle?.string ?? i.title) + (i.submenu.map { " > " + $0.items.map(\.title).joined(separator: " / ") } ?? "") + (i.isEnabled ? "" : tr(" (글만)", " (text only)"))) }
+} else {
+    let app = NSApplication.shared, bar = Bar()
+    app.setActivationPolicy(.accessory)
+    app.delegate = bar
+    app.run()
+}

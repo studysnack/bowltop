@@ -1,0 +1,39 @@
+# How the deb and rpm are built. Called by packaging/build.sh.
+name: bowltop
+arch: all
+platform: linux
+version: ${VERSION}
+section: utils
+priority: optional
+maintainer: studysnack <studysnack@users.noreply.github.com>
+description: |
+  A terminal aquarium where your running programs swim as fish.
+  Find the ones that were left behind or are eating your CPU, and close them.
+homepage: https://github.com/studysnack/bowltop
+license: MIT
+contents:
+  - dst: /usr/share/bowltop
+    type: dir
+  - dst: /usr/share/bowltop/src
+    type: dir
+  - src: ./dist/files/bowltop.py
+    dst: /usr/share/bowltop/bowltop.py
+  - src: ./dist/files/src/*.py
+    dst: /usr/share/bowltop/src/
+  - src: ./packaging/bowltop.sh
+    dst: /usr/bin/bowltop
+    file_info:
+      mode: 0755
+  - src: bowltop
+    dst: /usr/bin/bowl
+    type: symlink
+  - src: ./LICENSE
+    dst: /usr/share/doc/bowltop/copyright
+scripts:
+  postinstall: ./packaging/after-install.sh
+  preremove: ./packaging/before-remove.sh
+overrides:
+  deb:
+    depends: ["python3 (>= 3.9)"]
+  rpm:
+    depends: ["python3 >= 3.9"]

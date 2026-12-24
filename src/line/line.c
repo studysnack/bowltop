@@ -1,0 +1,500 @@
+// A two-line aquarium for the status line of Claude Code, Antigravity CLI (agy) and Copilot CLI. For macOS.
+// The water level is the context left, the big fish is the AI, small fish are commands Claude is running now (those of other AIs can't be told apart yet), and crabs are servers with an open port.
+// It is run afresh every second or two, so it is kept light. Where the fish were is kept in a small file in the temp folder.
+// To build: clang -O2 -o bowltop-line line.c      (python3 bowltop.py --line claude does it for you)
+#include <ctype.h>
+#include <fcntl.h>
+#include <libproc.h>
+#include <mach/mach_time.h>
+#include <math.h>
+#include <poll.h>
+#include <stdbool.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/sysctl.h>
+#include <sys/time.h>
+#include <time.h>
+#include <unistd.h>
+#include "glyphs.h"
+
+#define TALL 8
+#define WIDEST 120
+#define MANY 5                                      // At most this many small fish
+#define DEEP 512                                    // At most this many processes under one command
+
+typedef struct { int r, g, b; } Ink;
+static const Ink WATER = {38, 58, 74}, GRAY = {142, 151, 159}, FAINT = {105, 114, 125}, CORAL = {224, 122, 85}, LAMP = {242, 212, 143}, SHELL = {207, 142, 122};
+
+static bool english;                                // English if called with en at the end. --line writes it there after checking the system language
+static const char *tr(const char *ko, const char *en) { return english ? en : ko; }
+
+// Reading --------------------------------------------------------------------
+static double now_is(void) { struct timeval t; gettimeofday(&t, NULL); return t.tv_sec + t.tv_usec / 1e6; }
+
+static const char *skip_string(const char *s) { for (s++; *s && *s != '"'; s++) if (*s == '\\' && s[1]) s++; return *s ? s + 1 : s; }
+
+/// In {"a": {"b": 1}}, finds "a" then "b" and returns where the value starts. NULL if missing
+static const char *dig(const char *s, const char *key) {
+    if (!s) return NULL;
+    while (isspace((unsigned char)*s)) s++;
+    if (*s != '{') return NULL;
+    size_t long_ = strlen(key);
+    int deep = 0;
+    for (s++; *s;) {
+        if (*s == '"') {
+            const char *a = s + 1, *end = skip_string(s);
+            bool same = !deep && (size_t)(end - a) == long_ + 1 && !strncmp(a, key, long_);
+            for (s = end; isspace((unsigned char)*s);) s++;
+            if (*s == ':' && same) { for (s++; isspace((unsigned char)*s);) s++; return s; }
+        } else {
+            if (*s == '{' || *s == '[') deep++;
+            if ((*s == '}' || *s == ']') && deep-- == 0) return NULL;
+            s++;
+        }
+    }
+    return NULL;
+}
+
+static double number(const char *s, double missing) {
+    char *end;
+    if (!s) return missing;
+    double v = strtod(s, &end);
+    return end == s || !isfinite(v) ? missing : v;
+}
+
+typedef struct { double used, resets; int minutes; } Limit;      // Used %, when it resets, how many minutes the limit covers. -1, 0, 0 if unknown
+
+/// agy's quota: {"gemini-weekly": {"remaining_fraction": 0.9, "reset_in_seconds": 5}, …}. Takes the one with the least left
+static Limit tightest(const char *s, double now) {
+    Limit out = {-1, 0, 0};
+    if (!s || *s != '{') return out;
+    for (s++; *s;) {
+        while (*s && *s != '"' && *s != '}') s++;
+        if (*s != '"') break;
+        const char *name = s + 1, *end = skip_string(s);
+        for (s = end; isspace((unsigned char)*s) || *s == ':';) s++;
+        if (*s != '{') {                             // Skip numbers, lists and the like
+            for (int deep = 0; *s && (deep || (*s != ',' && *s != '}'));) {
+                if (*s == '"') { s = skip_string(s); continue; }
+                deep += (*s == '{' || *s == '[') - (*s == '}' || *s == ']');
+                s++;
+            }
+            continue;
+        }
+        double left = number(dig(s, "remaining_fraction"), -1), wait = number(dig(s, "reset_in_seconds"), 0);
+        const char *off = dig(s, "disabled");
+        if (left >= 0 && (1 - left) * 100 > out.used && !(off && !strncmp(off, "true", 4))) {
+            char id[64];
+            snprintf(id, sizeof id, "%.*s", (int)(end - name - 1 < 63 ? end - name - 1 : 63), name);
+            out = (Limit){fmin(100, fmax(0, (1 - left) * 100)), wait > 0 ? now + wait : 0, strstr(id, "weekly") ? 10080 : strstr(id, "5h") || strstr(id, "five") ? 300 : 0};
+        }
+        int deep = 0;                                // On to the next one
+        do {
+            if (*s == '"') { s = skip_string(s); continue; }
+            deep += (*s == '{') - (*s == '}');
+            s++;
+        } while (*s && deep > 0);
+    }
+    return out;
+}
+
+static char *read_input(void) {
+    size_t have = 0, room = 1 << 16;
+    char *buf = malloc(room + 1);
+    if (!isatty(0))
+        for (;;) {
+            struct pollfd p = {0, POLLIN, 0};
+            if (poll(&p, 1, 400) <= 0) break;
+            ssize_t n = read(0, buf + have, room - have);
+            if (n <= 0) break;
+            if ((have += n) == room) { if (room > 1 << 22) break; buf = realloc(buf, (room *= 2) + 1); }
+        }
+    buf[have] = 0;
+    return buf;
+}
+
+// Processes ------------------------------------------------------------------
+typedef struct { int pid, parent; double start; } Proc;
+static Proc *all;
+static int count;
+
+static void look(void) {
+    int name[] = {CTL_KERN, KERN_PROC, KERN_PROC_UID, getuid()};
+    size_t size = 0;
+    if (sysctl(name, 4, NULL, &size, NULL, 0)) return;
+    size += 64 * sizeof(struct kinfo_proc);
+    struct kinfo_proc *some = malloc(size);
+    if (sysctl(name, 4, some, &size, NULL, 0)) return;
+    count = (int)(size / sizeof *some);
+    all = malloc(sizeof *all * (count + 1));
+    for (int i = 0; i < count; i++)
+        all[i] = (Proc){some[i].kp_proc.p_pid, some[i].kp_eproc.e_ppid, some[i].kp_proc.p_starttime.tv_sec + some[i].kp_proc.p_starttime.tv_usec / 1e6};
+    free(some);
+}
+
+static const Proc *find(int pid) { for (int i = 0; i < count; i++) if (all[i].pid == pid) return &all[i]; return NULL; }
+
+/// The command line split into words with NULs. Returns the number of words
+static int words(int pid, char *buf, size_t room, char **out, int most) {
+    int name[] = {CTL_KERN, KERN_PROCARGS2, pid};
+    size_t size = room - 1;
+    if (sysctl(name, 3, buf, &size, NULL, 0) || size <= sizeof(int)) return 0;
+    buf[size] = 0;
+    int total, n = 0;
+    memcpy(&total, buf, sizeof total);
+    char *s = buf + sizeof total, *end = buf + size;
+    s += strlen(s) / 8 * 8 + 8;                     // The executable's place. Skip only the padding to 8 bytes, or environment variables get read too
+    for (; n < total && n < most && s < end; s += strlen(s) + 1) out[n++] = s;
+    if (n < most) out[n] = NULL;                    // The reader stops here
+    return n;
+}
+
+static const char *base(const char *s) { const char *a = strrchr(s, '/'); s = a && a[1] ? a + 1 : s; return *s == '-' ? s + 1 : s; }
+
+static bool one_of(const char *s, const char *list) {      // list looks like " sh zsh "
+    char want[80];
+    snprintf(want, sizeof want, " %.70s ", s);
+    return strstr(list, want) != NULL;
+}
+static bool is_shell(const char *s) { return one_of(s, " sh bash zsh dash fish ksh login "); }
+
+static char args[1 << 20];
+
+/// A name people recognize. python3 train.py becomes train.py. Empty for a shell
+static void title(int pid, char *out, size_t room) {
+    char *w[64];
+    int n = words(pid, args, sizeof args, w, 64);
+    *out = 0;
+    if (!n) return;
+    const char *me = base(w[0]);
+    bool runs = !strncmp(me, "python", 6) || !strncmp(me, "Python", 6) || one_of(me, " node ruby perl uv uvx npx npm pnpm yarn bun deno java php tsx ") || is_shell(me);
+    const char *said = is_shell(me) ? "" : me;
+    for (int i = 1; runs && i < n; i++) {
+        if (one_of(w[i], " -c -e -p --eval -lc -ic -cp -classpath ")) break;
+        if (one_of(w[i], " -m -jar ") && i + 1 < n) { said = base(w[i + 1]); break; }
+        if (*w[i] == '-' || one_of(w[i], " run tool x exec start ")) continue;
+        said = base(w[i]);
+        break;
+    }
+    snprintf(out, room, "%s", said);
+    for (; *out; out++) if ((unsigned char)*out < 32 || *out == 127) *out = ' ';
+}
+
+static double spent(int pid) {                      // CPU used so far, in seconds
+    static mach_timebase_info_data_t t;
+    struct proc_taskinfo info;
+    if (!t.denom) mach_timebase_info(&t);
+    if (proc_pidinfo(pid, PROC_PIDTASKINFO, 0, &info, sizeof info) != sizeof info) return 0;
+    return (double)(info.pti_total_user + info.pti_total_system) * t.numer / t.denom / 1e9;
+}
+
+static int port_of(int pid) {                       // The port it is listening on. 0 if none
+    struct proc_fdinfo fds[1024];
+    int n = proc_pidinfo(pid, PROC_PIDLISTFDS, 0, fds, sizeof fds) / (int)sizeof *fds;
+    for (int i = 0; i < n; i++) {
+        struct socket_fdinfo s;
+        if (fds[i].proc_fdtype != PROX_FDTYPE_SOCKET || proc_pidfdinfo(pid, fds[i].proc_fd, PROC_PIDFDSOCKETINFO, &s, sizeof s) < (int)sizeof s) continue;
+        if (s.psi.soi_kind == SOCKINFO_TCP && s.psi.soi_proto.pri_tcp.tcpsi_state == TSI_S_LISTEN)
+            return ntohs((unsigned short)s.psi.soi_proto.pri_tcp.tcpsi_ini.insi_lport);
+    }
+    return 0;
+}
+
+// Fish -----------------------------------------------------------------------
+typedef struct { int pid; double start, x, cpu, used; int way, port; char name[64]; bool seen; } Fish;
+
+typedef struct { double at; Fish self, some[64]; int many; double ended, lasted; char last[64]; Limit limit; double left; } Tank;
+
+static void tank_path(char *out, size_t room, int pid) {
+    char folder[512];
+    if (!confstr(_CS_DARWIN_USER_TEMP_DIR, folder, sizeof folder)) snprintf(folder, sizeof folder, "/tmp/");
+    snprintf(out, room, "%sbowltop-line-%d", folder, pid);
+}
+
+static void load(Tank *t, int pid, double born) {
+    char path[600], line[256];
+    tank_path(path, sizeof path, pid);
+    int fd = open(path, O_RDONLY | O_NOFOLLOW);
+    FILE *f = fd < 0 ? NULL : fdopen(fd, "r");
+    if (!f) return;
+    double was = 0;
+    if (fgets(line, sizeof line, f)) sscanf(line, "%lf %lf %lf %d %lf", &t->at, &was, &t->self.x, &t->self.way, &t->self.used);
+    if (fabs(was - born) > 1) { fclose(f); memset(t, 0, sizeof *t); return; }      // Another Claude that only shares the number
+    if (fgets(line, sizeof line, f)) sscanf(line, "%lf %lf %63[^\n]", &t->ended, &t->lasted, t->last);
+    while (t->many < 64 && fgets(line, sizeof line, f)) {
+        Fish *a = &t->some[t->many];
+        if (sscanf(line, "%d %lf %lf %d %lf %d %63[^\n]", &a->pid, &a->start, &a->x, &a->way, &a->used, &a->port, a->name) >= 6) t->many++;
+    }
+    fclose(f);
+}
+
+static void store(const Tank *t, int pid, double born) {
+    char path[600], rough[640];
+    tank_path(path, sizeof path, pid);
+    snprintf(rough, sizeof rough, "%s.%d", path, getpid());
+    int fd = open(rough, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0600);
+    FILE *f = fd < 0 ? NULL : fdopen(fd, "w");
+    if (!f) return;
+    // The big aquarium reads the last four on the first line (noted in usage.py)
+    fprintf(f, "%.3f %.3f %.2f %d %.3f %.1f %.1f %d %.0f\n%.3f %.1f %s\n", t->at, born, t->self.x, t->self.way, t->self.used, t->left, t->limit.used, t->limit.minutes, t->limit.resets, t->ended, t->lasted, t->last);
+    for (int i = 0; i < t->many; i++) {
+        const Fish *a = &t->some[i];
+        if (a->seen) fprintf(f, "%d %.3f %.2f %d %.3f %d %s\n", a->pid, a->start, a->x, a->way, a->used, a->port, a->name);
+    }
+    if (fclose(f) || rename(rough, path)) unlink(rough);
+}
+
+/// Gathers everything under one shell into one fish
+static void gather(Fish *a, int root) {
+    int line[DEEP] = {root}, n = 1;
+    double best = -1, sum = 0;
+    char said[64];
+    a->port = 0;                                    // Look again every time, so it doesn't stay a crab after the server stops
+    for (int i = 0; i < n; i++) {
+        double cpu = spent(line[i]);
+        sum += cpu;
+        if (!a->port || i) { int port = port_of(line[i]); if (port) a->port = port; }
+        title(line[i], said, sizeof said);
+        if (i && *said && cpu + i * 1e-6 >= best) { best = cpu + i * 1e-6; snprintf(a->name, sizeof a->name, "%s", said); }
+        for (int k = 0; k < count && n < DEEP; k++) if (all[k].parent == line[i] && all[k].pid != line[i]) line[n++] = all[k].pid;
+    }
+    a->cpu = sum;                                   // Here this is still the total time used so far
+}
+
+// Drawing --------------------------------------------------------------------
+// 'o' is an open eye, '-' a closed one, and 'x' stays empty in both. Everyone faces right
+static const char *BIG[2][6] = {
+    {".....##...", "#..#####..", "##.######.", ".#####-x##", "##.#######", "#..#####.."},
+    {".....##...", "...#####..", "#..######.", "######-x##", "#..#######", "...#####.."},
+};
+static const char *SMALL[2][3] = {{"#.###.", ".#####", "#.###."}, {"..###.", "######", "..###."}};
+static const char *CRAB[2][4] = {{"#..#..#..#", ".########.", "##.####.##", "#.#.##.#.#"}, {"#..#..#..#", "##########", ".#.####.#.", ".#..##..#."}};
+
+static unsigned char dot[TALL][WIDEST * 2];         // 0 empty, 1 water, 2 and up are fish
+static Ink ink[MANY + 3];
+static int wide;
+
+static void lay(const char *const *rows, int tall, int x, int y, int way, int who, bool awake) {
+    int w = (int)strlen(rows[0]);
+    for (int j = 0; j < tall; j++)
+        for (int i = 0; i < w; i++) {
+            char c = rows[j][way < 0 ? w - 1 - i : i];
+            int px = x + i, py = y + j;
+            if (px < 0 || px >= wide * 2 || py < 0 || py >= TALL) continue;
+            if (c == '#' || (c == '-' && awake)) dot[py][px] = who;
+        }
+}
+
+static Ink mix(Ink a, Ink b, double t) { return (Ink){(int)(a.r + (b.r - a.r) * t), (int)(a.g + (b.g - a.g) * t), (int)(a.b + (b.b - a.b) * t)}; }
+
+static Ink heat(double cpu) {
+    static const Ink stops[] = {{126, 146, 165}, {180, 186, 184}, {226, 180, 138}, {224, 122, 85}};
+    static const double at[] = {0, 0.45, 0.75, 1};
+    double t = fmin(1, sqrt(fmax(0, cpu) / 100));
+    for (int i = 0; i < 3; i++) if (t <= at[i + 1]) return mix(stops[i], stops[i + 1], (t - at[i]) / (at[i + 1] - at[i]));
+    return stops[3];
+}
+
+static void put(unsigned c) {
+    if (c < 0x80) putchar(c);
+    else if (c < 0x800) printf("%c%c", 0xC0 | c >> 6, 0x80 | (c & 63));
+    else if (c < 0x10000) printf("%c%c%c", 0xE0 | c >> 12, 0x80 | (c >> 6 & 63), 0x80 | (c & 63));
+    else printf("%c%c%c%c", 0xF0 | c >> 18, 0x80 | (c >> 12 & 63), 0x80 | (c >> 6 & 63), 0x80 | (c & 63));
+}
+
+static void row_of(int y, int surface, const unsigned *glyphs) {
+    char was[64] = "";
+    for (int x = 0; x < wide; x++) {
+        int seen[MANY + 3] = {0}, top = 0;
+        for (int j = 0; j < 4; j++) for (int i = 0; i < 2; i++) seen[dot[y * 4 + j][x * 2 + i]]++;
+        for (int k = 2; k < MANY + 3; k++) if (seen[k] && (!top || seen[k] > seen[top])) top = k;
+        int front = top ? top : 1, bits = 0;
+        bool wet = top && seen[1] * 2 + (y * 4 > surface) > seen[0];            // Water shows behind the fish
+        if (!top && seen[1] == 8) { front = 0; wet = true; }
+        for (int j = 0; j < 4; j++) for (int i = 0; i < 2; i++) if (front && dot[y * 4 + j][x * 2 + i] == front) bits |= 1 << (j * 2 + i);
+        if (!top && front) wet = false;
+        char style[64];
+        Ink f = front > 1 ? ink[front] : WATER;
+        int n = snprintf(style, sizeof style, "\x1b[0;38;2;%d;%d;%d", f.r, f.g, f.b);
+        snprintf(style + n, sizeof style - n, wet ? ";48;2;%d;%d;%dm" : "m", WATER.r, WATER.g, WATER.b);
+        if (strcmp(style, was)) { fputs(style, stdout); strcpy(was, style); }
+        put(bits ? glyphs[bits] : ' ');
+    }
+    fputs("\x1b[0m", stdout);
+}
+
+// Text -----------------------------------------------------------------------
+static int step(const char *s, int *cells) {        // Bytes and cells of the next character. 0 if it is broken or could disturb the screen
+    unsigned char c = (unsigned char)*s;
+    int n = c < 0x80 ? 1 : c < 0xE0 ? 2 : c < 0xF0 ? 3 : 4;
+    if (c < 32 || c == 127 || (c >= 0x80 && c < 0xC2) || (c == 0xC2 && (unsigned char)s[1] < 0xA0)) return 0;
+    for (int i = 1; i < n; i++) if ((s[i] & 0xC0) != 0x80) return 0;
+    unsigned v = n == 1 ? c : n == 2 ? (c & 31u) << 6 | (s[1] & 63u) : n == 3 ? (c & 15u) << 12 | (s[1] & 63u) << 6 | (s[2] & 63u) : 0x1F000;
+    *cells = (v >= 0x1100 && v <= 0x115F) || (v >= 0x2E80 && v <= 0xA4CF) || (v >= 0xAC00 && v <= 0xD7A3) || (v >= 0xF900 && v <= 0xFAFF) || (v >= 0xFE30 && v <= 0xFE6F) || (v >= 0xFF00 && v <= 0xFF60) || v == 0x1F000 ? 2 : 1;
+    return n;
+}
+
+static int say(Ink c, const char *s, int room) {    // Writes it cut to fit, and returns the cells left
+    int cells, n, total = 0;
+    for (const char *p = s; (n = step(p, &cells)); p += n) total += cells;
+    if (room <= 1) return room;
+    printf("\x1b[38;2;%d;%d;%dm", c.r, c.g, c.b);
+    int left = total > room ? room - 1 : room;
+    while ((n = step(s, &cells)) && cells <= left) {
+        fwrite(s, 1, n, stdout);
+        s += n, left -= cells;
+    }
+    if (total > room) { fputs("…", stdout); left = 0; }
+    fputs("\x1b[0m", stdout);
+    return left;
+}
+
+static void span(double s, char *out, size_t room) {
+    long v = (long)fmax(0, s);
+    if (v < 60) snprintf(out, room, tr("%ld초", "%lds"), v);
+    else if (v < 600) snprintf(out, room, tr("%ld분 %ld초", "%ldm %lds"), v / 60, v % 60);
+    else if (v < 3600) snprintf(out, room, tr("%ld분", "%ldm"), v / 60);
+    else snprintf(out, room, tr("%ld시간 %ld분", "%ldh %ldm"), v / 3600, v / 60 % 60);
+}
+
+static int by_age(const void *a, const void *b) { double d = ((const Fish *)a)->start - ((const Fish *)b)->start; return d < 0 ? -1 : d > 0; }
+
+int main(int argc, char **argv) {
+    const char *dots = "", *env;
+    for (int i = 1; i < argc; i++) {
+        if (!strncmp(argv[i], "--dots=", 7)) dots = argv[i] + 7;
+        if (!strcmp(argv[i], "en")) english = true;
+    }
+    bool solid = !strcmp(dots, "solid");
+    if (!*dots && (env = getenv("TERM_PROGRAM")) && !strcasecmp(env, "ghostty")) {
+        int big = 0, small = 0;                     // 1.10 is newer than 1.2, so don't read it as a decimal
+        solid = !(env = getenv("TERM_PROGRAM_VERSION")) || (sscanf(env, "%d.%d", &big, &small) > 0 && (big > 1 || (big == 1 && small >= 2)));
+    }
+
+    char *in = read_input();
+    const char *window = dig(in, "context_window"), *five = dig(dig(in, "rate_limits"), "five_hour");
+    double shown = number(dig(window, "current_context_used_percentage"), -1), now = now_is();       // The value Copilot shows on its own screen
+    double left = shown >= 0 ? 100 - shown : number(dig(window, "remaining_percentage"), -1);
+    bool known = left >= 0;
+    left = known ? fmin(100, left) : 100;
+    Limit limit = {number(dig(five, "used_percentage"), -1), number(dig(five, "resets_at"), 0), 300};
+    if (limit.used < 0) limit = tightest(dig(in, "quota"), now);
+    double used = limit.used, resets = limit.resets;
+
+    look();
+    char *w[64], name[64];
+    int me = getppid();
+    if ((env = getenv("BOWLTOP_LINE_PID"))) me = atoi(env);
+    else for (int i = 0; i < 6; i++) {              // If called through a shell, go up to the Claude above it
+        const Proc *p = find(me);
+        if (!p || !words(me, args, sizeof args, w, 64) || !is_shell(base(w[0]))) break;
+        me = p->parent;
+    }
+    const Proc *claude = find(me);
+    double born = claude ? claude->start : 0;
+
+    static Tank t;
+    load(&t, me, born);
+    double gap = t.at > 0 && now > t.at ? fmin(30, now - t.at) : 0, cpu = spent(me);
+    t.self.cpu = gap > 0.05 ? (cpu - t.self.used) / (now - t.at) * 100 : 0;
+    t.self.used = cpu;
+    if (!t.self.way) t.self.way = 1, t.self.x = 6;
+
+    for (int i = 0; i < count; i++) {
+        if (all[i].parent != me || !words(all[i].pid, args, sizeof args, w, 8) || !is_shell(base(w[0]))) continue;
+        bool command = false;                       // Commands Claude runs start by reading a shell snapshot
+        for (int k = 1; k < 8 && w[k] && k < 4; k++) if (strstr(w[k], "/shell-snapshots/")) { command = true; break; }
+        if (!command) continue;
+        Fish *a = NULL;
+        for (int k = 0; k < t.many; k++) if (t.some[k].pid == all[i].pid && fabs(t.some[k].start - all[i].start) < 1) a = &t.some[k];
+        bool fresh = !a;
+        if (!a) {
+            if (t.many == 64) continue;
+            a = &t.some[t.many++];
+            *a = (Fish){.pid = all[i].pid, .start = all[i].start, .x = all[i].pid * 37 % 73, .way = all[i].pid % 2 ? 1 : -1};
+        }
+        a->seen = true;
+        gather(a, a->pid);
+        double total = a->cpu;
+        a->cpu = fresh || gap <= 0.05 ? total / fmax(1, now - a->start) * 100 : fmax(0, total - a->used) / (now - t.at) * 100;
+        a->used = total;
+    }
+    for (int k = 0; k < t.many; k++)                // What just ended
+        if (!t.some[k].seen && t.at - t.some[k].start >= 5) {
+            t.ended = now, t.lasted = t.at - t.some[k].start;
+            snprintf(t.last, sizeof t.last, "%s", *t.some[k].name ? t.some[k].name : tr("명령", "command"));
+        }
+    t.at = now, t.limit = limit, t.left = known ? left : -1;
+    if (!(fabs(t.limit.resets) < 1e15)) t.limit.resets = 0;
+
+    // Draw
+    int cols = (env = getenv("COLUMNS")) && atoi(env) > 0 ? atoi(env) - 4 : 76;
+    int room = cols >= 60 ? 34 : cols * 2 / 5;
+    wide = cols - room - 2;
+    wide = wide > 48 ? 48 : wide;
+    if (wide < 12) wide = 0, room = cols;
+    else room = cols - wide - 2;
+    int surface = (int)lround((100 - left) / 100 * 6), beat = (int)((long)now % 2200);
+    for (int x = 0; x < wide * 2; x++) {
+        int top = surface + ((x + beat * 3) % 22 < 9);
+        for (int y = 0; y < TALL; y++) dot[y][x] = y >= top;
+    }
+    ink[2] = t.self.cpu > 4 ? heat(t.self.cpu * 1.6) : (Ink){98, 116, 133};
+    const int reach = wide * 2 - 10;
+    #define SWIM(a, speed, span) do { (a)->x += (a)->way * (speed) * gap; if ((a)->x > (span)) (a)->x = (span), (a)->way = -1; if ((a)->x < 0) (a)->x = 0, (a)->way = 1; } while (0)
+    int busy = 0, servers = 0;
+    Fish *lead = NULL;
+    qsort(t.some, t.many, sizeof *t.some, by_age);
+    if (wide) {
+        SWIM(&t.self, t.self.cpu > 4 ? fmin(5, 1.4 + sqrt(t.self.cpu) / 4) : 0.5, reach);
+        int y = surface + 1;
+        lay(BIG[beat & 1], 6, (int)lround(t.self.x), y > 2 ? 2 : y, t.self.way, 2, t.self.cpu > 4);
+    }
+    for (int k = 0, drawn = 0; k < t.many; k++) {
+        Fish *a = &t.some[k];
+        if (!a->seen) continue;
+        a->port ? servers++ : busy++;
+        if (!lead || (!a->port && lead->port) || (!a->port == !lead->port && a->cpu > lead->cpu + 20)) lead = a;
+        if (!wide || drawn == MANY) continue;
+        ink[3 + drawn] = a->port ? SHELL : heat(a->cpu);
+        if (a->port) {
+            SWIM(a, 0.6, reach);
+            lay(CRAB[beat & 1], 4, (int)lround(a->x), TALL - 4, a->way, 3 + drawn, true);
+        } else {
+            SWIM(a, fmin(7, 2 + sqrt(a->cpu) / 2.5), reach + 4);
+            int low = TALL - 3, y = surface + 1 + (a->pid * 7 + k) % 5;
+            lay(SMALL[beat & 1], 3, (int)lround(a->x), y > low ? low : y, a->way, 3 + drawn, true);
+        }
+        drawn++;
+    }
+    store(&t, me, born);
+
+    const unsigned *glyphs = solid ? SOLID : BRAILLE;
+    char text[256], took[64];
+    if (wide) { row_of(0, surface, glyphs); fputs("  ", stdout); }
+    snprintf(text, sizeof text, tr("문맥 %.0f%% 남음", "%.0f%% context left"), left);
+    say(left < 15 ? CORAL : left < 30 ? LAMP : GRAY, text, room);
+    putchar('\n');
+    if (wide) { row_of(1, surface, glyphs); fputs("  ", stdout); }
+    if (lead) {
+        span(now - lead->start, took, sizeof took);
+        snprintf(name, sizeof name, "%.48s", *lead->name ? lead->name : tr("명령", "command"));
+        if (lead->port) snprintf(text, sizeof text, "%s :%d", name, lead->port);
+        else snprintf(text, sizeof text, "%s %s", name, took);
+        int rest = say(lead->port ? SHELL : heat(lead->cpu), text, room);
+        if (busy + servers > 1) { snprintf(text, sizeof text, tr("  그 밖에 %d", "  and %d more"), busy + servers - 1); say(FAINT, text, rest); }
+    } else if (now - t.ended < 8 && *t.last) {
+        span(t.lasted, took, sizeof took);
+        snprintf(text, sizeof text, tr("%s 끝남, %s", "%s done, %s"), t.last, took);
+        say(GRAY, text, room);
+    } else if (used >= 0) {
+        int rest = room;
+        const char *which = limit.minutes == 300 ? tr("5시간 한도 %.0f%% 씀", "%.0f%% of 5-hour limit used") : limit.minutes == 10080 ? tr("주간 한도 %.0f%% 씀", "%.0f%% of weekly limit used") : tr("한도 %.0f%% 씀", "%.0f%% of limit used");
+        snprintf(text, sizeof text, which, used);
+        rest = say(used >= 80 ? CORAL : used >= 60 ? LAMP : FAINT, text, room);
+        if (used >= 60 && resets > now) { span(resets - now, took, sizeof took); snprintf(text, sizeof text, tr(", %s 뒤 다시", ", back in %s"), took); say(FAINT, text, rest); }
+    }
+    fputs("\n", stdout);
+    return 0;
+}

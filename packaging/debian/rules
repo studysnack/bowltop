@@ -1,0 +1,15 @@
+#!/usr/bin/make -f
+%:
+	dh $@ --with python3
+
+override_dh_auto_build:
+
+override_dh_auto_test:
+	PYTHONDONTWRITEBYTECODE=1 python3 bowltop.py --demo --photo --lang en > /dev/null
+
+override_dh_auto_install:
+	install -d debian/bowltop/usr/share/bowltop/src debian/bowltop/usr/bin
+	install -m 755 bowltop.py debian/bowltop/usr/share/bowltop/
+	install -m 644 src/*.py debian/bowltop/usr/share/bowltop/src/
+	install -m 755 debian/bowltop.sh debian/bowltop/usr/bin/bowltop
+	ln -s bowltop debian/bowltop/usr/bin/bowl

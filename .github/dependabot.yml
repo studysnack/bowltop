@@ -1,0 +1,10 @@
+# Only the actions the workflows use, once a month, all in one go. The Python side is standard library only
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]

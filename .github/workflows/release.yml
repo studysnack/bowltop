@@ -1,0 +1,90 @@
+# Pushing a tag like v0.1.0 runs the tests, builds the packages and attaches them to a draft release. A person checks the draft and publishes it.
+# Run by hand from the Actions page, without a tag, it is a rehearsal: it builds the packages but makes no release.
+name: release
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    uses: ./.github/workflows/test.yml
+
+  linux:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check that the tag matches the version in the code
+        if: github.ref_type == 'tag'
+        run: test "$GITHUB_REF_NAME" = "v$(python3 bowltop.py --version | cut -d' ' -f2)"
+      - run: packaging/build.sh
+      - name: Install the deb
+        run: |
+          sudo apt-get install -y ./dist/bowltop_*.deb
+          bowl --version
+          bowltop --demo --photo
+          bowl --why
+      - name: Install the rpm
+        run: docker run --rm -v "$PWD/dist:/dist:ro" fedora:latest sh -ec 'dnf install -yq /dist/*.rpm; bowl --version; bowltop --demo --photo; bowl --why'
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux
+          path: dist/*
+
+  windows:
+    needs: test
+    strategy:
+      matrix:
+        os: [windows-latest, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: python -m pip install pyinstaller==6.22.3
+      - run: python packaging/windows.py
+      - name: Run what was built
+        shell: pwsh
+        run: |
+          ./dist/bowltop/bowl.exe --version
+          if ($LASTEXITCODE) { exit 1 }
+          ./dist/bowltop/bowltop.exe --demo --photo
+          if ($LASTEXITCODE) { exit 1 }
+          ./dist/bowltop/bowltop.exe --why
+          if ($LASTEXITCODE) { exit 1 }
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.os }}
+          path: dist/*.zip
+
+  draft:
+    needs: [linux, windows]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - run: python3 packaging/publish.py
+      - name: Take only this version's section out of CHANGELOG.md
+        run: |
+          awk -v v="$(python3 bowltop.py --version | cut -d' ' -f2)" '/^## /{on = $2 == v; next} on' CHANGELOG.md > notes.md
+          grep -q . notes.md
+      - name: Create the draft release
+        if: github.ref_type == 'tag'
+        run: gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "bowltop ${GITHUB_REF_NAME#v}" --notes-file notes.md dist/*.tar.gz dist/*.deb dist/*.rpm dist/*.zip
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: to-publish
+          path: dist/publish

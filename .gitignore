@@ -1,0 +1,41 @@
+# Only the documents listed below are committed. Other notes stay on this computer
+*.md
+!/README.md
+!/README.*.md
+!/AGENTS.md
+!/CLAUDE.md
+!/CONTRIBUTING.md
+!/SECURITY.md
+!/CHANGELOG.md
+!/.github/*.md
+
+# Compiled automatically on first run
+/src/line/bowltop-line
+/src/bar/bowltop-bar
+
+# Python
+__pycache__/
+*.py[cod]
+.ruff_cache/
+.venv/
+/build/
+/dist/
+*.egg-info/
+
+# Everything at the top that starts with a dot stays on this computer: .claude, .agents, .codex, .cursor, .mcp.json, .env ...
+/.*
+!/.github/
+!/.copr/
+!/.gitignore
+!/.gitattributes
+.DS_Store
+
+# Settings and secrets, wherever they are
+.claude/
+.agents/
+.codex/
+.env*
+*.pem
+*.key
+*.log
+venv/

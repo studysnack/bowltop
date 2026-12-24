@@ -1,0 +1,39 @@
+name: Something is wrong · 문제 알리기
+description: 한국어로 써도 됩니다. Korean or English, both are fine.
+labels: [bug]
+body:
+  - type: dropdown
+    id: system
+    attributes:
+      label: System · 운영체제
+      options: [macOS, Linux, Windows]
+    validations:
+      required: true
+  - type: input
+    id: terminal
+    attributes:
+      label: Terminal · 터미널
+      description: What the fish look like depends on it. 물고기 모양이 터미널마다 다릅니다.
+      placeholder: Ghostty 1.2, iTerm 3.7, Windows Terminal, tmux…
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version · 버전
+      description: "`python3 bowltop.py --version` (or `bowltop --version`)"
+      placeholder: bowltop 0.1.0
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you do before it? · 무슨 일이 있었고, 그 전에 무엇을 했나요?
+      description: If you can, check whether it also happens with `--demo`. `--demo`에서도 그런지 봐 주시면 큰 도움이 됩니다.
+    validations:
+      required: true
+  - type: textarea
+    id: picture
+    attributes:
+      label: Screenshot or error text · 화면이나 오류 글
+      description: Your screen shows the names of your running programs. Hide what you don't want others to see. 화면에는 지금 쓰는 프로그램 이름이 나옵니다. 보이기 싫은 것은 가려 주세요.

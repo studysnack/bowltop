@@ -1,0 +1,190 @@
+# bowltop development notes
+
+A terminal aquarium where running processes swim as fish. How to use it and what it does are in [`README.md`](README.md) (Korean: [`README.ko.md`](README.ko.md)). This file holds only what you need to know to change the code.
+
+- Runs on macOS, Linux and Windows. Python 3.9 or later, standard library only. The menu bar aquarium is Swift and the status line aquarium is C.
+- The name is **bowltop**, and both `bowltop` and `bowl` are commands. The top left of the screen and notifications say `bowltop` too. When Korean text refers to the thing itself, it says "어항" (aquarium).
+- **Write comments, docstrings and this file in English.** Text on screen is written in both Korean and English (see "Two languages").
+- The README is in English by default (`README.md`), with a link to Korean at the top. Change both when you change one. Don't claim that something works if it hasn't been run.
+- Instructions live only in this file. `CLAUDE.md` just loads it. If `CLAUDE.local.md` exists (notes kept only on this computer), read it as well before starting.
+- The only `.md` files committed are the exceptions listed in `.gitignore`. To commit a new one, add it there.
+
+## Design principles
+
+- **Restraint.** Small fish, eyes of a single dot. Big eyes look scary, and even a round pearl looks like an eye when drawn large.
+- **Spare the movement.** Shimmering braille and lots of movement hurt the eyes. That is why the art uses solid blocks, and new movement is added only when it is really needed.
+- **Show state through looks.** Orphans carry a lantern, stopped ones are in ice, and those busy for long sweat.
+- **Use color only when it means something.** Orange is busy or selected, blue is network, sand is disk, purple is GPU, yellow is caution.
+- **It must be possible to cut down when things get complicated.** `o` (show only this) does that.
+- No gradients, no line drawings made of letters (ASCII art), no blobs of pastel.
+- Korean on screen is short and easy, in the polite 해요 style. **Say plainly what happens, without metaphors.** Use "끄기" and "꺼도 될 만한 것" instead of "낚기", "그물", "건질 것"; "잠깐 멈추기" instead of "얼리기"; "끄지 않기" instead of "놓아주기"; "끝난 프로그램" instead of "일지"; "지난 시간" instead of "되감기". Names inside the code (`net`, `iced`, `diary`) keep the old words.
+- **Many features, but never cluttered.** The hints at the bottom hold only about six common keys, and the rest go into `?` by group. To add a new key to the hints, take one out.
+
+## Terminals and dots
+
+Terminals differ in which dots they can draw. When fixing something on screen, first find out which terminal it is. `pick()` in `dots.py` looks at the terminal and chooses the kind of dot.
+
+| `--dots` | Terminal | One cell | Screenshot option | Art |
+|---|---|---|---|---|
+| `solid` | Ghostty 1.2 and later | 2 wide × 4 high | (default) | `fish.py` |
+| `sixth` | iTerm 3.7 and later | 2 × 3 | `--iterm` | `fish.py` |
+| `quarter` | The Mac's own Terminal and everything else | 2 × 2 | `--quarter` | drawn separately in `quad.py` |
+| `braille` | Only when chosen by hand | 2 × 4 fine dots | `--braille` | `fish.py` |
+
+- `quarter` is still computed with 4 dots of height, then set in vertical pairs (`dots.COARSE`, `dots.even`). `z`, `♪` and sparkles would turn to mush, so they are real characters.
+- Bubbles, specks and sweat in `quarter` are characters (`°•'`). As blocks they looked like crumbs.
+- The sand and the surface are single lines of dots. Filling the sand in and turning the surface into thin line characters was tried and undone. Don't change it again.
+- Moss (`fish.moss`) grows only along the top edge of the back. Dots in the middle of the body look like eyes.
+- Don't use SGR 7, which swaps colors. On terminals with a see-through background, only the swapped cells may look stained (a guess, not verified).
+- In `quad.py`, `+` marks the light parts (belly, stripes). Patterns made of holes make the body look broken. Put the eye where the rows right above and below are filled.
+- A new character or shape has to be drawn in both `fish.py` and `quad.py`. `test_quarter_art` compares their sizes.
+- Never write the number 4 for the dots in a cell's height; use `dots.TALL`. If `lru_cache` keeps a picture that depends on the kind of dot, add `@dots.redraw` too.
+- One cell holds at most two colors, text and background.
+
+## Two languages
+
+- Everything shown on screen is written as `tr("한국어", "English")` (`lang.py`). It is decided once at startup and doesn't change while running. The order is `--lang`, `BOWLTOP_LANG`, then the system language. On a Mac the system settings win even when `LANG` is English.
+- State names (`ORPHAN` and so on) are constants in the current language, so compare with the constants. Never compare with the words written out. Search understands both languages (`STATES`, `says`).
+- `src/bar/bar.swift` and `src/line/line.c` have a `tr` too.
+- English is longer. Always look at 80×24 with `BOWLTOP_LANG=en`. Captions in the guide fit up to 15 cells and help up to 18. At 60 columns a help entry of 18 cells touches the next one, so keep it to 17.
+- The `English` tests open every screen in English and check that no Korean is left.
+
+## Operating systems
+
+Calling `RealSource()` gives the right one of `mac.py`, `linux.py` and `windows.py`. Screen code doesn't mention `sys.platform`; whatever differs goes into those three. `term.py` takes care of the terminal.
+
+- **Linux**: runs no other program and reads only `/proc`. Orphans may be adopted by `systemd --user` rather than PID 1, and healthy apps live under it too, so they are told apart by cgroup name (`cared`). Slowing down (nice) can't be undone without admin rights, so it asks first (`sticky`).
+- **Windows**: asks system functions through `ctypes`. When a parent ends, its number stays on the child and another process may take that number, so birth times are compared. There is no signal that asks a program to quit, so it sends `WM_CLOSE` if there is a window and otherwise kills at once. Healthy apps often have no parent, so only shells and scripts without a window count as orphans.
+- If the window closes, a signal ends it, or it dies from an error, there is nowhere to explain how to undo things. So it puts back what it paused or slowed by itself (`App.restore`).
+- What `--bar` and `--line` build goes into `~/Library/Application Support/bowltop`. Nothing is written to the install folder. With brew, that folder disappears on upgrade.
+
+## Must keep
+
+- **Never kill a real program while testing.** When mashing keys or testing kill, always start with `--demo`. Tests that really kill something only touch processes they started themselves.
+- Don't commit or push until the user asks for it.
+- Always ask before killing, with "don't kill" as the default. System processes, other users' processes and the terminal the aquarium runs in can't be killed (`RealSource.protected`). The PID and start time are checked again right before sending.
+- The Mac's protected list is in two places, `procs.py` and `bar/bar.swift`. On Linux and Windows it is `DESKTOP` and `CORE`. A test checks that they match.
+- While testing, don't open terminal windows, capture the screen or make sounds. To see the screen, draw it with `tools/shot.py`.
+- `--line` changes the settings of an AI, such as `~/.claude/settings.json`. Users turn it on themselves, so don't turn it on for testing. `--claude` is the old name of `--line claude`.
+- Copying a command (`c`) must never give one that means something else when pasted. If it can't be kept exact, refuse (`command` in `procs.py` and `windows.py`).
+- Keep `--demo`. First-time users, the README pictures and kill tests all use it. The drawing code is the real one and only the processes are fake. Most of them stay idle, as on a real computer.
+- README pictures are taken only with fake processes. `shot.py --real` would show the programs in use right now.
+
+## Adding a bottom panel
+
+- Make hints with `App.hints` and the start of list rows with `App.pointer`. That also creates the places to click (`zones`).
+- Pass keys the panel doesn't use to `App.pass_on`. Keys in `ANYWHERE` must work right away in every panel. The exceptions are panels where you type (`/`, `o`) and the confirm panel, and when looking back only the keys for looking work.
+- Messages (`say`) don't cover the buttons at the bottom. Clicking an empty part of a panel or a message doesn't lose the selection (`edge`).
+- Never leave "show only this" without asking. If something outside is picked, show it as well.
+- In the confirm panel, clicking a row only picks it. Never make a single click kill.
+- Fish put in `lit` in `draw` turn white, and the aquarium moves up by itself if the panel hides them.
+
+## Map of the code
+
+The code is in `src/` and the tests are in `tests/`. `bowltop.py` at the root is only a few lines that start it. In the table below, every `.py` without a folder is in `src/`.
+
+- Inside, import with a dot, as in `from .procs import Proc`. Tests and `tools/` use `from src.procs import Proc`. `mock.patch` also takes `"src.procs.…"`.
+- Installed from a package, the layout is the same (`/usr/share/bowltop/bowltop.py` and `src/`).
+- To install with pip or uvx later, have `pyproject.toml` map the `src` folder to a package named `bowltop`. Imports inside use dots, so the code stays the same.
+
+| File | What it does |
+|---|---|
+| `app.py` | Screen, keys, bottom panels (`foot_*`), killing and the net (`suspects`, `others`, `catch`), command line options |
+| `procs.py` | Process reading shared by all systems (`RealSource`), choosing (`choose`, `gather`), checks before killing, fakes for practice (`DemoSource`) |
+| `mac.py`, `linux.py`, `windows.py` | How each system reads and kills. `unix.py` holds the signals macOS and Linux share |
+| `term.py` | Reading keys from the terminal, notifications, receiving signals |
+| `lang.py` | The language of the screen |
+| `world.py` | Giving out places (`lanes`, `formation`), movement (`_move`), drawing (`draw`) |
+| `draw.py` | Colors, character cells (`Canvas`), sending only changed cells (`Painter`) |
+| `fish.py`, `quad.py`, `dots.py` | Character art and dots |
+| `usage.py` | An AI's remaining context and limits. Reads only numbers, from the file the status line aquarium writes and from Codex session files |
+| `only.py` | Show only this, the family tree, waiting for something to start |
+| `tape.py` | Looking back. Written only to memory, every 5 seconds (about 13 MB for 6 hours) |
+| `why.py`, `diary.py`, `guide.py`, `season.py` | Why slow, ended programs, the picture guide, seasonal things on the floor (the tree is there 12/15 to 12/27) |
+| `packaging/` | Packages. See "Release" below |
+| `tools/` | Screens as pictures (`shot.py`, `render.py`), README pictures (`readme.py`), key mashing (`shake.py`), measuring (`measure.py`) |
+| `src/bar/`, `src/line/` | The menu bar aquarium (Swift) and the aquarium for AI status lines (C, `--line claude`, `agy`, `copilot`). Compiled on first use |
+
+No history is saved to files. The list of ended programs and the past are gone once it quits.
+
+## Checking a change
+
+```bash
+python3 -m unittest                  # 204 tests, about a minute and a half. Running two at once makes test_real_children fail, because each counts the other's processes
+/usr/bin/python3 -m unittest         # also on the 3.9 that comes with the Mac
+uv run tools/shot.py out.png 120x30 --quarter --seconds 9 --keys "x down space"    # as seen in the Mac's own Terminal
+uv run tools/sheet.py sheet.png 2 a.png b.gif@0.5                                  # several pictures in one
+python3 tools/shake.py 30 1          # mashes random keys, always with --demo
+python3 tools/measure.py noise       # how noisy it is to the eye
+python3 tools/measure.py crowd --dots solid      # overlapping fish
+python3 tools/measure.py cost        # CPU and memory
+```
+
+- Look at 80×24, 120×30 and 180×48, and at `?` (guide), `r` (look back), `t` (family tree) and `x` (kill list) as well.
+- Reference for `noise` (real processes, 110×32): about 500 cells changing per second, 11 flickering, 28 text cells. Before movement was reduced it was 2239, 78 and 301. Real processes vary from moment to moment, so leave out `--real` when comparing before and after a change.
+- `crowd` is 0 pairs in `solid` and `quarter`. In `sixth`, 4 pairs overlap by one row at 80×24.
+- `cost` is about 10% of one core and 50 MB at 120×36.
+- Check Linux with Docker: `docker run --rm --init -v "$PWD":/app:ro -w /app -e PYTHONDONTWRITEBYTECODE=1 python:3.13-alpine python3 -m unittest`
+- Windows was checked with Wine in a container: Wine 12 on `debian:sid-slim`, with Python for Windows ARM (the embed zip from python.org, with `python312._pth` deleted), run with `LANG=C.UTF-8`. For building packages, `pythonarm64` from nuget is easier because it includes pip. Wine 10 in Debian 13 hangs while starting on an M5. Wine has no command line lookup, thread states or disk amounts, so it can differ from real Windows.
+- `.github/workflows/test.yml` runs the tests on all three systems for pushes to main and for PRs. It has never run yet.
+- Leftover `__pycache__` can mix in old art. If something looks odd, delete it and look again.
+
+The README pictures are in `pictures/`, and all but the menu bar one (`bar.png`) are made again with this command. Run it when the look of the screen changes. It takes about a minute and a half.
+
+```bash
+uv run tools/readme.py               # all of them
+uv run tools/readme.py demo why      # only some: banner social fish demo guide why only rewind line
+```
+
+- The banner loops every 12 seconds without a seam. If you change its movement, make it divide evenly into `LOOP`.
+- GIFs are written by hand (`film`). Dots equal to the previous frame are left clear, which makes them about a sixth of the size ffmpeg gives.
+- Leave out seasonal things such as the tree. The pictures are seen all year round.
+
+## Release
+
+The version is written in one place, `VERSION` in `src/__init__.py`, and `CHANGELOG.md` gets a section with the same number (`## 0.1.0`). That section becomes the release notes. Pushing a `v<version>` tag makes `.github/workflows/release.yml` test on three systems, build the packages and upload them as a **draft**. A person publishes it.
+
+| File | What it does |
+|---|---|
+| `packaging/build.sh` | Source tar.gz, deb and rpm into `dist/`. Works on a Mac too, as long as there is Docker |
+| `packaging/nfpm.yaml`, `*.sh` | What goes in the deb and rpm. Installs into `/usr/share/bowltop`, with `/usr/bin/bowltop` and the link `bowl` |
+| `packaging/windows.py` | A zip that runs without Python, made with PyInstaller. `bowltop.exe` and `bowl.exe` share `_internal` |
+| `packaging/bowltop.rb` | Template for the brew formula. `publish.py` below fills in the address and checksum |
+| `packaging/debian/`, `ppa.sh` | Source packages for the Ubuntu PPA |
+| `packaging/bowltop.spec`, `.copr/` | What Fedora Copr uses to build the rpm |
+| `packaging/publish.py` | The filled-in formula and winget manifest into `dist/publish/` |
+| `packaging/winget.py`, `.github/workflows/winget.yml` | Tests the winget manifest on real Windows, then submits it |
+
+- Installed, run and removed in containers on 2026-12-25: the deb on Debian 12 and Ubuntu 22.04, the rpm on Fedora 45 and Rocky 9, brew with Homebrew on Linux. The Windows zip was built and run under Wine. The winget manifest was only checked against its schema.
+- Not tried yet: brew on a Mac, installing with winget, the zip for x64 Windows, and the release workflow itself.
+- A new module in `src/` goes into the packages by itself. If you add another folder inside it, change `nfpm.yaml`, `bowltop.spec` and `debian/rules`. If a file that isn't `.py` is needed at run time, change all of `build.sh`, `nfpm.yaml`, `bowltop.rb` and `windows.py`.
+
+## Traps already stepped on
+
+- Asking macOS `ps` for the `tty` column doubles its CPU use. Use `tdev`.
+- `nettop` spins at 80% CPU if its standard input is `/dev/null`. Give it an open pipe.
+- Memory from `ps` can be far below the real amount. Use the footprint from `proc_pid_rusage`, the same as Activity Monitor.
+- The words from `KERN_PROCARGS2` are followed by environment variables. Skip only the padding to 8 bytes, or an empty first word shifts everything and secrets leak in.
+- Helper processes are started by `launchd`, so their parent isn't the app. The undocumented `responsibility_get_pid_responsible_for_pid` finds the app.
+- `gitstatus` from powerlevel10k looks like an orphan but isn't one.
+- Shells ignore SIGTERM, so SIGHUP is sent first. Frozen ones get SIGCONT too.
+- `tools/shot.py` fakes the passing of time. Features that use the real clock, such as the list of ended programs, have to be checked by really running it.
+- The aquarium doesn't count children it started itself. Start test processes through a shell.
+- A fish that is outside its zone, overlaps another or has no name tag must not rest. Otherwise fish stay stuck overlapping for a long time.
+- Always linking parents and children with dotted lines was tried and removed. With more than a few fish it looked like bubbles.
+
+## Not yet seen with our own eyes
+
+- How `quarter` looks in the Mac's own Terminal. Only checked, under the same conditions, that no braille comes out.
+- How `sixth` looks in iTerm.
+- The opened menu of the menu bar aquarium. Only seen as an image file.
+- A real Windows computer and a Linux desktop. Notifications (`notify`) haven't been shown on either.
+- Killing on Windows by asking a window to close (`WM_CLOSE`). Only programs without a window have been killed.
+
+## Worth trying next
+
+- The status line aquarium (`line/line.c`) still uses braille outside Ghostty. Bring `quarter` there too.
+- The smallest fish in `quarter` (two rows high) is still clumsy.
+- Painting a water background. After seeing a sample with a blue background, it was decided to **ship the first release without one**. Don't add it without asking.
+- Not done yet: new processes hatching from eggs, recording to a file and replaying, changing colors with a settings file, `NO_COLOR`.
+- In big windows, different groups sometimes overlap.

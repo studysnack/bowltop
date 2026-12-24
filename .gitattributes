@@ -1,0 +1,4 @@
+# Keep line endings as they are on Windows too. Otherwise the shell scripts and packages break
+* text=auto eol=lf
+*.png binary
+*.gif binary

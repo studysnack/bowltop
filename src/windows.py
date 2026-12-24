@@ -1,0 +1,377 @@
+"""Reading and killing processes on Windows. It runs no other program and asks system functions."""
+from __future__ import annotations
+
+import ctypes
+import os
+import re
+import socket
+import time
+from ctypes import wintypes as w
+from dataclasses import replace
+
+from .lang import tr
+from .procs import RUNNERS, SHELLS, Pace, Proc, RealSource, clean
+
+kernel, nt, user = (ctypes.WinDLL(name, use_last_error=True) for name in ("kernel32", "ntdll", "user32"))
+advapi, iphlp = ctypes.WinDLL("advapi32", use_last_error=True), ctypes.WinDLL("iphlpapi")
+BIG, SIZE, PTR = ctypes.c_longlong, ctypes.c_size_t, ctypes.c_void_p
+for call, back, takes in (
+        (kernel.OpenProcess, w.HANDLE, (w.DWORD, w.BOOL, w.DWORD)), (kernel.CloseHandle, w.BOOL, (w.HANDLE,)), (kernel.GetCurrentProcess, w.HANDLE, ()),
+        (kernel.QueryFullProcessImageNameW, w.BOOL, (w.HANDLE, w.DWORD, w.LPWSTR, PTR)), (kernel.GetProcessTimes, w.BOOL, (w.HANDLE, PTR, PTR, PTR, PTR)),
+        (kernel.TerminateProcess, w.BOOL, (w.HANDLE, w.UINT)), (kernel.GetPriorityClass, w.DWORD, (w.HANDLE,)), (kernel.SetPriorityClass, w.BOOL, (w.HANDLE, w.DWORD)),
+        (kernel.ReadProcessMemory, w.BOOL, (w.HANDLE, PTR, PTR, SIZE, PTR)), (kernel.GlobalMemoryStatusEx, w.BOOL, (PTR,)), (kernel.GetSystemPowerStatus, w.BOOL, (PTR,)),
+        (nt.NtQuerySystemInformation, ctypes.c_long, (w.ULONG, PTR, w.ULONG, PTR)), (nt.NtQueryInformationProcess, ctypes.c_long, (w.HANDLE, w.ULONG, PTR, w.ULONG, PTR)),
+        (nt.NtSuspendProcess, ctypes.c_long, (w.HANDLE,)), (nt.NtResumeProcess, ctypes.c_long, (w.HANDLE,)),
+        (advapi.OpenProcessToken, w.BOOL, (w.HANDLE, w.DWORD, PTR)), (advapi.GetTokenInformation, w.BOOL, (w.HANDLE, w.DWORD, PTR, w.DWORD, PTR)), (advapi.GetLengthSid, w.DWORD, (PTR,)),
+        (iphlp.GetExtendedTcpTable, w.DWORD, (PTR, PTR, w.BOOL, w.ULONG, w.ULONG, w.ULONG)),
+        (user.IsWindowVisible, w.BOOL, (w.HWND,)), (user.GetWindowThreadProcessId, w.DWORD, (w.HWND, PTR)), (user.PostMessageW, w.BOOL, (w.HWND, w.UINT, w.WPARAM, w.LPARAM))):
+    call.restype, call.argtypes = back, takes
+ENUM = ctypes.WINFUNCTYPE(w.BOOL, w.HWND, w.LPARAM)
+user.EnumWindows.argtypes = ENUM, w.LPARAM
+
+LOOK, PEEK, STOP, PAUSE, TUNE = 0x1000, 0x0410, 0x0001, 0x0800, 0x0200      # Access rights for a process: look, read inside, kill, freeze, slow down
+IDLE, NORMAL = 0x40, 0x20                                                  # Priorities
+WINDIR = os.environ.get("SystemRoot", "C:\\Windows").replace("\\", "/").lower() + "/"
+# Things people start themselves even though they are in the Windows folder. Killing the others could cut off the screen or login, so they are never touched
+OURS = SHELLS | {"notepad", "mspaint", "calc", "wsl", "ssh", "scp", "sftp", "curl", "tar", "ftp", "ping", "robocopy", "xcopy", "findstr", "more", "tree", "timeout", "cscript", "wscript", "mmc", "regedit", "msiexec", "certutil"}
+CORE = {"explorer", "conhost", "openconsole", "sihost", "dwm", "csrss", "winlogon", "wininit", "lsass", "services", "svchost", "smss", "fontdrvhost", "taskhostw", "ctfmon", "runtimebroker"}
+
+
+class Text(ctypes.Structure):
+    _fields_ = [("bytes", w.USHORT), ("room", w.USHORT), ("at", PTR)]
+
+
+class Life(ctypes.Structure):
+    """SYSTEM_PROCESS_INFORMATION. The threads follow it."""
+    _fields_ = [("next", w.ULONG), ("threads", w.ULONG), ("private_set", BIG), ("faults", w.ULONG), ("most", w.ULONG), ("cycles", BIG), ("born", BIG), ("user", BIG), ("system", BIG),
+                ("name", Text), ("priority", w.LONG), ("pid", PTR), ("ppid", PTR), ("handles", w.ULONG), ("session", w.ULONG), ("key", PTR), ("peak_virtual", SIZE), ("virtual", SIZE), ("page_faults", w.ULONG),
+                ("peak_set", SIZE), ("set", SIZE), ("q1", SIZE), ("q2", SIZE), ("q3", SIZE), ("q4", SIZE), ("pagefile", SIZE), ("peak_pagefile", SIZE), ("private", SIZE),
+                ("reads", BIG), ("writes", BIG), ("others", BIG), ("read", BIG), ("wrote", BIG), ("other", BIG)]
+
+
+class Strand(ctypes.Structure):
+    """SYSTEM_THREAD_INFORMATION"""
+    _fields_ = [("kernel", BIG), ("user", BIG), ("born", BIG), ("waited", w.ULONG), ("start", PTR), ("pid", PTR), ("tid", PTR), ("priority", w.LONG), ("base", w.LONG), ("switches", w.ULONG), ("state", w.ULONG), ("why", w.ULONG)]
+
+
+class Memory(ctypes.Structure):
+    _fields_ = [("size", w.DWORD), ("load", w.DWORD)] + [(name, ctypes.c_ulonglong) for name in ("total", "free", "page", "page_free", "virtual", "virtual_free", "extended")]
+
+
+class Power(ctypes.Structure):
+    _fields_ = [("plugged", w.BYTE), ("battery", w.BYTE), ("percent", w.BYTE), ("saver", w.BYTE), ("left", w.DWORD), ("full", w.DWORD)]
+
+
+def when(filetime: int) -> float:
+    """100 ns units counted from 1601, to epoch seconds."""
+    return round(filetime / 1e7 - 11644473600, 3)
+
+
+def lives() -> list[tuple[Life, str, bool]]:
+    """[(process, name, whether frozen)]. One request gets them all."""
+    size, need = 1 << 20, w.ULONG(0)
+    while True:
+        buf = ctypes.create_string_buffer(size)
+        status = nt.NtQuerySystemInformation(5, buf, size, ctypes.byref(need)) & 0xFFFFFFFF
+        if status != 0xC0000004:                               # If the buffer is too small, try again with a bigger one
+            break
+        size = max(size * 2, need.value + 65536)
+    if status:
+        raise OSError(f"NtQuerySystemInformation {status:#x}")
+    out, at = [], 0
+    while True:
+        p = Life.from_buffer_copy(buf, at)
+        name = ctypes.wstring_at(p.name.at, p.name.bytes // 2) if p.name.at else ""
+        strands = (Strand.from_buffer(buf, at + ctypes.sizeof(Life) + i * ctypes.sizeof(Strand)) for i in range(p.threads))
+        out.append((p, name, p.threads > 0 and all(s.state == 5 and s.why == 5 for s in strands)))        # It is waiting, and the reason is Suspended
+        if not p.next:
+            return out
+        at += p.next
+
+
+class Door:
+    """Holds one process open. If the PID went to another in the meantime, it isn't opened."""
+
+    def __init__(self, pid: int, access: int, start: float | None = None) -> None:
+        self.handle = kernel.OpenProcess(access | LOOK, False, pid)
+        if not self.handle:
+            code = ctypes.get_last_error()
+            raise ProcessLookupError if code == 87 else PermissionError if code == 5 else OSError(code)
+        if start is not None:
+            times = [w.FILETIME() for _ in range(4)]
+            kernel.GetProcessTimes(self.handle, *map(ctypes.byref, times))
+            if abs(when(times[0].dwHighDateTime << 32 | times[0].dwLowDateTime) - start) > 0.01:
+                self.close()
+                raise ProcessLookupError
+
+    def close(self) -> None:
+        kernel.CloseHandle(self.handle)
+
+    def __enter__(self):
+        return self.handle
+
+    def __exit__(self, *_exc) -> None:
+        self.close()
+
+
+def check(done: int) -> None:
+    """A system function returning 0 has failed."""
+    if not done:
+        raise PermissionError if ctypes.get_last_error() == 5 else OSError(ctypes.get_last_error())
+
+
+def path_of(handle: int) -> str:
+    buf, size = ctypes.create_unicode_buffer(32768), w.DWORD(32768)
+    return buf.value.replace("\\", "/") if kernel.QueryFullProcessImageNameW(handle, 0, buf, ctypes.byref(size)) else ""
+
+
+def owner_of(handle: int) -> bytes:
+    """Whose it is (SID). Empty if unknown."""
+    token, buf, need = w.HANDLE(), ctypes.create_string_buffer(256), w.DWORD()
+    if not advapi.OpenProcessToken(handle, 8, ctypes.byref(token)):
+        return b""
+    try:
+        if not advapi.GetTokenInformation(token, 1, buf, 256, ctypes.byref(need)):
+            return b""
+        sid = PTR.from_buffer(buf).value
+        return ctypes.string_at(sid, advapi.GetLengthSid(sid))
+    finally:
+        kernel.CloseHandle(token)
+
+
+def command_of(handle: int) -> str:
+    size = w.ULONG(0)
+    nt.NtQueryInformationProcess(handle, 60, None, 0, ctypes.byref(size))
+    buf = ctypes.create_string_buffer(size.value + 64)
+    if nt.NtQueryInformationProcess(handle, 60, buf, len(buf), ctypes.byref(size)):
+        return ""
+    text = Text.from_buffer(buf)
+    return ctypes.wstring_at(text.at, text.bytes // 2) if text.at else ""
+
+
+def inside(pid: int, wide: int, narrow: int) -> str:
+    """One string from what the process was given at startup (RTL_USER_PROCESS_PARAMETERS). Its place differs between 64-bit and 32-bit."""
+    size = ctypes.sizeof(PTR)
+    try:
+        with Door(pid, PEEK) as handle:
+            basic, need = (PTR * 6)(), w.ULONG()
+            if nt.NtQueryInformationProcess(handle, 0, basic, ctypes.sizeof(basic), ctypes.byref(need)) or not basic[1]:
+                return ""
+            params, text = PTR(), Text()
+            check(kernel.ReadProcessMemory(handle, basic[1] + size * 4, ctypes.byref(params), size, None))
+            check(kernel.ReadProcessMemory(handle, params.value + (wide if size == 8 else narrow), ctypes.byref(text), ctypes.sizeof(text), None))
+            buf = ctypes.create_string_buffer(text.bytes + 2)
+            check(kernel.ReadProcessMemory(handle, text.at, buf, text.bytes, None))
+    except (OSError, TypeError):
+        return ""
+    return buf.raw[:text.bytes].decode("utf-16-le", "replace")
+
+
+def folder_of(pid: int) -> str:
+    """The folder the program is in. There is no official function for it."""
+    place = clean(inside(pid, 0x38, 0x24)).replace("\\", "/")
+    return place if len(place) <= 3 else place.rstrip("/")
+
+
+def split(args: str) -> list[str]:
+    """A Windows command line as words. \\\\ in paths becomes /, so it is handled like on other systems."""
+    return [part.replace('"', "").replace("\\", "/") for part in re.findall(r'(?:[^\s"]|"[^"]*"?)+', args)]
+
+
+def listening() -> dict[int, tuple]:
+    """{PID: (listening TCP port, ...)}"""
+    found: dict[int, set] = {}
+    for family, row, port, pid in ((2, 24, 8, 20), (23, 56, 20, 52)):          # IPv4, IPv6. The size of a row and the positions within it
+        size = w.DWORD(0)
+        iphlp.GetExtendedTcpTable(None, ctypes.byref(size), False, family, 3, 0)
+        buf = ctypes.create_string_buffer(size.value + 4096)
+        size.value = len(buf)
+        if iphlp.GetExtendedTcpTable(buf, ctypes.byref(size), False, family, 3, 0):
+            continue
+        number = lambda at: int.from_bytes(buf.raw[at:at + 4], "little")
+        for i in range(number(0)):
+            at = 4 + i * row
+            found.setdefault(number(at + pid), set()).add(socket.ntohs(number(at + port) & 0xFFFF))
+    return {pid: tuple(sorted(ports)) for pid, ports in found.items()}
+
+
+def windows_of() -> dict[int, list[int]]:
+    """{PID: visible windows}"""
+    found: dict[int, list[int]] = {}
+
+    def see(hwnd: int, _: int) -> bool:
+        if user.IsWindowVisible(hwnd):
+            pid = w.DWORD()
+            user.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+            found.setdefault(pid.value, []).append(hwnd)
+        return True
+    user.EnumWindows(ENUM(see), 0)
+    return found
+
+
+class WindowsSource(RealSource):
+    uid = 1000                 # Windows has no numeric users, so the user's own count as 1000 and others as 0
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.pace = Pace()
+        self.faces: dict[tuple, tuple[bool, str]] = {}         # For each process (whether it is the user's, path)
+        self.widowed: set[tuple] = set()                       # Its parent ended first
+        self.held: set[tuple] = set()                          # What was paused here
+        self.classes: dict[tuple, int] = {}                    # The original priority of what was slowed here
+        self.mine = owner_of(kernel.GetCurrentProcess())
+
+    def face(self, pid: int) -> tuple[bool, str]:
+        try:
+            with Door(pid, 0) as handle:
+                return owner_of(handle) == self.mine, clean(path_of(handle))
+        except OSError:
+            return False, ""
+
+    def idle(self, pid: int) -> bool:
+        try:
+            with Door(pid, 0) as handle:
+                return kernel.GetPriorityClass(handle) == IDLE
+        except OSError:
+            return False
+
+    def read(self) -> list[Proc]:
+        procs, now, cores = self.again(), time.time(), os.cpu_count() or 1
+        rates = self.pace({p.key: (p.used, *p.disk) for p in procs})
+        first = lambda p: (min(cores, p.used / max(0.5, now - p.start)), 0.0, 0.0)        # For something new, the average since it was born
+        found = ((p, rates.get(p.key) or first(p)) for p in procs)
+        return [replace(p, cpu=100 * cpu, disk=(read, wrote)) for p, (cpu, read, wrote) in found]
+
+    def again(self) -> list[Proc]:
+        """disk doesn't hold rates yet, but the total read and written so far."""
+        seen, faces, out = lives(), {}, []
+        births = {p.pid or 0: p.born for p, _, _ in seen}
+        consoles = {p.ppid for p, name, _ in seen if name.lower() in ("conhost.exe", "openconsole.exe")}
+        for p, name, frozen in seen:
+            if not p.pid:                                      # PID 0 is idle time
+                continue
+            key = p.pid, when(p.born)
+            own, path = faces[key] = self.faces.get(key) or self.face(p.pid)
+            name = clean(re.sub(r"\.exe$", "", name, flags=re.I)) or "?"
+            low = path.lower()
+            core = name.lower() in CORE or low.startswith(WINDIR) and name.lower() not in OURS
+            parent = p.ppid or 0
+            if parent not in births or births[parent] > p.born:       # Its parent ended first, and another process may be using that number
+                if parent:
+                    self.widowed.add(key)
+                parent = 0
+            frozen = frozen and "/windowsapps/" not in low and "/systemapps/" not in low      # Windows itself freezes Store apps that aren't in view
+            out.append(Proc(p.pid, parent, self.uid if own else 0, (p.private or p.pagefile) // 1024, 0.0, "T" if frozen or key in self.held else "S", key[1], path or name, name, name,
+                            slow=own and 0 < p.priority <= 4 and self.idle(p.pid), tty="con" if p.pid in consoles else "", disk=(p.read, p.wrote), used=(p.user + p.system) / 1e7, core=core))
+        self.faces, self.held, self.widowed = faces, self.held & faces.keys(), self.widowed & faces.keys()
+        up, seated = {p.pid: p.ppid for p in out}, {p.pid for p in out if p.tty or p.name == "WindowsTerminal"}
+
+        def indoors(pid: int) -> bool:
+            """Whether it runs inside a console. Goes up the parents to see."""
+            for _ in range(40):
+                if pid in seated or not pid:
+                    break
+                pid = up.get(pid, 0)
+            return bool(pid)
+        return [replace(p, tty="con") if not p.tty and indoors(p.pid) else p for p in out]
+
+    def mark(self, procs: list[Proc]) -> list[Proc]:
+        """On Windows healthy apps often outlive their parent. Only shells and scripts left without a window count as orphans."""
+        lost = {p.pid for p in procs if p.key in self.widowed and p.uid == self.uid and not p.system and (p.name.lower() in SHELLS or RUNNERS.match(p.name))}
+        if lost:
+            lost -= windows_of().keys()
+        return [replace(p, orphan=True) if p.pid in lost else p for p in procs]
+
+    def spoken(self, new: dict[int, tuple]) -> dict[int, str]:
+        out = {}
+        for pid in new:
+            try:
+                with Door(pid, 0) as handle:
+                    out[pid] = command_of(handle)
+            except OSError:
+                continue
+            out[pid] = out[pid] or inside(pid, 0x70, 0x40)     # Old Windows (before 8) and Wine
+        return out
+
+    def words(self, args: str) -> list[str]:
+        return split(args)
+
+    def extras(self, procs: list[Proc]) -> None:
+        now = time.monotonic()
+        if now < self.ports_at:
+            return
+        self.ports_at = now + 6
+        self.ports = listening()
+        power = Power()
+        self.mood = 0, bool(kernel.GetSystemPowerStatus(ctypes.byref(power)) and power.saver == 1)
+
+    def weigh(self) -> Memory:
+        found = Memory(size=ctypes.sizeof(Memory))
+        kernel.GlobalMemoryStatusEx(ctypes.byref(found))
+        return found
+
+    def memory(self) -> tuple[int, int]:
+        found = self.weigh()
+        return found.total - found.free, found.total
+
+    def pressure(self) -> int:
+        load = self.weigh().load
+        return 2 if load >= 96 else 1 if load >= 90 else 0
+
+    def folder_at(self, pid: int) -> str:
+        return folder_of(pid)
+
+    def hosts(self, everyone: list[Proc]) -> set[int]:
+        """Windows Terminal isn't always the shell's parent. If we run inside it, protect it by name."""
+        here = {p.pid for p in everyone if p.name == "WindowsTerminal"} if os.environ.get("WT_SESSION") else set()
+        return super().hosts(everyone) | here
+
+    def end(self, now: Proc, force: bool) -> None:
+        """If it has a window, ask it to close; if not, kill it at once. Windows has no signal that asks a program to quit."""
+        asked = [] if force or now.stopped else windows_of().get(now.pid, [])
+        with Door(now.pid, STOP, now.start) as handle:
+            if asked:
+                for hwnd in asked:
+                    check(user.PostMessageW(hwnd, 0x10, 0, 0))        # WM_CLOSE
+            else:
+                check(kernel.TerminateProcess(handle, 1))
+
+    def hold(self, now: Proc, on: bool) -> None:
+        with Door(now.pid, PAUSE, now.start) as handle:
+            if (nt.NtSuspendProcess if on else nt.NtResumeProcess)(handle) < 0:
+                raise PermissionError
+        (self.held.add if on else self.held.discard)(now.key)
+
+    def slow(self, proc: Proc, on: bool) -> str | None:
+        """Sets the lowest priority, and efficiency mode if possible. Children included."""
+        def move(now: Proc) -> None:
+            with Door(now.pid, TUNE, now.start) as handle:
+                if on:
+                    self.classes.setdefault(now.key, kernel.GetPriorityClass(handle) or NORMAL)
+                was = self.classes.get(now.key, NORMAL)
+                check(kernel.SetPriorityClass(handle, IDLE if on else NORMAL if was == IDLE else was))
+                quiet = (w.ULONG * 3)(1, 1, int(on))                   # PROCESS_POWER_THROTTLING_STATE
+                try:
+                    kernel.SetProcessInformation(w.HANDLE(handle), 4, quiet, ctypes.sizeof(quiet))
+                except AttributeError:                             # Not in old Windows
+                    pass
+        return self._each(self.kin(proc), move)[proc.key]
+
+    def command(self, proc: Proc) -> str:
+        """Windows commands arrive with their quotes. PowerShell gives another meaning to things like ; outside quotes, and to $ and ` anywhere."""
+        path, text = proc.path.replace("/", "\\"), proc.args
+        if not text or " " in path and text.replace("/", "\\").casefold().startswith(path.casefold()):        # A path with spaces written without quotes
+            text = f'"{path}"' + text[len(path):]
+        if not text.isprintable() or re.search(r"[\u201c-\u201e\ufffd]", text):                     # PowerShell reads curly quotes as quotes too
+            return ""
+        return "" if re.search(r"[;&|<>(){}@#'\u2018-\u201b$`\"]", re.sub(r'"[^"$`]*"', "", text)) else text
+
+    def recipe(self, place: str, command: str) -> str:
+        """Makes it safe to paste into PowerShell."""
+        there = re.sub("(['\u2018-\u201b])", r"\1\1", place.replace("/", "\\"))        # Curly ones are read as single quotes too, so double them the same way
+        return (f"cd '{there}'; " if place else "") + ("& " if command.startswith('"') else "") + command
+
+    def undo(self, proc: Proc, what: str) -> str:
+        if what == "freeze":                                       # Windows has no command that thaws
+            return tr(f"bowltop을 다시 켜고 PID {proc.pid}을 찾아 f", f"open bowltop again, find PID {proc.pid} and press f")
+        return f"(Get-Process -Id {proc.pid}).PriorityClass = 'Normal'"

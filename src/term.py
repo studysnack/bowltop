@@ -1,0 +1,175 @@
+"""Borrows the terminal and gives it back however things end. Windows reads keys differently from the rest."""
+from __future__ import annotations
+
+import codecs
+import os
+import select
+import signal
+import subprocess
+import sys
+import threading
+
+
+ON = "\x1b[?1049h\x1b[?25l\x1b[?7l\x1b[?1000h\x1b[?1006h\x1b[?2004h\x1b[?1004h"
+OFF = "\x1b[?2026l\x1b[?1004l\x1b[?2004l\x1b[?1006l\x1b[?1000l\x1b[?7h\x1b[0m\x1b[?25h\x1b[?1049l"
+
+
+class Terminal:
+    """macOS and Linux."""
+
+    def __init__(self, mouse: bool = True) -> None:
+        self.on = ON if mouse else ON.replace("\x1b[?1000h\x1b[?1006h", "")
+
+    def __enter__(self):
+        self.borrow()
+        self.write(self.on)
+        return self
+
+    def __exit__(self, *_exc) -> None:
+        try:
+            self.write(OFF)
+        except OSError:
+            pass
+        self.give_back()
+
+    def borrow(self) -> None:
+        import termios
+        import tty
+        self.fd = sys.stdin.fileno()
+        self.decoder = codecs.getincrementaldecoder("utf-8")("replace")
+        self.saved = termios.tcgetattr(self.fd)
+        tty.setcbreak(self.fd)
+
+    def give_back(self) -> None:
+        import termios
+        try:
+            termios.tcsetattr(self.fd, termios.TCSADRAIN, self.saved)
+        except termios.error:
+            pass
+
+    def wait(self, seconds: float) -> bool:
+        """Whether anything was pressed within that time."""
+        return bool(select.select([self.fd], [], [], seconds)[0])
+
+    def read(self) -> str | None:
+        """The characters pressed. None if the terminal has closed."""
+        data = os.read(self.fd, 65536)
+        return self.decoder.decode(data) if data else None
+
+    @staticmethod
+    def write(text: str) -> None:
+        data = text.encode("utf-8", "replace")
+        while data:
+            data = data[os.write(sys.stdout.fileno(), data):]
+
+
+class Console(Terminal):
+    """Windows. Asks the console to speak in control sequences like other systems."""
+
+    def borrow(self) -> None:
+        import ctypes
+        from ctypes import wintypes as w
+        self.api = api = ctypes.WinDLL("kernel32", use_last_error=True)
+        api.GetStdHandle.restype, api.GetStdHandle.argtypes = w.HANDLE, (w.DWORD,)
+        for call, takes in ((api.GetConsoleMode, (w.HANDLE, ctypes.c_void_p)), (api.SetConsoleMode, (w.HANDLE, w.DWORD)), (api.WaitForSingleObject, (w.HANDLE, w.DWORD)),
+                            (api.GetNumberOfConsoleInputEvents, (w.HANDLE, ctypes.c_void_p)), (api.ReadConsoleInputW, (w.HANDLE, ctypes.c_void_p, w.DWORD, ctypes.c_void_p))):
+            call.argtypes = takes
+        self.keys, self.screen = api.GetStdHandle(-10 & 0xFFFFFFFF), api.GetStdHandle(-11 & 0xFFFFFFFF)
+        self.count, self.saved = w.DWORD(), []
+        self.decoder = codecs.getincrementaldecoder("utf-16-le")("replace")
+        # Input side: turn off line input and echo (6) and mouse text selection (0x40), turn on control sequences (0x200). Ctrl+C (1) stays
+        for handle, off, on in ((self.keys, 0x46, 0x281), (self.screen, 0, 0x5)):
+            mode = w.DWORD()
+            api.GetConsoleMode(handle, ctypes.byref(mode))
+            self.saved.append((handle, mode.value))
+            api.SetConsoleMode(handle, mode.value & ~off | on)
+
+    def give_back(self) -> None:
+        for handle, mode in self.saved:
+            self.api.SetConsoleMode(handle, mode)
+
+    def wait(self, seconds: float) -> bool:
+        return self.api.WaitForSingleObject(self.keys, max(0, round(seconds * 1000))) == 0
+
+    def read(self) -> str | None:
+        """The console also sends news such as window size changes. Take only pressed characters. An INPUT_RECORD is 20 bytes."""
+        import ctypes
+        if not self.api.GetNumberOfConsoleInputEvents(self.keys, ctypes.byref(self.count)):
+            return None
+        room = max(1, min(4096, self.count.value))
+        buf = ctypes.create_string_buffer(20 * room)
+        if not self.count.value:
+            return ""
+        if not self.api.ReadConsoleInputW(self.keys, buf, room, ctypes.byref(self.count)):
+            return None
+        return self.decoder.decode(typed(buf.raw[:20 * self.count.value]))
+
+    @staticmethod
+    def write(text: str) -> None:
+        sys.stdout.buffer.write(text.encode("utf-8", "replace"))
+        sys.stdout.buffer.flush()
+
+
+def typed(records: bytes) -> bytes:
+    """Only the characters pressed (not released) in the INPUT_RECORDs. UTF-16 as is."""
+    out = b""
+    for at in range(0, len(records), 20):
+        r = records[at:at + 20]
+        if r[:2] == b"\x01\0" and r[4:8] != bytes(4) and r[14:16] != b"\0\0":
+            out += r[14:16] * max(1, int.from_bytes(r[8:10], "little"))
+    return out
+
+
+def prepare() -> None:
+    """For Windows only. Makes colors work, and keeps Korean and blocks intact when output goes elsewhere."""
+    if sys.platform != "win32":
+        return
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
+    if sys.stdout.isatty():
+        os.system("")                                           # This one line turns on the console's control sequences
+
+
+def guard(stop) -> None:
+    """On a signal to quit, restore the screen before leaving."""
+    for name in ("SIGTERM", "SIGHUP", "SIGINT", "SIGBREAK"):     # Started in the background, Ctrl+C is inherited as ignored, so set them all
+        if hasattr(signal, name):
+            signal.signal(getattr(signal, name), stop)
+    if hasattr(signal, "SIGTSTP"):
+        signal.signal(signal.SIGTSTP, signal.SIG_IGN)            # So Ctrl+Z doesn't stop it with a broken screen
+
+
+TOAST = """$null = [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]
+$x = [Windows.UI.Notifications.ToastNotificationManager]::GetTemplateContent(1)
+$t = $x.GetElementsByTagName('text')
+$null = $t[0].AppendChild($x.CreateTextNode($env:BOWLTOP_TITLE)); $null = $t[1].AppendChild($x.CreateTextNode($env:BOWLTOP_TEXT))
+$id = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\WindowsPowerShell\\v1.0\\powershell.exe'
+[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($id).Show([Windows.UI.Notifications.ToastNotification]::new($x))"""
+
+
+def notify(text: str) -> None:
+    """A system notification. If it can't be shown, move on quietly. The text is passed separately, never spliced into the command."""
+    title, more = "bowltop", {}
+    if sys.platform == "darwin":
+        call = ["osascript", "-e", "on run argv", "-e", "display notification (item 2 of argv) with title (item 1 of argv)", "-e", "end run", title, text]
+    elif sys.platform == "win32":
+        call = ["powershell", "-NoProfile", "-NonInteractive", "-Command", TOAST]
+        more = {"env": {**os.environ, "BOWLTOP_TITLE": title, "BOWLTOP_TEXT": text}, "creationflags": 0x08000000}      # Don't open a window
+    else:
+        call = ["notify-send", "--", title, text]
+
+    def send() -> None:
+        try:
+            subprocess.run(call, capture_output=True, timeout=10, stdin=subprocess.DEVNULL, **more)
+        except (OSError, subprocess.SubprocessError):
+            pass
+    threading.Thread(target=send, daemon=True).start()
+
+
+def window() -> tuple[int, int]:
+    try:
+        size = os.get_terminal_size(sys.stdout.fileno())
+    except OSError:
+        return 80, 24
+    return (size.columns or 80), (size.lines or 24)

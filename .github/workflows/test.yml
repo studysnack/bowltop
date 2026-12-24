@@ -1,0 +1,31 @@
+name: test
+# Runs on pushes to main and on PRs, but not when only docs or pictures change. CHANGELOG.md is not skipped, because a test reads it.
+on:
+  push:
+    branches: [main]
+    paths-ignore: &words ["README*.md", "AGENTS.md", "CLAUDE.md", "CONTRIBUTING.md", "SECURITY.md", "pictures/**"]
+  pull_request:
+    paths-ignore: *words
+  workflow_call:
+permissions:
+  contents: read
+concurrency:                                      # A newer push to the same place stops the older run
+  group: test-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest, windows-latest]
+        python: ["3.9", "3.15"]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m unittest
+        env:
+          PYTHONUTF8: "1"
