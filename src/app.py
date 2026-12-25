@@ -175,6 +175,7 @@ class App:
         self.query, self.cursor = "", 0
         self.diary = Diary(source.uid)
         self.labels, self.paused = True, False
+        self.spelled = False                # Arrow keys as a word, where the console can't draw arrows in one cell
         self.drawn = float("-inf")          # when the last frame was drawn
         self.message, self.message_until = "", 0.0
         self.escaped: set = set()           # Fish that resisted once
@@ -1112,7 +1113,8 @@ class App:
 
     def hints(self, *keys: tuple[str, str], lead: str = "", indent: int = 2) -> list:
         """The hints on the last row. Keys bright, actions dim, and clickable. When short of room, the longest goes first, but the first, the last, help and the way back always stay."""
-        keys, room = list(keys), self.cols - 4 - indent - (width(lead) + 3 if lead else 0)
+        keys = [(tr("방향키", "Arrows") if self.spelled and key in ("↑↓", "←→") else key, word) for key, word in keys]
+        room = self.cols - 4 - indent - (width(lead) + 3 if lead else 0)
         while keys and sum(width(k + w) + 4 for k, w in keys) - 3 > room:
             spare = [i for i, (key, word) in enumerate(keys) if 0 < i < len(keys) - 1 and key != "?" and word != ALL]
             keys.pop(max(spare, key=lambda i: (width("".join(keys[i])), i)) if spare else max(0, len(keys) - 2))
@@ -1482,7 +1484,7 @@ class App:
         if not found:
             lines.append([(tr(f"  아직 없어요. {WORTH}초 넘게 돈 것부터 적어요", f"  Nothing yet. It lists what ran for over {WORTH} seconds"), GRAY)])
         lines += [[]] * (show + head + self.airy - len(lines))
-        more = [tr(f"{len(found)}개", f"{len(found)} entries"), tr("↑↓ 넘기기", "↑↓ scroll")] if len(found) > show else []
+        more = [tr(f"{len(found)}개", f"{len(found)} entries"), tr("방향키로 넘기기", "arrows scroll") if self.spelled else tr("↑↓ 넘기기", "↑↓ scroll")] if len(found) > show else []
         lines.append([("  " + self.facts(*more, tr("아무 키나 누르면 닫혀요", "press any key to close")), FAINT)])
         return self.foot(canvas, lines)
 
@@ -1602,7 +1604,7 @@ def run(app: App, sampler: Sampler, fps: float, mouse: bool = True, theme: str =
     sampler.start()
     with (Console if WINDOWS else Terminal)(mouse) as term:
         waiting, last, news = "", time.monotonic(), True
-        painter.wide = term.wide
+        painter.wide, app.spelled = term.wide, "↑" in term.wide
 
         def ask() -> None:                                       # The answer comes among the keys, so nothing waits for it. A terminal that never answered isn't asked again
             if asks and not term.due:

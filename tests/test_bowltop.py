@@ -3102,11 +3102,24 @@ class Season(unittest.TestCase):
         self.assertEqual(odd - set(STAND_IN), set())
         self.assertEqual("".join(narrow(c, wide) for c in "좀비 1 · Я█▂a…"), "좀비 1 - ?█▂a.")
         self.assertEqual(narrow("·", frozenset()), "·")
-        canvas = Canvas(12, 1)
+        self.assertEqual([narrow("♪", wide), narrow("♪", wide - {"♫"})], ["#", "♫"])
+        for cols, key in ((60, "w"), (80, "t"), (120, "w"), (120, "t")):                # Not ^v, which reads as Ctrl+V
+            app = App(DemoSource(), cols, 30, demo=True, seed=3)
+            app.spelled = True
+            app.receive(app.source.sample())
+            app.key(key)
+            last = "".join(c for row in app.draw().cells[-6:] for c, _ in row)
+            self.assertIn("방향키", last)
+            self.assertNotIn("↑↓", last)
+        canvas = Canvas(12, 2)
+        canvas.sea = range(1, 2)
+        canvas.write(0, 1, "·", "")
         canvas.write(0, 0, "좀비 1 · 끝", "")
         painter = Painter()
         painter.wide = wide
-        self.assertIn("\x1b[1;8H-\x1b[1;10H끝", painter.frame(canvas))
+        sent = painter.frame(canvas)
+        self.assertIn("\x1b[1;8H-\x1b[1;10H끝", sent)
+        self.assertIn("\x1b[2;1H.", sent)
 
     def test_background_answer_is_not_typing(self):
         white, black = "\x1b]11;rgb:ffff/fefe/fdfd", "\x1b]11;rgb:28/2c/34"

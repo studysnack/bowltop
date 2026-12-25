@@ -998,6 +998,7 @@ class World:
     def draw(self, canvas: Canvas, selected: tuple | None, names: bool | None = True, top: int = 0, lit: set = frozenset()) -> None:
         """top is the row the aquarium starts at. lit are the ones to brighten like a selection. With names set to None, only noteworthy ones get a name. Everything is laid down as dots and turned into characters at the very end."""
         put = lambda x, y, text, style: canvas.write(x, y + top, text, style) if 0 <= y < self.h else None
+        canvas.sea = range(top, top + self.h)
         ink_at: dict[tuple[int, int], list] = {}            # For each cell [8 dots, color, light dots among them, how much to favor the light side, light color]
 
         def lay(cells, style, x=0, y=0, halo=(), mix=False, soft={}, lean=4, over="") -> None:

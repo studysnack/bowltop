@@ -143,10 +143,10 @@ STAND_IN = {"·": "-", "…": ".", "°": "o", "•": "*", "●": "*", "○": "o"
 
 
 @lru_cache(maxsize=1024)
-def narrow(c: str, wide: frozenset) -> str:
+def narrow(c: str, wide: frozenset, sea: bool = False) -> str:
     """The character to send, given which ones the console draws too wide. In names there may be others of the same sort (Greek, Cyrillic), and those can't be told apart from here."""
-    if c in wide:
-        return STAND_IN[c]
+    if c in wide:                                     # In the water · is a speck, elsewhere it parts two things
+        return "." if sea and c == "·" else "♫" if c == "♪" and "♫" not in wide else STAND_IN[c]
     return "?" if wide and c not in STAND_IN and len(c) == 1 and not "\u2580" <= c <= "\u259f" and unicodedata.east_asian_width(c) == "A" else c
 
 
@@ -172,6 +172,7 @@ class Canvas:
     def __init__(self, cols: int, rows: int) -> None:
         self.cols, self.rows = cols, rows
         self.cells: list[list[tuple[str, str]]] = [[BLANK] * cols for _ in range(rows)]
+        self.sea = range(0)                           # The rows the aquarium fills
 
     def clear(self, y: int) -> None:
         """Empty a whole row. Much cheaper than writing spaces one by one."""
@@ -247,7 +248,7 @@ class Painter:
                 if want != style:
                     out.append(f"\x1b[0;{want}m" if want else "\x1b[0m")
                     style = want
-                out.append(narrow(c, self.wide) if self.wide else c)
+                out.append(narrow(c, self.wide, y in canvas.sea) if self.wide else c)
                 at = x + char_width(c)
             self.last[y] = new
         if not out:
