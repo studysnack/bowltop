@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.2
+
+- Started with no terminal and no options, it prints the help and exits normally instead of failing
+- `PgUp` and `PgDn` move through lists
+- Numbers in `w` are no longer cut short in a narrow window
+- A search that finds nothing stays open, so what was typed can be fixed
+- The command shown for bringing a slowed program back also covers its children, and every thread on Linux
+- Programs that keep the Mac awake the older way are marked too
+- No crash when the terminal is set not to wait and can't keep up
+- `--line` explains itself when a settings folder is read-only
+- Removing the menu bar aquarium brings apps it slowed back to full speed
+
 ## 0.1.1
 
 - `--line qwen` puts the small aquarium in the status line of Qwen Code
