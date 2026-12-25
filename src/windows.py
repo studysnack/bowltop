@@ -10,7 +10,8 @@ from ctypes import wintypes as w
 from dataclasses import replace
 
 from .lang import tr
-from .procs import RUNNERS, SHELLS, Pace, Proc, RealSource, clean
+from .procs import MIC, RUNNERS, SHELLS, SOUND, Pace, Proc, RealSource, clean
+from .senses import Chip, Ears
 
 kernel, nt, user = (ctypes.WinDLL(name, use_last_error=True) for name in ("kernel32", "ntdll", "user32"))
 advapi, iphlp = ctypes.WinDLL("advapi32", use_last_error=True), ctypes.WinDLL("iphlpapi")
@@ -148,6 +149,13 @@ def boxed(handle: int) -> bool:
     return bool(answer.value)
 
 
+def carried(handle: int) -> tuple[int, int] | None:
+    """(bytes received, bytes sent) so far, TCP and UDP alike. It isn't in the documents, so older Windows may not know it: None. What stays inside this computer is counted too."""
+    said, need = (ctypes.c_ulonglong * 2)(), w.ULONG()
+    status = nt.NtQueryInformationProcess(handle, 114, said, ctypes.sizeof(said), ctypes.byref(need))        # ProcessNetworkIoCounters
+    return None if status else (said[0], said[1])
+
+
 def command_of(handle: int) -> str:
     size = w.ULONG(0)
     nt.NtQueryInformationProcess(handle, 60, None, 0, ctypes.byref(size))
@@ -229,6 +237,9 @@ class WindowsSource(RealSource):
         self.held: set[tuple] = set()                          # What was paused here
         self.classes: dict[tuple, int] = {}                    # The original priority of what was slowed here
         self.mine = owner_of(kernel.GetCurrentProcess())
+        self.flow, self.metered = Pace(), False
+        self.senses: dict[str, object] = {}                    # The graphics chip and sound. None once one turned out not to work here
+        self.senses_at = float("-inf")
 
     def face(self, pid: int) -> tuple[bool, str, bool]:
         try:
@@ -306,8 +317,45 @@ class WindowsSource(RealSource):
     def words(self, args: str) -> list[str]:
         return split(args)
 
+    def watch_net(self) -> None:
+        self.metered = carried(kernel.GetCurrentProcess()) is not None
+
+    def close(self) -> None:
+        if self.senses.get("chip"):
+            self.senses["chip"].close()
+        self.senses = {}
+
+    def _sense(self, name: str, kind, nothing):
+        """What one of them says. If it fails, it isn't asked again: there may be no graphics chip or sound service here."""
+        try:
+            if name not in self.senses:
+                self.senses[name] = kind()
+            return self.senses[name].read() if self.senses[name] else nothing
+        except (OSError, AttributeError, ValueError):
+            self.senses[name] = None
+            return nothing
+
+    def _read_net(self, procs: list[Proc]) -> None:
+        totals = {}
+        for p in procs if self.metered else ():
+            if p.uid == self.uid:
+                try:
+                    with Door(p.pid, 0) as handle:
+                        said = carried(handle)
+                except OSError:
+                    continue
+                if said:
+                    totals[p.key] = said
+        self.rates = {key[0]: rate for key, rate in self.flow(totals).items()}
+
     def extras(self, procs: list[Proc]) -> None:
         now = time.monotonic()
+        self._read_net(procs)
+        if now >= self.senses_at:
+            self.senses_at = now + 1
+            self.gpu = self._sense("chip", Chip, {})
+            playing, recording = self._sense("ears", Ears, (set(), set()))
+            self.holds = {pid: (*([MIC] if pid in recording else ()), *([SOUND] if pid in playing else ())) for pid in playing | recording}
         if now < self.ports_at:
             return
         self.ports_at = now + 6

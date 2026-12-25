@@ -252,12 +252,12 @@ class Drawing(unittest.TestCase):
             self.assertEqual((app.mode, app.quit), ("watch", True))
 
     def test_guide_leaves_out_what_never_shows(self):
-        """Windows doesn't tell about the network, sound, sleep or the GPU. Practice shows them all."""
+        """Windows doesn't tell who keeps the computer awake. Practice shows everything."""
         from src.draw import width
         from src.guide import PAGES, pages
-        self.assertEqual([len(pages(here)) for here in "mlw"], [15, 15, 9])
+        self.assertEqual([len(pages(here)) for here in "mlw"], [15, 15, 11])
         for _, _, crowd, _ in pages("w"):
-            self.assertFalse(any(state.get(sign) for *_, state in crowd for sign in ("net", "gpu", "holds")))
+            self.assertFalse(any(AWAKE in state.get("holds", ()) for *_, state in crowd))
         for _, more, _, _ in PAGES:
             self.assertLessEqual(width(more), 22, more)
 
@@ -2702,6 +2702,40 @@ class Windows(unittest.TestCase):
         self.assertTrue(done.exists())
         self.assertFalse((self.place / "late").exists())
 
+    def test_network(self):
+        """TCP that stays inside this computer is counted too, so nothing has to leave it."""
+        self.src.watch_net()
+        if not self.src.metered:
+            self.skipTest("이 윈도우는 인터넷 사용을 안 알려 준다")
+        code = "import socket, sys, time\ns = socket.create_connection(('127.0.0.1', int(sys.argv[1])))\nsys.stdin.readline()\ns.sendall(bytes(3_000_000))\nprint(1, flush=True)\ntime.sleep(60)"
+        with socket.create_server(("127.0.0.1", 0)) as door:
+            child = subprocess.Popen([sys.executable, "-c", code, str(door.getsockname()[1])], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+            self.addCleanup(child.communicate)
+            self.addCleanup(child.kill)
+            end, _ = door.accept()
+            self.addCleanup(end.close)
+            self.src.sample()
+            child.stdin.write(b"\n")
+            child.stdin.flush()
+            left = 3_000_000
+            while left:
+                left -= len(end.recv(65536))
+            child.stdout.readline()
+            time.sleep(1)
+            down, up = next(p.net for p in self.src.sample().procs if p.pid == child.pid)
+            self.assertTrue(3e5 < up < 3.3e6 and down < up / 10, (down, up))
+
+    def test_chip_and_sound_fail_quietly(self):
+        """A server has neither. Then nothing is shown, and it isn't asked again."""
+        self.src.sample()
+        self.src.senses_at = 0
+        self.src.sample()
+        self.assertEqual(set(self.src.senses), {"chip", "ears"})
+        self.assertTrue(all(0 <= share <= 100 for share in self.src.gpu.values()))
+        self.assertTrue(all(set(holds) <= {MIC, SOUND} for holds in self.src.holds.values()))
+        self.src.close()
+        self.assertEqual(self.src.senses, {})
+
     def test_console_tells_how_wide_letters_are(self):
         done = self.place / "wide"
         code = ("import sys; from pathlib import Path; from src.term import Console, prepare; from src.draw import STAND_IN\nprepare()\nc = Console()\nc.borrow()\n"
@@ -3184,6 +3218,14 @@ class Season(unittest.TestCase):
             self.assertTrue(r < g < b)
             r, g, b = tell("9A6B48")                                                # The wood of the chest
             self.assertTrue(r > g > b)
+
+    def test_windows_graphics_names(self):
+        from src.senses import Guid, busiest, engine_of
+        name = "pid_{}_luid_0x00000000_0x0000{}_phys_0_eng_{}_engtype_{}".format
+        self.assertEqual(engine_of(name(1234, "D3F5", 3, "3D")), (1234, "luid_0x00000000_0x0000D3F5_phys_0_eng_3"))
+        self.assertEqual(engine_of("_Total"), (0, ""))
+        self.assertEqual(busiest([(name(5, "A", 0, "3D"), 30.0), (name(5, "A", 0, "3D"), 4.5), (name(5, "B", 0, "3D"), 20.0), (name(5, "A", 1, "VideoDecode"), 12.0), (name(6, "A", 0, "3D"), 130.0), ("what", 9.0)]), {5: 34.5, 6: 100.0})
+        self.assertEqual(bytes(Guid.of("BCDE0395-E52F-467C-8E3D-C4579291692E")).hex(), "9503debc2fe57c468e3dc4579291692e")
 
     def test_consoles_that_draw_some_letters_wide(self):
         """What is sent there takes one cell each, so nothing moves. Everything we draw needs a stand-in."""

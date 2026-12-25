@@ -229,10 +229,10 @@ Both are built on first use. On a Mac that needs the Xcode command line tools.
 | Kill, slow down, pause, orphans | ✓ | ✓ | ✓ |
 | Docker containers | ✓ | ✓ | – |
 | Disk use | ✓ | ✓ | ✓ |
-| Network | ✓ | ✓ (TCP) | – |
-| Sound and microphone | ✓ | ✓ | – |
+| Network | ✓ | ✓ (TCP) | not checked yet |
+| Sound and microphone | ✓ | ✓ | not checked yet |
 | What keeps the computer awake | ✓ | ✓ | – |
-| GPU | ✓ | not checked yet | – |
+| GPU | ✓ | not checked yet | not checked yet |
 | Power | ✓ | – | – |
 | AI status line | ✓ | ✓ | – |
 | Menu bar | ✓ | – | – |

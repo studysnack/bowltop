@@ -51,7 +51,7 @@ LEGEND = [(tr("몸집", "Size"), tr("메모리", "memory")), (tr("색", "Color")
           (tr("뼈", "Bones"), tr("좀비", "zombie")), (tr("알갱이", "Specks"), tr("인터넷", "network")), (tr("음표", "Note"), tr("소리 냄", "sound")), (tr("커피", "Coffee"), tr("절전을 막는 중", "prevents sleep")), (tr("수면", "Surface"), tr("최근 CPU", "recent CPU")), (tr("모래", "Sand"), tr("디스크", "disk")), (tr("민달팽이", "Slug"), tr("고아 셸", "lost shell")), (tr("이끼", "Moss"), tr("하루 넘음", "over a day"))]
 
 ALL = tr("모두 보기", "show all")            # The way back from "show only this"
-ABSENT = {tr("커피", "Coffee"), tr("알갱이", "Specks"), tr("음표", "Note"), tr("복어", "Puffer"), tr("뼈", "Bones")} if WINDOWS else set()        # What this system can never show
+ABSENT = {tr("커피", "Coffee"), tr("복어", "Puffer"), tr("뼈", "Bones")} if WINDOWS else set()        # What this system can never show
 
 TOPICS = [tr(*pair) for pair in (("바쁨", "busy"), ("서버", "server"), ("DB", "DB"), ("고아", "orphan"), ("멈춤", "stopped"), ("좀비", "zombie"), ("메모리", "memory"), ("인터넷", "network"), ("디스크", "disk"), ("GPU", "GPU"), ("배터리", "battery"), ("마이크", "mic"), ("소리", "sound"), ("잠", "awake"), ("AI", "AI"))]
 HOLDS = {MIC: (tr("마이크 쓰는 중", "using the mic"), tuple("마이크 mic microphone".split())), SOUND: (tr("소리 내는 중", "playing sound"), tuple("소리 스피커 sound speaker".split())), AWAKE: (tr("절전을 막는 중", "prevents sleep"), tuple("잠 커피 awake sleep coffee".split()))}      # Description and search words
@@ -1825,7 +1825,7 @@ def line(who: str, how: str) -> int:
 def udp(how: str) -> int:
     """Lets a small helper count UDP on Linux. The kernel tells anyone how much TCP a program uses, but for UDP somebody has to watch the packets, and that takes a permission."""
     if MAC or WINDOWS:
-        print(tr("맥에서는 이미 보이고, 윈도우에서는 인터넷 사용을 아직 볼 수 없어요. 리눅스에서만 필요해요", "Only Linux needs this. macOS shows it already, and Windows can't show network use yet"), file=sys.stderr)
+        print(tr("리눅스에서만 필요해요. 여기서는 UDP도 이미 세고 있어요", "Only Linux needs this. Here UDP is already counted"), file=sys.stderr)
         return 1
     try:
         made = kept("bowltop-udp")

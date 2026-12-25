@@ -8,6 +8,7 @@
 - Linux shows which programs keep the computer awake
 - `--udp` on Linux counts UDP too, so video calls and games show up under network use. A small helper does it, and only that helper needs a permission
 - Linux shows how much each program uses the GPU (AMD, Intel and NVIDIA). Not yet tried on a real chip, so please tell me if the numbers look wrong
+- Windows shows how much each program uses the network and the GPU, and which ones play sound and listen to the microphone
 - In the old Windows console with a Korean, Japanese or Chinese font, text no longer gets mixed up and numbers no longer show wrong
 - On Windows, closing the window puts back what was paused or slowed. Before, those programs stayed that way
 - Windows notifications say what ended. Only the title was shown
