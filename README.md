@@ -44,8 +44,8 @@ sudo apt install bowltop
 Debian:
 
 ```bash
-curl -fLO https://github.com/studysnack/bowltop/releases/download/v0.1.2/bowltop_0.1.2_all.deb
-sudo apt install ./bowltop_0.1.2_all.deb
+curl -fLO https://github.com/studysnack/bowltop/releases/download/v0.1.4/bowltop_0.1.4_all.deb
+sudo apt install ./bowltop_0.1.4_all.deb
 ```
 
 Fedora and Rocky. If `copr` is an unknown command, run `sudo dnf install 'dnf-command(copr)'` first.

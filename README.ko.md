@@ -44,8 +44,8 @@ sudo apt install bowltop
 데비안:
 
 ```bash
-curl -fLO https://github.com/studysnack/bowltop/releases/download/v0.1.2/bowltop_0.1.2_all.deb
-sudo apt install ./bowltop_0.1.2_all.deb
+curl -fLO https://github.com/studysnack/bowltop/releases/download/v0.1.4/bowltop_0.1.4_all.deb
+sudo apt install ./bowltop_0.1.4_all.deb
 ```
 
 페도라와 로키. `copr`를 모르는 명령이라고 하면 먼저 `sudo dnf install 'dnf-command(copr)'`을 치세요.
