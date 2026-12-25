@@ -21,7 +21,14 @@ Find the ones that were left behind or are eating your CPU, and close them.</p>
 brew install studysnack/tap/bowltop
 ```
 
-**Debian, Ubuntu**
+**Ubuntu**
+
+```bash
+sudo add-apt-repository ppa:studysnack/bowltop
+sudo apt install bowltop
+```
+
+**Debian**
 
 ```bash
 curl -fLO https://github.com/studysnack/bowltop/releases/download/v0.1.0/bowltop_0.1.0_all.deb
@@ -31,8 +38,11 @@ sudo apt install ./bowltop_0.1.0_all.deb
 **Fedora, Rocky**
 
 ```bash
-sudo dnf install https://github.com/studysnack/bowltop/releases/download/v0.1.0/bowltop-0.1.0-1.noarch.rpm
+sudo dnf copr enable studysnack/bowltop
+sudo dnf install bowltop
 ```
+
+If `copr` is an unknown command, run `sudo dnf install 'dnf-command(copr)'` first.
 
 **Windows**: download the zip from [Releases](https://github.com/studysnack/bowltop/releases/latest), unpack it and run `bowltop.exe` in a terminal. It doesn't need Python.
 

@@ -21,7 +21,14 @@
 brew install studysnack/tap/bowltop
 ```
 
-**데비안, 우분투**
+**우분투**
+
+```bash
+sudo add-apt-repository ppa:studysnack/bowltop
+sudo apt install bowltop
+```
+
+**데비안**
 
 ```bash
 curl -fLO https://github.com/studysnack/bowltop/releases/download/v0.1.0/bowltop_0.1.0_all.deb
@@ -31,8 +38,11 @@ sudo apt install ./bowltop_0.1.0_all.deb
 **페도라, 로키**
 
 ```bash
-sudo dnf install https://github.com/studysnack/bowltop/releases/download/v0.1.0/bowltop-0.1.0-1.noarch.rpm
+sudo dnf copr enable studysnack/bowltop
+sudo dnf install bowltop
 ```
+
+`copr`를 모르는 명령이라고 하면 먼저 `sudo dnf install 'dnf-command(copr)'`을 치세요.
 
 **윈도우**: [Releases](https://github.com/studysnack/bowltop/releases/latest)에서 zip을 받아 풀고, 터미널에서 `bowltop.exe`를 켭니다. 파이썬이 없어도 됩니다.
 
