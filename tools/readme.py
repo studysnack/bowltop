@@ -23,13 +23,13 @@ HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE))
 from PIL import Image, ImageChops, ImageDraw
 
+from render import BACK, FORE, H, W, picture    # Before anything from src, because it asks for true colors
 from src import dots
 from src import fish as art
 from src import world
 from src.draw import Canvas
 from src.guide import Guide
 from src.procs import Proc
-from render import BACK, FORE, H, W, picture
 from src.world import Creature
 
 OUT, SCALE, FPS = HERE / "pictures", 2, 12

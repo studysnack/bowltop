@@ -1,10 +1,12 @@
 """Turns character cells into a picture. Shared by shot.py and readme.py (needs pillow)."""
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+os.environ["COLORTERM"] = "truecolor"          # draw.py looks at it once. The picture needs true colors, whatever this terminal can show
 from PIL import Image, ImageDraw, ImageFont
 
 from src import dots
@@ -13,19 +15,33 @@ from src.draw import char_width
 W, H = 10, 20                                  # The size of one cell
 BACK, FORE = (40, 44, 52), (220, 223, 228)
 QUARTERS = " ▘▝▀▖▌▞▛▗▚▐▜▄▙▟█"
+# Tried in this order: macOS, Windows, Linux. Pillow looks for the names in the system's font folders. The number picks a face inside a .ttc
+MONO = [("Menlo.ttc", 0), ("consola.ttf", 0), ("DejaVuSansMono.ttf", 0), ("LiberationMono-Regular.ttf", 0), ("NotoSansMono-Regular.ttf", 0)]
+BOLD = [("Menlo.ttc", 1), ("consolab.ttf", 0), ("DejaVuSansMono-Bold.ttf", 0), ("LiberationMono-Bold.ttf", 0), ("NotoSansMono-Bold.ttf", 0)]
+HANGUL = [("AppleSDGothicNeo.ttc", 0), ("malgun.ttf", 0), ("NotoSansCJK-Regular.ttc", 1), ("NanumGothic.ttf", 0)]
 _fonts: dict[int, tuple] = {}
+
+
+def font(names: list, size: int, what: str):
+    for name, face in names:
+        try:
+            return ImageFont.truetype(name, size, index=face)
+        except OSError:
+            pass
+    print(f"No {what} font found, so some text will look wrong. On Debian and Ubuntu: sudo apt install fonts-dejavu-core fonts-noto-cjk", file=sys.stderr)
+    return ImageFont.load_default(size)
 
 
 def fonts(scale: int) -> tuple:
     if scale not in _fonts:
-        menlo, gothic = "/System/Library/Fonts/Menlo.ttc", "/System/Library/Fonts/AppleSDGothicNeo.ttc"
-        _fonts[scale] = ImageFont.truetype(menlo, 15 * scale, index=0), ImageFont.truetype(menlo, 15 * scale, index=1), ImageFont.truetype(gothic, 18 * scale)
+        _fonts[scale] = font(MONO, 15 * scale, "monospaced"), font(BOLD, 15 * scale, "bold monospaced"), font(HANGUL, 18 * scale, "Korean")
     return _fonts[scale]
 
 
 def picture(canvas, scale: int = 1, back: tuple = BACK, base: Image.Image | None = None) -> Image.Image:
     """As it looks in a terminal. Dots are drawn as blocks that fit the cell exactly. If base is given, draws on top of it."""
     mono, bold, hangul = fonts(scale)
+    down = mono.getmetrics()[0] - hangul.getmetrics()[0] + scale + 1        # Fonts differ in how far down their letters start, so line up the bottoms
     w, h = W * scale, H * scale
     image = base or Image.new("RGB", (canvas.cols * w, canvas.rows * h), back)
     pen = ImageDraw.Draw(image)
@@ -61,5 +77,5 @@ def picture(canvas, scale: int = 1, back: tuple = BACK, base: Image.Image | None
                         pen.rectangle((px, py, px + w // 2 - 1, Y + round((bit // 2 + 1) * h / tall) - 1), fill=color)
             else:
                 wide = char_width(c) == 2
-                pen.text((X + scale * wide, Y - scale * wide), c, font=hangul if wide else bold if 1 in codes else mono, fill=color)
+                pen.text((X + scale * wide, Y + down * wide), c, font=hangul if wide else bold if 1 in codes else mono, fill=color)
     return image

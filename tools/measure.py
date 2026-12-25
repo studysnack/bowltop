@@ -21,7 +21,7 @@ from src.procs import DemoSource, RealSource, Sample
 ap = argparse.ArgumentParser()
 ap.add_argument("what", choices=("noise", "crowd", "cost"))
 ap.add_argument("--dots", choices=("solid", "sixth", "quarter", "braille"), default="quarter")
-ap.add_argument("--real", action="store_true", help="noise를 지금 이 컴퓨터의 프로세스로")
+ap.add_argument("--real", action="store_true", help="noise on the processes running right now")
 args = ap.parse_args()
 dots.use(getattr(dots, args.dots.upper()))
 
@@ -46,7 +46,7 @@ def noise():
                 words += sum(now[i][0].isalnum() or past[-1][i][0].isalnum() for i in changed)
                 flips += sum(any(now[i] == old[i] for old in past[:-1]) for i in changed)
             past = (past + [now])[-4:]
-        print(size, "바뀐 칸", cells // 20, " 깜박인 칸", flips // 20, " 글자 칸", words // 20)
+        print(size, "changed cells", cells // 20, " flickering", flips // 20, " text", words // 20)
 
 
 def crowd():
@@ -71,7 +71,7 @@ def crowd():
             for column in {c.column for c in bosses}:
                 line = sorted((c for c in bosses if c.column == column), key=lambda c: (c.home, c.proc.pid))
                 pairs += [(b.bounds()[1] - a.bounds()[3] - 1, seed, size) for a, b in zip(line, line[1:]) if a.bounds()[3] >= b.bounds()[1]]
-    print("경우 160, 겹친 쌍", len(pairs), sorted(pairs)[:6])
+    print("160 cases, overlapping pairs", len(pairs), sorted(pairs)[:6])
 
 
 def cost():
@@ -96,7 +96,7 @@ def cost():
     before, _ = used()
     wrote = pump(20)
     after, mb = used()
-    print(f"코어 하나의 {(after - before) / 20 * 100:.1f}%, 메모리 {mb}MB, 터미널로 {wrote / 20 / 1024:.0f}KB/초")
+    print(f"{(after - before) / 20 * 100:.1f}% of one core, {mb}MB of memory, {wrote / 20 / 1024:.0f}KB/s to the terminal")
     os.kill(pid, signal.SIGTERM)                              # Only the one we started
     pump(1)
     os.waitpid(pid, 0)

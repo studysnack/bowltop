@@ -11,23 +11,23 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from PIL import Image
 
+from render import picture                                         # Before anything from src, because it asks for true colors
 from src.app import App
 from src import dots
 from src import world
 from src.procs import DemoSource, RealSource
-from render import picture
 
 ap = argparse.ArgumentParser()
 ap.add_argument("out")
 ap.add_argument("size")
 ap.add_argument("--braille", action="store_true")
-ap.add_argument("--iterm", action="store_true", help="iTerm에서 보이는 대로")
-ap.add_argument("--quarter", action="store_true", help="맥 기본 터미널에서 보이는 대로")
-ap.add_argument("--real", action="store_true")
+ap.add_argument("--iterm", action="store_true", help="as seen in iTerm")
+ap.add_argument("--quarter", action="store_true", help="as seen in the Mac's own Terminal and most others")
+ap.add_argument("--real", action="store_true", help="the programs running right now. The picture shows their names")
 ap.add_argument("--keys", default="")
-ap.add_argument("--during", default="", help="움직이는 그림을 찍는 동안 고르게 나눠 누를 키. .은 쉬기")
-ap.add_argument("--plain", action="store_true", help="철마다 놓이는 것(트리 등) 없이. README 그림은 일 년 내내 보인다")
-ap.add_argument("--news", action="store_true", help="움직이는 그림을 찍는 동안에도 2초마다 새 소식을 받는다")
+ap.add_argument("--during", default="", help="keys to press at even intervals while recording a GIF. A . is a pause")
+ap.add_argument("--plain", action="store_true", help="without seasonal things such as the tree. The README pictures are seen all year")
+ap.add_argument("--news", action="store_true", help="keep reading the processes every 2 seconds while recording a GIF")
 ap.add_argument("--seconds", type=float, default=6)
 ap.add_argument("--after", type=float, default=0.3)
 args = ap.parse_args()

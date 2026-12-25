@@ -1,5 +1,5 @@
 """Mashes random keys and resizes the window in a real terminal screen: python3 tools/shake.py [seconds] [seed] [--rewind]
-Always runs with --demo. For real, x and Enter would kill actual programs. Sound and clipboard are replaced with fakes too."""
+macOS and Linux only. Always runs with --demo. For real, x and Enter would kill actual programs. Sound and clipboard are replaced with fakes too."""
 import argparse
 import fcntl
 import os
@@ -19,7 +19,7 @@ HERE = Path(__file__).resolve().parent.parent
 ap = argparse.ArgumentParser()
 ap.add_argument("seconds", type=float, nargs="?", default=30)
 ap.add_argument("seed", type=int, nargs="?", default=1)
-ap.add_argument("--rewind", action="store_true", help="되감기에 자주 들어간다")
+ap.add_argument("--rewind", action="store_true", help="look back in time often")
 args = ap.parse_args()
 rng = random.Random(args.seed)
 KEYS = {"up": b"\x1b[A", "down": b"\x1b[B", "right": b"\x1b[C", "left": b"\x1b[D", "enter": b"\r", "esc": b"\x1b", "tab": b"\t", "backtab": b"\x1b[Z",
@@ -92,13 +92,13 @@ with tempfile.TemporaryDirectory() as fake:
             elif time.time() > stop:
                 os.kill(pid, signal.SIGKILL)
                 code = os.waitpid(pid, 0)[1]
-                log.append("안 꺼져서 강제로 끔")
+                log.append("did not quit, so it was killed")
                 ours = False
         os.close(fd)
         text = re.sub(r"\x1b\[[0-9;?<>=]*[A-Za-z]", "", out.decode("utf-8", "replace"))
         if "Traceback" in text or not ours and code:
             bad.append((log[-8:], text[text.find("Traceback"):] if "Traceback" in text else text[-300:]))
-print(f"{runs}번 켬, 키 {pressed}개, 오류 {len(bad)}")
+print(f"{runs} runs, {pressed} keys, {len(bad)} errors")
 for log, text in bad:
-    print("마지막 키", log, "\n" + text[-1500:])
+    print("Last keys", log, "\n" + text[-1500:])
 sys.exit(bool(bad))

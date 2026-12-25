@@ -12,14 +12,19 @@ For a security problem, see [`SECURITY.md`](SECURITY.md).
 
 ## Changing the code
 
-The code is in `src/` and the tests are in `tests/`. `bowltop.py` at the top only starts it. There is nothing to install. bowltop uses only the Python standard library and has to run on Python 3.9.
+The code is in `src/` and the tests are in `tests/`. `bowltop.py` at the top only starts it. There is nothing to install. bowltop uses only the Python standard library and has to run on Python 3.9. On Windows, type `python` instead of `python3`.
 
 ```bash
 python3 bowltop.py --demo                              # fake programs, safe to kill
-python3 -m unittest                                    # about a minute and a half
+python3 -m unittest -k every_screen                    # only the tests with this in their name
+python3 -m unittest                                    # all of them, a minute or two
 uv run tools/shot.py out.png 80x24 --quarter --keys "x" # draw the screen into a picture
-python3 tools/shake.py 30 1                            # press random keys in the demo
+python3 tools/shake.py 30 1                            # press random keys in the demo (macOS and Linux)
 ```
+
+Tests that don't fit your system are skipped, and GitHub runs all of them on macOS, Linux and Windows once you open a pull request. Only the picture tool needs something extra, [uv](https://docs.astral.sh/uv/), which fetches Pillow for it.
+
+Set `BOWLTOP_LANG=en` or `BOWLTOP_LANG=ko` to see the screen in either language.
 
 A few rules keep it safe and calm:
 
