@@ -39,7 +39,7 @@ scripts:
 overrides:
   deb:
     depends: ["python3 (>= 3.9)"]
-    suggests: ["gcc"]                             # Only --line needs it, so it isn't installed along with bowltop
+    suggests: ["gcc", "pulseaudio-utils"]         # Only --line needs gcc, and only sound needs pactl, so they aren't installed along with bowltop
   rpm:
     depends: ["python3 >= 3.9"]
-    suggests: ["gcc"]
+    suggests: ["gcc", "pulseaudio-utils"]

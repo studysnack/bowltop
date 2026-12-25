@@ -1,14 +1,18 @@
-"""Reading processes on Linux. It runs no other program and reads only /proc. This covers WSL too."""
+"""Reading processes on Linux. It reads /proc, asks the kernel about connections, and runs no other program but pactl, for sound. This covers WSL too."""
 from __future__ import annotations
 
 import os
 import re
 import shlex
+import shutil
+import socket
+import struct
+import subprocess
 import time
 from dataclasses import replace
 
 from .lang import tr
-from .procs import Pace, Proc, clean, mark_orphans, names
+from .procs import MIC, SOUND, Pace, Proc, clean, mark_orphans, names
 from .unix import UnixSource
 
 HERTZ, PAGE = os.sysconf("SC_CLK_TCK"), os.sysconf("SC_PAGE_SIZE")
@@ -66,6 +70,64 @@ def parse_listen(table: str, uid: int) -> dict[str, int]:
     return {r[9]: int(r[1].rsplit(":", 1)[1], 16) for r in rows if len(r) > 9 and r[3] == "0A" and (int(r[7]) == uid or uid == 0)}
 
 
+def parse_flows(data: bytes, uid: int) -> tuple[dict[int, tuple], bool]:
+    """({inode: (bytes received, bytes sent)}, whether that was all) from one answer of the kernel (inet_diag_msg, then tcp_info). Leaves out what stays inside this computer."""
+    out, at = {}, 0
+    while at + 16 <= len(data):
+        size, kind = struct.unpack_from("=IH", data, at)
+        if kind == 3 or size < 16:                             # NLMSG_DONE
+            return out, True
+        if kind == 2:                                          # NLMSG_ERROR
+            raise OSError("sock_diag")
+        there = data[at + 40:at + 56]                          # The address at the other end
+        near = there[0] == 127 if data[at + 16] == socket.AF_INET else there == bytes(15) + b"\1" or there[:13] == bytes(10) + b"\xff\xff\x7f"
+        owner, inode = struct.unpack_from("=II", data, at + 80)
+        part = at + 88
+        while part + 4 <= at + size and inode and owner == uid and not near:
+            room, what = struct.unpack_from("=HH", data, part)
+            if what == 2 and room >= 140:                      # INET_DIAG_INFO. Kernels before 4.2 don't count bytes and answer with less
+                sent, got = struct.unpack_from("=QQ", data, part + 124)
+                out[inode] = got, sent
+            if room < 4:
+                break
+            part += room + 3 & ~3
+        at += size + 3 & ~3
+    return out, False
+
+
+def flows(uid: int) -> dict[int, tuple]:
+    """How much each of the user's TCP connections has carried so far. No admin rights needed. There is no such count for UDP."""
+    out = {}
+    with socket.socket(socket.AF_NETLINK, socket.SOCK_RAW, 4) as s:        # NETLINK_SOCK_DIAG
+        s.settimeout(1)
+        for family in (socket.AF_INET, socket.AF_INET6):
+            ask = struct.pack("=BBBBI", family, 6, 2, 0, 0xFFF & ~(1 << 10)) + bytes(48)       # TCP, with tcp_info, in every state but LISTEN
+            s.send(struct.pack("=IHHII", 16 + len(ask), 20, 0x301, 1, 0) + ask)
+            done = False
+            while not done:
+                found, done = parse_flows(s.recv(1 << 18), uid)
+                out.update(found)
+    return out
+
+
+def parse_streams(text: str) -> list[tuple[int, str, str]]:
+    """[(PID, program, which source it records from)] of what is really running in pactl list sink-inputs or source-outputs."""
+    out = []
+    for block in re.split(r"^(?=\S)", text, flags=re.M):
+        told = lambda key: m[1] if (m := re.search(rf"^\s+{key}(?:: | = )\"?([^\"\n]*)", block, re.M)) else ""
+        pid = told(r"application\.process\.id")
+        if pid.isdigit() and told("Corked") != "yes" and told("Mute") != "yes":
+            out.append((int(pid), told(r"application\.process\.binary"), told("Source")))
+    return out
+
+
+def speaker(pid: int, program: str, procs: list[Proc]) -> int:
+    """Which of these processes it is. An app in a sandbox (Flatpak) gives a number that only holds inside it, so the name has to match too. 0 if none does."""
+    base = lambda p: p.path.rsplit("/", 1)[-1]
+    same = [p for p in procs if not program or program in (p.name, base(p)) or base(p).startswith(program)]
+    return pid if any(p.pid == pid for p in same) else min(same, key=lambda p: (p.start, p.pid)).pid if same and program else 0
+
+
 def cared(group: str, pid: int) -> bool:
     """Whether systemd looks after it, judging by its cgroup. Apps started from the desktop have systemd as their parent too, so an app's main process is excluded here."""
     unit = group.rstrip("/").rsplit("/", 1)[-1]
@@ -88,6 +150,10 @@ class LinuxSource(UnixSource):
         self.pace, self.digs = Pace(), Pace()
         self.paths: dict[tuple, str] = {}                      # (PID, start time, name) → executable
         self.nices: dict[tuple, int] = {}                      # The original nice of what we slowed down
+        self.flowed: dict[int, tuple] | None = None            # What each connection had carried last time. None before the first look
+        self.flowed_at = self.holds_at = float("-inf")
+        self.sockets: dict[int, int] = {}                      # Whose connection it is: {inode: PID}
+        self.metered = False
 
     def read(self) -> list[Proc]:
         procs, now, cores = self.again(), time.time(), os.cpu_count() or 1
@@ -155,7 +221,71 @@ class LinuxSource(UnixSource):
         except ValueError:                                     # It was so long that it got cut inside quotes
             return args.split()
 
+    def watch_net(self) -> None:
+        self.metered = True
+
     def extras(self, procs: list[Proc]) -> None:
+        mine = [p for p in procs if p.uid == self.uid and not p.zombie]
+        self._read_ports(mine)
+        self._read_net(mine)
+        self._read_holds(mine)
+
+    def _read_net(self, mine: list[Proc]) -> None:
+        now, before = time.monotonic(), self.flowed
+        if not self.metered or now - self.flowed_at < 1:
+            return
+        try:
+            self.flowed = flows(self.uid)
+        except (OSError, AttributeError, struct.error):        # An old kernel, or a sandbox that doesn't let us ask
+            self.metered, self.rates = False, {}
+            return
+        gap, self.flowed_at = now - self.flowed_at, now
+        if before is None:
+            return
+        moved = {}
+        for inode, (got, sent) in self.flowed.items():
+            was = before.get(inode, (0, 0))                    # A connection made since then has carried all of it since then
+            was = was if was[0] <= got and was[1] <= sent else (0, 0)       # The number went to another connection
+            if (got, sent) != was:
+                moved[inode] = (got - was[0]) / gap, (sent - was[1]) / gap
+        self.sockets = {inode: pid for inode, pid in self.sockets.items() if inode in self.flowed}
+        if moved.keys() - self.sockets.keys():                 # Looking through every open file is the slow part, so only for connections not seen before
+            for p in mine:
+                for link in links(f"/proc/{p.pid}/fd"):
+                    if link.startswith("socket:[") and int(link[8:-1]) in self.flowed:
+                        self.sockets.setdefault(int(link[8:-1]), p.pid)
+        rates: dict[int, tuple] = {}
+        for inode, (got, sent) in moved.items():
+            pid = self.sockets.get(inode, 0)
+            down, up = rates.get(pid, (0.0, 0.0))
+            rates[pid] = down + got, up + sent
+        self.rates = rates
+
+    def _read_holds(self, mine: list[Proc]) -> None:
+        """Who plays sound or listens to the mic. PipeWire answers pactl just as PulseAudio does."""
+        now = time.monotonic()
+        if now < self.holds_at:
+            return
+        self.holds_at, self.holds = now + 4, {}
+        home = os.environ.get("PULSE_SERVER") or f"{os.environ.get('XDG_RUNTIME_DIR') or f'/run/user/{self.uid}'}/pulse/native"
+        if home.startswith("/") and not os.path.exists(home) or not shutil.which("pactl"):
+            self.holds_at = now + 60
+            return
+        env = {**os.environ, "LC_ALL": "C", "PULSE_SERVER": home if ":" in home or not home.startswith("/") else f"unix:{home}"}        # With the place given, pactl never starts a sound server by itself
+        ask = lambda *what: subprocess.run(["pactl", "list", *what], capture_output=True, stdin=subprocess.DEVNULL, timeout=2, env=env, check=True).stdout.decode("utf-8", "replace")
+        try:
+            playing, recording = parse_streams(ask("sink-inputs")), parse_streams(ask("source-outputs"))
+            loops = {line.split("\t")[0] for line in ask("short", "sources").splitlines() if ".monitor\t" in line} if recording else set()        # Records what the speakers play, not the mic
+        except (OSError, subprocess.SubprocessError):
+            self.holds_at = now + 60
+            return
+        found: dict[int, tuple] = {}
+        for hold, streams in ((MIC, [s for s in recording if s[2] not in loops]), (SOUND, playing)):
+            for pid in {speaker(pid, program, mine) for pid, program, _ in streams} - {0}:
+                found[pid] = *found.get(pid, ()), hold
+        self.holds = found
+
+    def _read_ports(self, mine: list[Proc]) -> None:
         now = time.monotonic()
         if now < self.ports_at:
             return
@@ -167,9 +297,7 @@ class LinuxSource(UnixSource):
             except OSError:
                 pass
         found: dict[int, set] = {}
-        for p in procs if waiting else ():
-            if p.uid != self.uid or p.zombie:
-                continue
+        for p in mine if waiting else ():
             for link in links(f"/proc/{p.pid}/fd"):
                 if link.startswith("socket:[") and link[8:-1] in waiting:
                     found.setdefault(p.pid, set()).add(waiting[link[8:-1]])

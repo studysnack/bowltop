@@ -55,7 +55,7 @@ Terminals differ in which dots they can draw. When fixing something on screen, f
 
 Calling `RealSource()` gives the right one of `mac.py`, `linux.py` and `windows.py`. Screen code doesn't mention `sys.platform`; whatever differs goes into those three. `term.py` takes care of the terminal.
 
-- **Linux**: runs no other program and reads only `/proc`. Orphans may be adopted by `systemd --user` rather than PID 1, and healthy apps live under it too, so they are told apart by cgroup name (`cared`). Slowing down (nice) can't be undone without admin rights, so it asks first (`sticky`).
+- **Linux**: reads `/proc`, and runs no other program but `pactl`, for sound. Network use comes from asking the kernel about each TCP connection (`flows`); UDP has no such count. What a Flatpak app says its PID is holds only inside its sandbox, so `speaker` checks the name too. Orphans may be adopted by `systemd --user` rather than PID 1, and healthy apps live under it too, so they are told apart by cgroup name (`cared`). Slowing down (nice) can't be undone without admin rights, so it asks first (`sticky`).
 - **Windows**: asks system functions through `ctypes`. When a parent ends, its number stays on the child and another process may take that number, so birth times are compared. There is no signal that asks a program to quit, so it sends `WM_CLOSE` if there is a window and otherwise kills at once. Healthy apps often have no parent, so only shells and scripts without a window count as orphans. When its window closes, Windows ends the process as soon as the handler returns, so `guard` in `term.py` puts things back inside the handler. Windows freezes Store apps by itself, but only those in an app container (`boxed`).
 - If the window closes, a signal ends it, or it dies from an error, there is nowhere to explain how to undo things. So it puts back what it paused or slowed by itself (`App.restore`).
 - What `--bar` and `--line` build goes into `~/Library/Application Support/bowltop`, on Linux `~/.local/share/bowltop`. Nothing is written to the install folder. With brew, that folder disappears on upgrade. After an upgrade bowltop builds the status line aquarium again by itself (`renew`), but not when run from a git checkout, so testing never replaces the one in use.
@@ -112,7 +112,7 @@ No history is saved to files. The list of ended programs and the past are gone o
 ## Checking a change
 
 ```bash
-python3 -m unittest                  # 244 tests, a minute or two. Running two at once makes test_real_children fail, because each counts the other's processes
+python3 -m unittest                  # 246 tests, a minute or two. Running two at once makes test_real_children fail, because each counts the other's processes
 /usr/bin/python3 -m unittest         # also on the 3.9 that comes with the Mac
 uv run tools/shot.py out.png 120x30 --quarter --seconds 9 --keys "x down space"    # as seen in the Mac's own Terminal
 uv run tools/sheet.py sheet.png 2 a.png b.gif@0.5                                  # several pictures in one

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.5
+
+- Linux shows which programs use the network (TCP only), play sound and listen to the microphone. Sound needs `pactl`, which most desktops have
+
 ## 0.1.4
 
 - On Windows, closing the window puts back what was paused or slowed. Before, those programs stayed that way

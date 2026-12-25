@@ -252,13 +252,14 @@ class Drawing(unittest.TestCase):
             self.assertEqual((app.mode, app.quit), ("watch", True))
 
     def test_guide_leaves_out_what_never_shows(self):
-        """Sound, the microphone, sleep, network and GPU are read only on macOS. Practice shows them all."""
+        """GPU and sleep are read only on macOS, network, sound and the microphone on Linux too. Practice shows them all."""
         from src.draw import width
         from src.guide import PAGES, pages
-        self.assertEqual([len(pages(here)) for here in "mlw"], [15, 12, 9])
-        for here in "lw":
+        self.assertEqual([len(pages(here)) for here in "mlw"], [15, 14, 9])
+        for here, never in (("l", ("gpu",)), ("w", ("net", "gpu", "holds"))):
             for _, _, crowd, _ in pages(here):
-                self.assertFalse(any(state.get(sign) for *_, state in crowd for sign in ("net", "gpu", "holds")))
+                self.assertFalse(any(state.get(sign) for *_, state in crowd for sign in never))
+                self.assertFalse(any(AWAKE in state.get("holds", ()) for *_, state in crowd))
         for _, more, _, _ in PAGES:
             self.assertLessEqual(width(more), 22, more)
 
@@ -2766,6 +2767,62 @@ class Linux(unittest.TestCase):
         self.assertFalse(linux.cared("/user.slice/user-1000.slice/session-2.scope", 50))
         strain = "some avg10={} avg60=0.00 avg300=0.00 total=0\nfull avg10={} avg60=0.00 avg300=0.00 total=0\n"
         self.assertEqual([linux.parse_strain(strain.format(*a)) for a in ((0, 0), (12.5, 3), (40, 22.1))] + [linux.parse_strain("")], [0, 1, 2, 0])
+
+    def test_network(self):
+        """Counts what one connection carries, and only what leaves this computer."""
+        from src import linux
+        try:
+            linux.flows(os.getuid())
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+                s.connect(("10.255.255.255", 9))                              # Sends nothing. Only finds our own address
+                home = s.getsockname()[0]
+        except OSError:
+            self.skipTest("연결을 물어볼 수 없는 곳이다")
+        code = ("import socket, sys, time\ns = socket.create_connection((sys.argv[1], int(sys.argv[2])))\nprint(1, flush=True)\nsys.stdin.readline()\n"
+                "s.sendall(bytes(3_000_000))\nprint(1, flush=True)\ntime.sleep(60)")
+        for place, seen in ((home, True), ("127.0.0.1", False)):
+            if place.startswith("127.") and seen:
+                continue
+            src = RealSource()
+            src.me = 0
+            src.watch_net()
+            with socket.create_server((place, 0)) as door:
+                child = subprocess.Popen([sys.executable, "-c", code, place, str(door.getsockname()[1])], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+                self.addCleanup(child.communicate)
+                self.addCleanup(child.kill)
+                end, _ = door.accept()
+                self.addCleanup(end.close)
+                child.stdout.readline()
+                src.sample()
+                child.stdin.write(b"\n")
+                child.stdin.flush()
+                left = 3_000_000
+                while left:
+                    left -= len(end.recv(65536))
+                child.stdout.readline()
+                time.sleep(1.2)
+                down, up = next(p.net for p in src.sample().procs if p.pid == child.pid)
+                self.assertTrue(5e5 < up < 3.1e6 and down < 1000 if seen else up == down == 0, (place, down, up))
+                time.sleep(1.1)
+                self.assertEqual(next(p.net for p in src.sample().procs if p.pid == child.pid), (0.0, 0.0))
+
+    def test_sound(self):
+        from src import linux
+        text = """Sink Input #67
+\tDriver: PipeWire
+\tSink: 55
+\tCorked: {}
+\tMute: {}
+\tProperties:
+\t\tapplication.name = "Firefox"
+\t\tapplication.process.id = "{}"
+\t\tapplication.process.binary = "firefox"
+"""
+        self.assertEqual(linux.parse_streams(text.format("no", "no", 41) + "\n" + text.format("yes", "no", 42) + "\n" + text.format("no", "yes", 43)), [(41, "firefox", "")])
+        self.assertEqual(linux.parse_streams(""), [])
+        self.assertEqual(linux.parse_streams("Source Output #3\n\tSource: 7\n\tCorked: no\n\tProperties:\n\t\tapplication.process.id = \"9\"\n"), [(9, "", "7")])
+        crowd = [proc(41, "firefox", path="/usr/lib/firefox/firefox"), proc(44, "firefox", start=500.0, path="/app/lib/firefox/firefox"), proc(2, "bwrap", path="/usr/bin/bwrap")]
+        self.assertEqual([linux.speaker(*a, crowd) for a in ((41, "firefox"), (2, "firefox"), (2, "spotify"), (2, ""), (99, ""))], [41, 44, 0, 2, 0])        # 2 is only its number inside the sandbox
 
     def test_busy_now_not_since_birth(self):
         """How much it uses now, not the average since birth as ps gives."""

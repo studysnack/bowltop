@@ -11,6 +11,7 @@ BuildRequires:  python3-devel >= 3.9
 Requires:       python3 >= 3.9
 # Only --line needs it
 Suggests:       gcc
+Suggests:       pulseaudio-utils
 
 %description
 Each running program is a fish: size is memory, color and speed are CPU.
