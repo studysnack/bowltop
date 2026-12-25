@@ -21,7 +21,7 @@ from .diary import CAUGHT, LONG, WORTH, Diary
 from .guide import Guide
 from .lang import KOREAN, MAC, WINDOWS, tr
 from .only import Offer, Only, Run, Tree, Want, homely, number, offers, parse, tidy
-from .procs import (AWAKE, LONG_ARGS, MIC, ORPHAN, SOUND, STATES, STOPPED, ZOMBIE, DemoSource, Proc, RealSource, Sampler,
+from .procs import (AWAKE, LONG_ARGS, MIC, ORPHAN, SHELLS, SOUND, STATES, STOPPED, ZOMBIE, DemoSource, Proc, RealSource, Sampler,
                    clean, descendants, leader_of, says)
 from .tape import Past, Tape, busiest
 from .term import Console, Terminal, guard, notify, prepare, window
@@ -205,7 +205,7 @@ class App:
         if (cols, rows) != (self.cols, self.rows):
             self.cols, self.rows = cols, rows
             if self.strip:
-                self.mode, self.selected, self.bare, self.past = "watch", None, False, None
+                self.mode, self.selected, self.bare, self.past = "watch", None, self.saver, None
             self.world.resize(cols, self.tank())
             if self.past:
                 self.past.resize(cols, max(1, rows - self.top - 6 - self.airy))
@@ -223,10 +223,14 @@ class App:
     def receive(self, sample) -> None:
         hooked = {k for k, c in self.world.creatures.items() if c.state == "hooked"}
         pinned = hooked | ({self.selected} if self.selected else set())
+        aim = self.pointed()
         closed = False
         if self.only:
             self.sift(sample.procs)
             closed = not self.only                               # The shell being watched has closed. Say that first
+        now = {p.key for p in sample.procs}                      # A closed shell never comes back, so don't offer to show it again
+        self.recent = [r for r in ([w for w in r if not w.key or w.word not in SHELLS or w.key in now] for r in self.recent) if r]
+        self.world.turn_day()
         self.world.update(sample, pinned)
         if self.demo and not self.tape.frames:
             self.tape.rehearse(sample, time.time())
@@ -242,7 +246,7 @@ class App:
             self.lately = then.at, f"CPU {then.cpu:.0f}%, {fit(name, 24)}" + (tr(f" {len(ps)}마리", f" ×{len(ps)}") if len(ps) > 1 else "")
         if self.past:
             self.past.where = self.tape.find(self.past.sample.at)
-        for e in self.diary.update(sample.procs, time.time(), hooked):
+        for e in self.diary.update(sample.procs, time.time(), hooked | (self.haul[0] if self.haul else set())):
             if e.busy >= LONG and e.how != CAUGHT and self.near(e.proc.key):
                 self.world.gift(e.lived >= 600)
                 self.say(tr(f"{e.proc.title}: {ago(e.lived)} 만에 끝났어요", f"{e.proc.title}: finished after {ago(e.lived)}"), 12)
@@ -258,7 +262,7 @@ class App:
             self.tell(tr(f"{self.only.title}: {took(run.took)} 만에 끝났어요", f"{self.only.title}: finished in {took(run.took)}") + (tr(f". 지난번보다 {took(abs(quick))} {'빨라요' if quick > 0 else '느려요'}", f", {took(abs(quick))} {'faster' if quick > 0 else 'slower'} than last time") if quick else ""), self.only.bell)
         self.world.bells &= here.keys()
         self.rested(here, time.time())
-        self.folders = {k: v for k, v in self.folders.items() if k in here}
+        self.folders = {}                                        # Asked again for each sample, because a shell can move to another folder
         self.slowed = {k: p for k, p in self.slowed.items() if k in here}
         now, still = time.monotonic(), {p.key: p for p in sample.procs if p.stopped}
         if self.easing and now - self.easing[3] > 5:             # How much was saved. It takes a couple of samples to know
@@ -277,8 +281,22 @@ class App:
             if c and c.state == "dead" and not closed:
                 self.say(tr(f"{c.proc.title}: 스스로 끝났어요", f"{c.proc.title}: ended by itself"))
             self.selected = None
+        if self.mode == "tree" and self.root and self.root not in {p.key for p in sample.procs}:
+            self.mode = "watch"                                  # The one the family tree was about has ended, so there is nothing left to show
+        if aim is not None:                                      # Rows trade places as the numbers change. Stay on the same one
+            self.cursor = next((i for i, row in enumerate(self.listed()) if row == aim), self.cursor)
         if self.mode == "confirm" and self.target and self.target.key not in {p.key for p in sample.procs}:
             self.mode = "watch"
+
+    def listed(self) -> list:
+        """What each row of the open list stands for. The net keeps its own order, so it isn't here."""
+        return ([ps[0].key for _, ps in self.lineage()] if self.mode == "tree" else [p.key for p in self.matches()] if self.mode == "search"
+                else [o.want for o in self.offers(self.query)] if self.mode == "only" else [])
+
+    def pointed(self):
+        """The row the user moved to. None at the top, where the best match belongs."""
+        rows = self.listed() if self.cursor else []
+        return rows[self.cursor] if self.cursor < len(rows) else None
 
     @per_sample
     def at_work(self, pid: int) -> bool:

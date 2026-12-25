@@ -33,13 +33,14 @@ from src import draw
 from src import why
 from src.draw import ACCENT, FROZEN, GRAY, ICE, LAMP, Canvas, Painter, char_width, fit, pale, still, width
 from src.app import HOLDS, App, parse_keys, photo, spell
-from src.only import Only, Tree, Want, offers, parse
+from src.only import Only, Tree, Want, homely, offers, parse
 from src import fish as art
 from src.fish import COATS, CUP, cells, sprite
 from src.diary import Diary
 from src import mac
 from src.mac import NetMeter, parse_net, parse_ports, parse_ps
 from src.procs import AWAKE, MIC, SOUND, DemoSource, Proc, RealSource, Sample, choose, descendants, mark_orphans, names, task_of
+from src.season import season
 from src.tape import GAP, Tape
 from src.world import BOX, MUG, Creature, World, lasting
 
@@ -129,7 +130,14 @@ class Reading(unittest.TestCase):
                 ("Python", "Python -c import_this", ""), ("node", "node /x/vite/bin/vite.js", "vite.js"), ("node", "node /srv/shop/index.js", "shop/index.js"),
                 ("java", "java -Xmx2g -jar /opt/minecraft.jar nogui", "minecraft.jar"), ("npm", "npm run dev", "dev"),
                 ("zsh", "-zsh", ""), ("zsh", "/bin/zsh -lc make", ""), ("bash", "bash ./build.sh", "build.sh"), ("Zen", "Zen a.py", ""),
-                ("python3", "", ""), ("python3", "python3", ""), ("node", "node /", "")):
+                ("python3", "", ""), ("python3", "python3", ""), ("node", "node /", ""),
+                ("python3", "python3 -W ignore -X dev train.py", "train.py"), ("python3", "python3 -Ic print(1)", ""), ("python3", "python3 -Im pip list", "pip"),
+                ("bash", "bash -eu -o pipefail build.sh", "build.sh"), ("sh", "sh -e build.sh", "build.sh"), ("bash", "bash -xc make", ""),
+                ("node", "node -r ts-node/register srv.ts", "srv.ts"), ("node", "node -p 1+1", ""), ("bun", "bun run dev", "dev"),
+                ("uv", "uv run --python 3.12 --with rich train.py", "train.py"), ("npm", "npm --prefix web run dev", "dev"),
+                ("java", "java --add-opens java.base/java.lang=ALL-UNNAMED -jar /opt/a.jar", "a.jar"), ("java", "java -cp a.jar Main", ""),
+                ("perl", "perl -ne print", ""), ("perl", "perl -w -I lib run.pl", "run.pl"), ("php", "php -r phpinfo();", ""), ("php", "php -d a=1 artisan serve", "artisan"),
+                ("deno", "deno run -A main.ts", "main.ts"), ("npx", "npx vite", "vite"), ("ruby", "ruby bin/rails s", "rails"), ("dash", "dash x.sh", "x.sh"), ("py", "py -3 a.py", "a.py"), ("pythonw", "pythonw a.py", "a.py")):
             self.assertEqual(task_of(name, args), want, args)
 
     def test_ports(self):
@@ -1046,6 +1054,30 @@ class Fishing(unittest.TestCase):
         self.assertEqual(app.world.caught, 3)
         self.assertIn("3개를 껐어요", app.message)
 
+    def test_net_kills_are_noted_as_killed(self):
+        app = self.app()
+        for key in ("g", "down", "enter", "down"):
+            app.key(key)
+        app.asked_at -= 1
+        app.key("enter")
+        app.receive(app.source.sample())
+        self.assertEqual([(e.proc.name, e.how) for e in app.diary.rows()], [("dev-server", "껐음")])
+
+    def test_season_changes_at_midnight(self):
+        app = self.app()
+        app.world.day, app.world.season = (0, 0), "없음"
+        app.receive(app.source.sample())
+        self.assertEqual((app.world.day, app.world.season), (time.localtime()[1:3], season(*time.localtime()[1:3])))
+
+    def test_folder_shown_follows_the_program(self):
+        app = self.app()
+        self.pick(app, "Game")
+        for place in ("/tmp/one", "/tmp/two"):
+            with mock.patch.object(app.source, "folder", return_value=place):
+                app.receive(app.source.sample())
+                app.draw()
+            self.assertEqual(list(app.folders.values()), [place])
+
     def test_net_holds_everything(self):
         """Can be picked without being an orphan. Only an app's main process is added, and rows don't swap while choosing."""
         now = time.time()
@@ -1229,6 +1261,13 @@ class Fishing(unittest.TestCase):
             self.assertFalse(app.quit)
             app.key(event)
             self.assertEqual((app.quit, app.mode, len(app.world.food)), (True, "watch", 0))
+        app = App(DemoSource(), 100, 30, seed=3)
+        app.saver = True
+        app.view(True)
+        app.receive(app.source.sample())
+        app.resize(30, 8)                                   # Still no text after the window was tiny for a while
+        app.resize(100, 30)
+        self.assertNotIn("bowltop", "".join(c for row in app.draw().cells for c, _ in row))
 
     def test_moss(self):
         """Something running for over a day grows moss on its back, and more after a week. Always on the top edge only, so it doesn't look like an eye."""
@@ -2383,6 +2422,25 @@ class Linux(unittest.TestCase):
             child.kill()
             child.communicate()
 
+    def test_slow_goes_back_to_its_own_nice(self):
+        src = RealSource()
+        src.me = 0
+        child = subprocess.Popen(["nice", "-n", "5", sys.executable, "-c", "print(1, flush=True); import time; time.sleep(60)"], stdout=subprocess.PIPE)
+        try:
+            child.stdout.readline()
+            find = lambda: next(p for p in src.sample().procs if p.pid == child.pid)
+            p = find()
+            self.assertIsNone(src.slow(p, True))
+            self.assertEqual(os.getpriority(os.PRIO_PROCESS, child.pid), 19)
+            back = src.slow(p, False)
+            if src.sticky(p):
+                self.assertIn(f"sudo renice -n 5 -p {child.pid}", back)
+            else:
+                self.assertEqual((back, os.getpriority(os.PRIO_PROCESS, child.pid), src.nices), (None, 5, {}))
+        finally:
+            child.kill()
+            child.communicate()
+
 
 class Season(unittest.TestCase):
     """What sits on the floor only at certain times of year."""
@@ -2758,6 +2816,34 @@ class JustThese(unittest.TestCase):
         app.receive(Sample([proc(9, "zsh", mb=4), proc(6, "Zen")], 0, 0))
         self.assertEqual((app.only, app.world.only), (None, None))
         self.assertIn("닫혀서", app.message)
+
+    def test_closed_shell_is_not_offered_again(self):
+        shell, rest = Want("zsh", key=(8, 1000.0)), [proc(6, "Zen")]
+        app = self.app([proc(8, "zsh", mb=4), *rest])
+        for wants in ([shell], [shell, Want("Zen")], []):
+            app.narrow(wants)
+        app.key("o")
+        self.assertEqual([o.name for o in app.offers("")][:2], ["zsh, Zen", "zsh"])
+        app.receive(Sample(rest, 0, 0))
+        self.assertEqual(app.recent, [[Want("Zen")]])
+        app.key("enter")                                    # Picking the closed shell used to crash
+        self.assertEqual(self.names(app), ["Zen"])
+
+    def test_family_tree_stays_on_the_same_row(self):
+        top, busy, calm = proc(5, "make", mb=9), proc(6, "one", ppid=5, cpu=90), proc(7, "two", ppid=5, cpu=1)
+        app = self.app([top, busy, calm])
+        app.selected = top.key
+        for key in ("t", "down"):
+            app.key(key)
+        self.assertEqual(app.pointed(), busy.key)
+        app.receive(Sample([top, replace(busy, cpu=1), replace(calm, cpu=90)], 0, 0))
+        self.assertEqual((app.pointed(), app.cursor), (busy.key, 2))       # The rows traded places
+        app.receive(Sample([busy], 0, 0))
+        self.assertEqual(app.mode, "watch")                 # It used to stay open with nothing in it
+
+    def test_home_is_shortened_only_where_it_ends(self):
+        with mock.patch("src.only.HOME", "/Users/kim"), mock.patch("src.only.WINDOWS", False):
+            self.assertEqual(homely("cp /Users/kim/a /Users/kimchi/b /Users/kim"), "cp ~/a /Users/kimchi/b ~")
 
     def test_helpers_started_by_launchd_belong_to_their_app(self):
         procs = [proc(5, "Safari"), proc(6, "WebContent"), proc(7, "other"), replace(proc(8, "worker"), pgid=5)]

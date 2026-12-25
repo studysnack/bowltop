@@ -26,6 +26,16 @@ SHELLS = {"zsh", "bash", "sh", "fish", "nu", "dash", "ash", "tmux", "ksh", "tcsh
 PROTECTED_PATHS = ("/System/Library/", "/usr/libexec/", "/usr/sbin/", "/sbin/",
                    "/Library/Apple/", "/lib/systemd/", "/usr/lib/systemd/")
 RUNNERS = re.compile(r"(python[\d.]*|pythonw|py|node|ruby|perl|php|deno|bun|java|uv|npm|npx|sh|bash|zsh|dash)$", re.I)
+# For each runner: its name, options followed by code instead of a file, and options that take the next word
+HABITS = [(re.compile(who, re.I), re.compile(code), frozenset(takes.split())) for who, code, takes in (
+    (r"py", r"-[A-Za-z]*c", "-W -X"),
+    (r"(ba|z|da)?sh$", r"-[A-Za-z]*c", "-o +o -O +O --rcfile --init-file"),
+    (r"node|deno|bun", r"-p?e|-p|--eval|--print", "-r --require --import --loader --experimental-loader --preload -C --conditions"),
+    (r"uv", r"-c", "-p --python --with --with-editable --with-requirements --extra --group --package --project --directory --env-file"),
+    (r"np", r"-c|--call", "-C --prefix -w --workspace -p --package"),
+    (r"java", r"-cp|-classpath|--class-path|-p", "--add-opens --add-exports --add-modules --add-reads --module-path"),
+    (r"ruby|perl", r"-[lnpaswi0-9]*[eE]", "-I -r"),
+    (r"php", r"-r", "-d"))]
 WHALES = re.compile(r"(docker|orbstack|colima|podman|lima|qemu|vmmem|containerd|utm|vmware|parallels|virtualbox)", re.I)      # A computer inside the computer
 AGENTS = {"claude", "codex", "agy", "gemini", "opencode", "aider", "goose", "crush", "amp", "copilot", "cursor-agent"}      # AIs that work in a terminal. Each folder is its own school
 UNSAFE = re.compile(r"[;&|<>$`\\\"'(){}\[\]*?!#~]")      # Characters a shell reads with another meaning
@@ -192,8 +202,13 @@ def task_of(name: str, args: str | list[str]) -> str:
     words = (args.split() if isinstance(args, str) else args)[1:]
     if name in ("uv", "npm", "npx", "deno", "bun"):
         words = [w for w in words if w not in ("run", "tool", "x", "exec", "start")] or words
+    code, takes = next((code, takes) for who, code, takes in HABITS if who.match(name))
+    value = False
     for i, word in enumerate(words):
-        if word in ("-c", "-e", "-p", "--eval", "-lc", "-ic", "-cp", "-classpath"):
+        if value or word in takes:                             # train.py is the name in python3 -W ignore train.py, not ignore
+            value = not value
+            continue
+        if code.fullmatch(word):
             return ""                                          # A one-liner has no name
         if word in ("-m", "-jar") and i + 1 < len(words):
             return words[i + 1].rsplit("/", 1)[-1]

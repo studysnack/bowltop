@@ -237,7 +237,8 @@ class World:
         self.time = 0.0
         self.cpu = 0.0
         self.caught = 0
-        self.season = season(*time.localtime()[1:3])
+        self.day: tuple = ()
+        self.turn_day()
         self.gifts: list[list] = []         # Gifts or shells on the floor [row, whether big]. One for each long job that finishes
         self.many = 1.0                     # How many fish to put in. 1 suits the window size
         self.resize(cols, rows)
@@ -261,6 +262,11 @@ class World:
         self._still: tuple = (None, None, {})        # the layer of water, sand and plants, kept between frames
         if self.sample:
             self.lanes(False)
+
+    def turn_day(self) -> None:
+        """Dresses the floor for the date. Asked again while open, since it may stay open past midnight."""
+        if (day := time.localtime()[1:3]) != self.day:
+            self.day, self.season = day, season(*day)
 
     @property
     def bottom(self) -> int:

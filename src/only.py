@@ -60,7 +60,7 @@ def tidy(path: str) -> str:
 def homely(text: str) -> str:
     """Shortens the user's home folder in a command to ~."""
     for home in ((HOME.replace("/", "\\"),) if WINDOWS else ()) + (HOME,) if HOME else ():
-        text = text.replace(home, "~")
+        text = re.sub(re.escape(home) + r"(?![\w.-])", "~", text)      # /Users/kim is not the start of /Users/kimchi
     return text
 
 

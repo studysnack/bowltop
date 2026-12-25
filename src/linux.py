@@ -216,16 +216,21 @@ class LinuxSource(UnixSource):
 
     def slow(self, proc: Proc, on: bool) -> str | None:
         """Raises nice to 19 or puts it back. Linux keeps it per thread, so go one by one."""
+        base = self.nices.get(proc.key, 0)                     # Where children born while it was slow go back to
+
         def move(now: Proc) -> None:
+            home = self.nices.get(now.key)
             for tid in map(int, os.listdir(f"/proc/{now.pid}/task")):
                 try:
                     was = os.getpriority(os.PRIO_PROCESS, tid)
                     if on and tid == now.pid:
                         self.nices.setdefault(now.key, was)
-                    os.setpriority(os.PRIO_PROCESS, tid, max(was, 19) if on else min(self.nices.get(now.key, 0), 0 if was >= GENTLE else was))
+                    os.setpriority(os.PRIO_PROCESS, tid, max(was, 19) if on else min(was, home) if home is not None else base if was >= GENTLE else was)
                 except ProcessLookupError:                     # Short-lived threads can end in the meantime
                     if tid == now.pid:
                         raise
+            if not on:
+                self.nices.pop(now.key, None)
         problem = self._each(self.kin(proc), move)[proc.key]
         if problem and not on:
             return tr("되돌리려면 관리자 권한이 필요해요: ", "Undoing this needs admin rights: ") + self.undo(proc, "slow")
