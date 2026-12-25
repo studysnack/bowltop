@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.5
+
+- Linux shows which programs keep the computer awake
+- Linux shows how much each program uses the GPU (AMD, Intel and NVIDIA). Not yet tried on a real chip, so please tell me if the numbers look wrong
+
 ## 0.1.4
 
 - AI tools swim as an octopus and databases as a seahorse

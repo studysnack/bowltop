@@ -230,7 +230,9 @@ Both are built on first use. On a Mac that needs the Xcode command line tools.
 | Disk use | ✓ | ✓ | ✓ |
 | Network | ✓ | ✓ (TCP) | – |
 | Sound and microphone | ✓ | ✓ | – |
-| GPU, power | ✓ | – | – |
+| What keeps the computer awake | ✓ | ✓ | – |
+| GPU | ✓ | not checked yet | – |
+| Power | ✓ | – | – |
 | AI status line | ✓ | ✓ | – |
 | Menu bar | ✓ | – | – |
 

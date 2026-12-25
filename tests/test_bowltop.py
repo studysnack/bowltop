@@ -252,14 +252,12 @@ class Drawing(unittest.TestCase):
             self.assertEqual((app.mode, app.quit), ("watch", True))
 
     def test_guide_leaves_out_what_never_shows(self):
-        """GPU and sleep are read only on macOS, network, sound and the microphone on Linux too. Practice shows them all."""
+        """Windows doesn't tell about the network, sound, sleep or the GPU. Practice shows them all."""
         from src.draw import width
         from src.guide import PAGES, pages
-        self.assertEqual([len(pages(here)) for here in "mlw"], [15, 14, 9])
-        for here, never in (("l", ("gpu",)), ("w", ("net", "gpu", "holds"))):
-            for _, _, crowd, _ in pages(here):
-                self.assertFalse(any(state.get(sign) for *_, state in crowd for sign in never))
-                self.assertFalse(any(AWAKE in state.get("holds", ()) for *_, state in crowd))
+        self.assertEqual([len(pages(here)) for here in "mlw"], [15, 15, 9])
+        for _, _, crowd, _ in pages("w"):
+            self.assertFalse(any(state.get(sign) for *_, state in crowd for sign in ("net", "gpu", "holds")))
         for _, more, _, _ in PAGES:
             self.assertLessEqual(width(more), 22, more)
 
@@ -2833,6 +2831,68 @@ class Linux(unittest.TestCase):
         self.assertEqual(linux.parse_streams("Source Output #3\n\tSource: 7\n\tCorked: no\n\tProperties:\n\t\tapplication.process.id = \"9\"\n"), [(9, "", "7")])
         crowd = [proc(41, "firefox", path="/usr/lib/firefox/firefox"), proc(44, "firefox", start=500.0, path="/app/lib/firefox/firefox"), proc(2, "bwrap", path="/usr/bin/bwrap")]
         self.assertEqual([linux.speaker(*a, crowd) for a in ((41, "firefox"), (2, "firefox"), (2, "spotify"), (2, ""), (99, ""))], [41, 44, 0, 2, 0])        # 2 is only its number inside the sandbox
+
+    def test_who_keeps_it_awake(self):
+        from src import linux
+        rows = [["sleep:idle", "backup", "Backing up", "block", 1000, 10], ["idle", "mpv", "Playing", "block-weak", 1000, 11], ["sleep", "NetworkManager", "Turns off", "delay", 0, 12], ["sleep", "mine", "Saves", "delay", 1000, 13],
+                ["handle-lid-switch", "gsd-power", "Lid", "block", 1000, 14], ["sleep", "root's", "", "block", 0, 15]]
+        self.assertEqual(linux.parse_awake(json.dumps({"type": "a(ssssuu)", "data": [rows]}), 1000), {10, 11})
+        self.assertEqual(linux.parse_awake('{"type":"a(ssssuu)","data":[[]]}', 1000), set())
+
+    def test_graphics_chip(self):
+        """AMD and Intel tell through fdinfo. No machine with such a chip was at hand, so the files are made up from the kernel's documents."""
+        from src import linux
+        old = "drm-driver:\tamdgpu\ndrm-pdev:\t0000:03:00.0\ndrm-client-id:\t7\ndrm-engine-gfx:\t{} ns\ndrm-engine-dec:\t{} ns\n"
+        new = "drm-driver:\txe\ndrm-pdev:\t0000:00:02.0\ndrm-client-id:\t9\ndrm-cycles-vcs:\t{}\ndrm-total-cycles-vcs:\t{}\ndrm-engine-capacity-vcs:\t2\n"
+        self.assertEqual(linux.parse_drm(old.format(5, 6)), ("0000:03:00.0 7", {"gfx": (5, 0), "dec": (6, 0)}))
+        self.assertEqual(linux.parse_drm(new.format(50, 100)), ("0000:00:02.0 9", {"vcs": (25, 100)}))
+        self.assertEqual(linux.parse_drm("pos:\t0\nflags:\t02\n"), (" ", {}))
+        src = RealSource()
+        crowd = [proc(41, "game"), proc(42, "video"), proc(43, "idle")]
+        busy = {41: old.format(0, 0), 42: new.format(0, 0), 43: old.format(9, 9)}
+        clock = 100.0
+        with mock.patch("src.linux.glob.glob", return_value=["/dev/dri/renderD128"]), mock.patch("src.linux.os.listdir", return_value=["3", "4", "5"]), \
+                mock.patch("src.linux.os.readlink", side_effect=lambda at: "/dev/null" if at.endswith("/5") else "/dev/dri/renderD128"), \
+                mock.patch("src.linux.slurp", side_effect=lambda at: busy[int(at.split("/")[2])].encode()), mock.patch("src.linux.time.monotonic", side_effect=lambda: clock):
+            src._read_gpu(crowd)
+            self.assertEqual(set(src.gpu.values()), {0.0})
+            clock += 5
+            busy[41], busy[42] = old.format(2_500_000_000, 1_000_000_000), new.format(800, 1000)
+            src._read_gpu(crowd)
+            self.assertEqual({pid: round(share, 3) for pid, share in src.gpu.items()}, {41: 50.0, 42: 40.0, 43: 0.0})          # Open twice, but counted once
+            clock += 5
+            busy[41] = old.format(1, 1)                                         # Going back is not work
+            src._read_gpu(crowd)
+            self.assertEqual(src.gpu[41], 0.0)
+
+    def test_nvidia(self):
+        from src import linux
+        said = "# gpu         pid   type     sm    mem    enc    dec    jpg    ofa    command \n# Idx           #    C/G      %      %      %      %      %      %    name \n" \
+               "    0       1234     G     37      3      -      -      -      -    my game     \n    1       1234     C     20      0      -      -      -      -    my game     \n    0         77   C+G      -      -      -      -      -      -    idle        \n"
+        self.assertEqual(linux.parse_pmon(said), {1234: 57.0})
+        self.assertEqual(linux.parse_pmon("# gpu        pid  type    sm   mem   enc   dec   command\n# Idx          #   C/G     %     %     %     %   name\n    0          -     -     -     -     -     -   -              \n"), {})
+        self.assertEqual(linux.parse_pmon("Not supported on the device(s)"), {})
+        with tempfile.TemporaryDirectory() as room:
+            fake = Path(room) / "nvidia-smi"
+            fake.write_text(f"#!/bin/sh\necho >> {room}/asked\ncat <<'E'\n{said}E\n")
+            fake.chmod(0o755)
+            src = RealSource()
+            with mock.patch.dict(os.environ, {"PATH": f"{room}:{os.environ['PATH']}"}):
+                src._ask_nvidia(False)
+                self.assertIsNone(src.smi)                                      # Nothing has the chip open, so it may be asleep
+                with mock.patch("src.linux.dozing", return_value=True):
+                    src._ask_nvidia(True)
+                    self.assertIsNone(src.smi)
+                src._ask_nvidia(True)
+                src.smi.wait(10)
+                src._ask_nvidia(True)
+                self.assertEqual(src.smi_said, {1234: 57.0})
+                src.close()
+                fake.write_text("#!/bin/sh\necho 'not supported'\nexit 3\n")
+                src._ask_nvidia(True)
+                src.smi.wait(10)
+                src._ask_nvidia(True)
+                self.assertEqual((src.smi, src.smi_said), (None, {}))           # Not asked again for a while
 
     def test_busy_now_not_since_birth(self):
         """How much it uses now, not the average since birth as ps gives."""

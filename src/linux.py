@@ -1,6 +1,8 @@
-"""Reading processes on Linux. It reads /proc, asks the kernel about connections, and runs no other program but pactl, for sound. This covers WSL too."""
+"""Reading processes on Linux. It reads /proc, asks the kernel about connections, and runs other programs only for sound (pactl), sleep (busctl) and NVIDIA chips (nvidia-smi). This covers WSL too."""
 from __future__ import annotations
 
+import glob
+import json
 import os
 import re
 import shlex
@@ -12,7 +14,7 @@ import time
 from dataclasses import replace
 
 from .lang import tr
-from .procs import MIC, SOUND, Pace, Proc, clean, mark_orphans, names
+from .procs import AWAKE, MIC, SOUND, Pace, Proc, clean, mark_orphans, names
 from .unix import UnixSource
 
 HERTZ, PAGE = os.sysconf("SC_CLK_TCK"), os.sysconf("SC_PAGE_SIZE")
@@ -128,6 +130,49 @@ def speaker(pid: int, program: str, procs: list[Proc]) -> int:
     return pid if any(p.pid == pid for p in same) else min(same, key=lambda p: (p.start, p.pid)).pid if same and program else 0
 
 
+def parse_awake(text: str, uid: int) -> set[int]:
+    """PIDs of the user's programs that keep the computer from sleeping, from what logind lists: [what, who, why, mode, uid, pid]. "delay" only asks for a moment to get ready."""
+    rows = json.loads(text)["data"][0]
+    return {pid for what, _, _, mode, owner, pid in rows if owner == uid and mode.startswith("block") and {"sleep", "idle"} & set(what.split(":"))}
+
+
+def parse_drm(text: str) -> tuple[str, dict[str, tuple]]:
+    """(which client this is, {engine: (time busy, what that is out of)}) from the fdinfo of an open graphics chip. Out of 0 means the time is in ns of the real clock."""
+    told = dict(re.findall(r"^(drm-[\w-]+):\s*(\S+)", text, re.M))
+    many = lambda engine: max(1, int(told.get(f"drm-engine-capacity-{engine}", 1)))
+    out = {}
+    for key, value in told.items():
+        if key.startswith("drm-engine-") and not key.startswith("drm-engine-capacity-"):       # AMD and Intel (i915)
+            out[key[11:]] = int(value) / many(key[11:]), 0
+        elif key.startswith("drm-cycles-") and f"drm-total-cycles-{key[11:]}" in told:         # Newer Intel (xe)
+            out[key[11:]] = int(value) / many(key[11:]), int(told[f"drm-total-cycles-{key[11:]}"])
+    return f"{told.get('drm-pdev', '')} {told.get('drm-client-id', '')}", out
+
+
+def parse_pmon(text: str) -> dict[int, float]:
+    """{PID: share of the chip (%)} from nvidia-smi pmon. Which columns there are differs by version, so the heading decides."""
+    out, at = {}, {}
+    for line in text.splitlines():
+        words = line.lstrip("# ").split()
+        if line.startswith("#"):
+            at = at or {word: i for i, word in enumerate(words)}
+        elif "pid" in at and "sm" in at and len(words) > at["sm"] and words[at["pid"]].isdigit() and words[at["sm"]].isdigit():
+            pid = int(words[at["pid"]])
+            out[pid] = min(100.0, out.get(pid, 0.0) + int(words[at["sm"]]))
+    return out
+
+
+def dozing() -> bool:
+    """Whether every NVIDIA chip has put itself to sleep, as in laptops with two chips. Asking would wake it."""
+    states = []
+    for card in glob.glob("/sys/bus/pci/drivers/nvidia/*:*"):
+        try:
+            states.append(slurp(f"{card}/power/runtime_status").strip())
+        except OSError:
+            continue
+    return bool(states) and all(state == b"suspended" for state in states)
+
+
 def cared(group: str, pid: int) -> bool:
     """Whether systemd looks after it, judging by its cgroup. Apps started from the desktop have systemd as their parent too, so an app's main process is excluded here."""
     unit = group.rstrip("/").rsplit("/", 1)[-1]
@@ -154,6 +199,13 @@ class LinuxSource(UnixSource):
         self.flowed_at = self.holds_at = float("-inf")
         self.sockets: dict[int, int] = {}                      # Whose connection it is: {inode: PID}
         self.metered = False
+        self.played: dict[int, tuple] = {}                     # Sound and the mic
+        self.awake: set[int] = set()                           # Who keeps the computer from sleeping
+        self.awake_at = self.gpu_at = self.smi_at = float("-inf")
+        self.locks: list[str] | None = None                    # The list of locks when we last asked whose they are
+        self.drawn: dict[tuple, dict] = {}                     # How long each program had kept each engine busy
+        self.smi: subprocess.Popen | None = None               # nvidia-smi takes a second or more, so it runs in the background
+        self.smi_said: dict[int, float] = {}
 
     def read(self) -> list[Proc]:
         procs, now, cores = self.again(), time.time(), os.cpu_count() or 1
@@ -228,7 +280,100 @@ class LinuxSource(UnixSource):
         mine = [p for p in procs if p.uid == self.uid and not p.zombie]
         self._read_ports(mine)
         self._read_net(mine)
-        self._read_holds(mine)
+        self._read_sound(mine)
+        self._read_awake()
+        self._read_gpu(mine)
+        kept = self.awake | {p.pid for p in mine if p.ppid in self.awake and any(q.pid == p.ppid and q.name == "systemd-inhibit" for q in mine)}        # systemd-inhibit holds it for the command it runs
+        kept &= {p.pid for p in mine if not p.core}            # The desktop holds it for someone it doesn't name
+        self.holds = {pid: (*self.played.get(pid, ()), *([AWAKE] if pid in kept else ())) for pid in self.played.keys() | kept}
+
+    def close(self) -> None:
+        if self.smi:
+            self.smi.kill()
+            self.smi.communicate()
+            self.smi = None
+
+    def _read_awake(self) -> None:
+        """logind knows who keeps the computer awake. Its folder tells when that changes, so it is asked only then."""
+        now = time.monotonic()
+        if now < self.awake_at:
+            return
+        self.awake_at = now + 4
+        try:
+            locks = sorted(name for name in os.listdir("/run/systemd/inhibit") if name.isdigit())
+        except OSError:                                        # No systemd here, or nobody has asked for anything yet
+            self.awake, self.locks = set(), None
+            return
+        if locks == self.locks:
+            return
+        try:
+            out = subprocess.run(["busctl", "--json=short", "call", "org.freedesktop.login1", "/org/freedesktop/login1", "org.freedesktop.login1.Manager", "ListInhibitors"],
+                                 capture_output=True, stdin=subprocess.DEVNULL, timeout=2, check=True).stdout
+            self.awake, self.locks = parse_awake(out.decode("utf-8", "replace"), self.uid), locks
+        except (OSError, subprocess.SubprocessError, ValueError, LookupError, TypeError, AttributeError):
+            self.awake_at, self.awake, self.locks = now + 60, set(), None
+
+    def _read_gpu(self, mine: list[Proc]) -> None:
+        now = time.monotonic()
+        if now < self.gpu_at:
+            return
+        gap, self.gpu_at = now - self.gpu_at + 5, now + 5
+        if not glob.glob("/dev/dri/renderD*") and not os.path.exists("/dev/nvidia0"):
+            self.gpu_at = now + 300
+            return
+        drawn, nvidia = {}, False
+        for p in mine:
+            folder, clients = f"/proc/{p.pid}/fd", {}
+            try:
+                names = os.listdir(folder)
+            except OSError:
+                continue
+            for name in names:
+                try:
+                    link = os.readlink(f"{folder}/{name}")
+                    nvidia = nvidia or bool(re.match(r"/dev/nvidia\d", link))
+                    if link.startswith("/dev/dri/"):
+                        client, engines = parse_drm(slurp(f"/proc/{p.pid}/fdinfo/{name}").decode("utf-8", "replace"))
+                        clients[client] = engines              # The same client can be open several times
+                except (OSError, ValueError):
+                    continue
+            for client, engines in clients.items():
+                for engine, spent in engines.items():
+                    drawn[p.key, client, engine] = spent
+        busy: dict[tuple, float] = {}
+        for at, (spent, total) in drawn.items():
+            was, before = self.drawn.get(at, (spent, total))
+            share = (spent - was) / (total - before) if total > before else (spent - was) / gap / 1e9 if not total else 0.0
+            key, _, engine = at
+            busy[key[0], engine] = busy.get((key[0], engine), 0.0) + max(0.0, 100 * share)
+        self.drawn = drawn
+        gpu: dict[int, float] = {}
+        for (pid, _), share in busy.items():                   # The busiest engine. Drawing and playing a video at once is not twice the chip
+            gpu[pid] = max(gpu.get(pid, 0.0), min(100.0, share))
+        self._ask_nvidia(nvidia)
+        for pid, share in self.smi_said.items():
+            gpu[pid] = max(gpu.get(pid, 0.0), share)
+        self.gpu = gpu
+
+    def _ask_nvidia(self, wanted: bool) -> None:
+        now = time.monotonic()
+        if self.smi:
+            if self.smi.poll() is None:
+                if now - self.smi_at < 20:
+                    return
+                self.smi.kill()
+            out = self.smi.communicate()[0]
+            self.smi_said = parse_pmon(out.decode("utf-8", "replace")) if self.smi.returncode == 0 else {}
+            if self.smi.returncode:                            # Not supported here, as in WSL
+                self.smi_at = now + 300
+            self.smi = None
+        if not wanted or dozing():
+            self.smi_said = {}
+        elif now >= self.smi_at:
+            try:
+                self.smi, self.smi_at = subprocess.Popen(["nvidia-smi", "pmon", "-c", "1", "-s", "u"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL), now
+            except OSError:
+                self.smi_at = now + 300
 
     def _read_net(self, mine: list[Proc]) -> None:
         now, before = time.monotonic(), self.flowed
@@ -261,12 +406,12 @@ class LinuxSource(UnixSource):
             rates[pid] = down + got, up + sent
         self.rates = rates
 
-    def _read_holds(self, mine: list[Proc]) -> None:
+    def _read_sound(self, mine: list[Proc]) -> None:
         """Who plays sound or listens to the mic. PipeWire answers pactl just as PulseAudio does."""
         now = time.monotonic()
         if now < self.holds_at:
             return
-        self.holds_at, self.holds = now + 4, {}
+        self.holds_at, self.played = now + 4, {}
         home = os.environ.get("PULSE_SERVER") or f"{os.environ.get('XDG_RUNTIME_DIR') or f'/run/user/{self.uid}'}/pulse/native"
         if home.startswith("/") and not os.path.exists(home) or not shutil.which("pactl"):
             self.holds_at = now + 60
@@ -283,7 +428,7 @@ class LinuxSource(UnixSource):
         for hold, streams in ((MIC, [s for s in recording if s[2] not in loops]), (SOUND, playing)):
             for pid in {speaker(pid, program, mine) for pid, program, _ in streams} - {0}:
                 found[pid] = *found.get(pid, ()), hold
-        self.holds = found
+        self.played = found
 
     def _read_ports(self, mine: list[Proc]) -> None:
         now = time.monotonic()

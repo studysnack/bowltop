@@ -55,7 +55,7 @@ Terminals differ in which dots they can draw. When fixing something on screen, f
 
 Calling `RealSource()` gives the right one of `mac.py`, `linux.py` and `windows.py`. Screen code doesn't mention `sys.platform`; whatever differs goes into those three. `term.py` takes care of the terminal.
 
-- **Linux**: reads `/proc`, and runs no other program but `pactl`, for sound. Network use comes from asking the kernel about each TCP connection (`flows`); UDP has no such count. What a Flatpak app says its PID is holds only inside its sandbox, so `speaker` checks the name too. Orphans may be adopted by `systemd --user` rather than PID 1, and healthy apps live under it too, so they are told apart by cgroup name (`cared`). Slowing down (nice) can't be undone without admin rights, so it asks first (`sticky`).
+- **Linux**: reads `/proc`, and runs other programs only for sound (`pactl`), sleep (`busctl`, only when the list of locks changes) and NVIDIA chips (`nvidia-smi`, only while something has the chip open, because asking wakes a sleeping one). AMD and Intel chips tell through `fdinfo`. When a browser plays a video, the desktop may hold the lock without naming it, so nothing is shown. Network use comes from asking the kernel about each TCP connection (`flows`); UDP has no such count. What a Flatpak app says its PID is holds only inside its sandbox, so `speaker` checks the name too. Orphans may be adopted by `systemd --user` rather than PID 1, and healthy apps live under it too, so they are told apart by cgroup name (`cared`). Slowing down (nice) can't be undone without admin rights, so it asks first (`sticky`).
 - The old Windows console draws `·`, `…`, `●` and the like two cells wide when its font is Korean, Japanese or Chinese. `Console.too_wide` tries each one at startup, and `Painter` sends a one-cell stand-in instead (`STAND_IN` in `draw.py`). A new character of that sort needs one there; a test checks. Wine counts even Korean as one cell, so it can't show this.
 - **Windows**: asks system functions through `ctypes`. When a parent ends, its number stays on the child and another process may take that number, so birth times are compared. There is no signal that asks a program to quit, so it sends `WM_CLOSE` if there is a window and otherwise kills at once. Healthy apps often have no parent, so only shells and scripts without a window count as orphans. When its window closes, Windows ends the process as soon as the handler returns, so `guard` in `term.py` puts things back inside the handler. Windows freezes Store apps by itself, but only those in an app container (`boxed`).
 - If the window closes, a signal ends it, or it dies from an error, there is nowhere to explain how to undo things. So it puts back what it paused or slowed by itself (`App.restore`).
@@ -113,7 +113,7 @@ No history is saved to files. The list of ended programs and the past are gone o
 ## Checking a change
 
 ```bash
-python3 -m unittest                  # 248 tests, a minute or two. Running two at once makes test_real_children fail, because each counts the other's processes
+python3 -m unittest                  # 251 tests, a minute or two. Running two at once makes test_real_children fail, because each counts the other's processes
 /usr/bin/python3 -m unittest         # also on the 3.9 that comes with the Mac
 uv run tools/shot.py out.png 120x30 --quarter --seconds 9 --keys "x down space"    # as seen in the Mac's own Terminal
 uv run tools/sheet.py sheet.png 2 a.png b.gif@0.5                                  # several pictures in one
@@ -186,6 +186,7 @@ The version is written in one place, `VERSION` in `src/__init__.py`, and `CHANGE
 - How `sixth` looks in iTerm.
 - The opened menu of the menu bar aquarium. Only seen as an image file.
 - The screen and notifications (`notify`) on a Linux desktop.
+- GPU use on Linux. Only tried with made-up files and a made-up `nvidia-smi`.
 
 ## Worth trying next
 
