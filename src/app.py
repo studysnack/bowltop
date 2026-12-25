@@ -1783,7 +1783,7 @@ def line(who: str, how: str) -> int:
         print(tr("상태 줄 어항은 아직 윈도우에서 안 돼요", "The status line aquarium doesn't work on Windows yet"), file=sys.stderr)
         return 1
     if who != "claude" and not page.parent.is_dir():
-        print(tr(f"{name}를 쓴 흔적이 없어요: {page.parent}", f"{name} doesn't seem to be set up: {page.parent}"), file=sys.stderr)
+        print(tr(f"{name} 쓴 흔적이 없어요: {page.parent}", f"{name} doesn't seem to be set up: {page.parent}"), file=sys.stderr)
         return 1
     try:
         settings = json.loads(page.read_text("utf-8")) if page.exists() else {}
