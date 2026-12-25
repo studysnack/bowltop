@@ -227,7 +227,7 @@ Both are built on first use. On a Mac that needs the Xcode command line tools.
 |---|:-:|:-:|:-:|
 | CPU, memory, ports, folders | ✓ | ✓ | ✓ |
 | Kill, slow down, pause, orphans | ✓ | ✓ | ✓ |
-| Docker containers | ✓ | ✓ | – |
+| Docker containers | ✓ | ✓ | not checked yet |
 | Disk use | ✓ | ✓ | ✓ |
 | Network | ✓ | ✓ (TCP) | ✓ |
 | Sound and microphone | ✓ | ✓ | ✓ |

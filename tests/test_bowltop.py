@@ -2748,6 +2748,40 @@ class Windows(unittest.TestCase):
             down, up = next(p.net for p in self.src.sample().procs if p.pid == child.pid)
             self.assertTrue(3e5 < up < 3.3e6 and down < up / 10, (down, up))
 
+    def test_asking_docker(self):
+        """Through a named pipe. A Docker that is starting takes the call and says nothing."""
+        from multiprocessing.connection import Listener
+        said = b'[{"Names": ["/web"], "State": "running"}, {"Names": ["/db"], "State": "paused"}]'
+        good = [b"HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n" % len(said) + said[:20], said[20:]]
+        place, heard = rf"\\.\pipe\bowltop-test-{os.getpid()}", []
+        quiet = threading.Event()
+
+        def serve(server, answers) -> None:
+            for answer in answers:
+                with server.accept() as conn:
+                    heard.append(conn.recv_bytes().split(b"\r\n")[0])
+                    if answer is None:
+                        quiet.wait(20)
+                    for part in answer or ():
+                        conn.send_bytes(part)
+        with mock.patch.dict(os.environ, {"DOCKER_HOST": "npipe://" + place.replace("\\", "/")}):
+            self.assertEqual(procs.docks(), [place])
+            self.assertEqual(procs.read_boxes(), ())                            # No Docker
+            with Listener(place) as server:
+                thread = threading.Thread(target=serve, args=(server, [good, [b"nonsense"], [], None]), daemon=True)
+                thread.start()
+                self.assertEqual(procs.read_boxes(), (("db", procs.PAUSED), ("web", "")))
+                self.assertEqual([procs.read_boxes(), procs.read_boxes()], [(), ()])
+                start = time.monotonic()
+                self.assertEqual(procs.read_boxes(), ())
+                self.assertTrue(1 < time.monotonic() - start < 6)
+                quiet.set()
+                thread.join(5)
+        self.assertEqual(set(heard), {b"GET /containers/json HTTP/1.1"})
+        self.assertTrue(procs.is_whale("com.docker.backend"))
+        with mock.patch.dict(os.environ, {"DOCKER_HOST": "tcp://10.0.0.1:2375"}):
+            self.assertEqual(procs.docks(), [])
+
     def test_chip_and_sound_fail_quietly(self):
         """A server has neither. Then nothing is shown, and it is asked again only a minute later."""
         self.src.sample()

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import ctypes
+import io
 import os
 import re
 import socket
@@ -19,6 +20,9 @@ BIG, SIZE, PTR = ctypes.c_longlong, ctypes.c_size_t, ctypes.c_void_p
 for call, back, takes in (
         (kernel.OpenProcess, w.HANDLE, (w.DWORD, w.BOOL, w.DWORD)), (kernel.CloseHandle, w.BOOL, (w.HANDLE,)), (kernel.GetCurrentProcess, w.HANDLE, ()),
         (kernel.QueryFullProcessImageNameW, w.BOOL, (w.HANDLE, w.DWORD, w.LPWSTR, PTR)), (kernel.GetProcessTimes, w.BOOL, (w.HANDLE, PTR, PTR, PTR, PTR)),
+        (kernel.CreateFileW, w.HANDLE, (w.LPCWSTR, w.DWORD, w.DWORD, PTR, w.DWORD, w.DWORD, w.HANDLE)), (kernel.CreateEventW, w.HANDLE, (PTR, w.BOOL, w.BOOL, w.LPCWSTR)),
+        (kernel.ReadFile, w.BOOL, (w.HANDLE, PTR, w.DWORD, PTR, PTR)), (kernel.WriteFile, w.BOOL, (w.HANDLE, PTR, w.DWORD, PTR, PTR)), (kernel.WaitForSingleObject, w.DWORD, (w.HANDLE, w.DWORD)),
+        (kernel.GetOverlappedResult, w.BOOL, (w.HANDLE, PTR, PTR, w.BOOL)), (kernel.CancelIo, w.BOOL, (w.HANDLE,)),
         (kernel.TerminateProcess, w.BOOL, (w.HANDLE, w.UINT)), (kernel.GetPriorityClass, w.DWORD, (w.HANDLE,)), (kernel.SetPriorityClass, w.BOOL, (w.HANDLE, w.DWORD)),
         (kernel.ReadProcessMemory, w.BOOL, (w.HANDLE, PTR, PTR, SIZE, PTR)), (kernel.GlobalMemoryStatusEx, w.BOOL, (PTR,)), (kernel.GetSystemPowerStatus, w.BOOL, (PTR,)),
         (nt.NtQuerySystemInformation, ctypes.c_long, (w.ULONG, PTR, w.ULONG, PTR)), (nt.NtQueryInformationProcess, ctypes.c_long, (w.HANDLE, w.ULONG, PTR, w.ULONG, PTR)),
@@ -224,6 +228,65 @@ def windows_of() -> dict[int, list[int]]:
         return True
     user.EnumWindows(ENUM(see), 0)
     return found
+
+
+class Later(ctypes.Structure):
+    """OVERLAPPED"""
+    _fields_ = [("status", SIZE), ("count", SIZE), ("at", ctypes.c_ulonglong), ("event", w.HANDLE)]
+
+
+class Pipe(io.RawIOBase):
+    """A named pipe that gives up after a while. An ordinary open file would wait for good for a Docker that is only starting. Has just what http.client needs from a socket."""
+
+    def __init__(self, path: str, seconds: float) -> None:
+        self.until, self.handle, self.event = time.monotonic() + seconds, None, None
+        handle = kernel.CreateFileW(path, 0xC0000000, 0, None, 3, 0x40110000, None)        # Read and write, one that exists, not waiting, and it may not act in our name
+        if handle in (None, PTR(-1).value):
+            raise OSError(ctypes.get_last_error(), "pipe")
+        self.handle, self.event = handle, kernel.CreateEventW(None, True, False, None)
+
+    def _do(self, act, room, size: int) -> int:
+        """Reads or writes, and says how much. 0 when the other end has closed."""
+        later, count = Later(event=self.event), w.DWORD()
+        if not act(self.handle, room, size, None, ctypes.byref(later)):
+            code = ctypes.get_last_error()
+            if code in (109, 233):                             # The other end has closed
+                return 0
+            if code not in (234, 997):                         # More to come, or on its way
+                raise OSError(code, "pipe")
+            if code == 997 and kernel.WaitForSingleObject(self.event, max(0, round(1000 * (self.until - time.monotonic())))):
+                kernel.CancelIo(self.handle)
+                kernel.GetOverlappedResult(self.handle, ctypes.byref(later), ctypes.byref(count), True)       # Until it has really stopped, Windows may still write into our memory
+                raise TimeoutError("pipe")
+        if not kernel.GetOverlappedResult(self.handle, ctypes.byref(later), ctypes.byref(count), True) and ctypes.get_last_error() not in (109, 233, 234):
+            raise OSError(ctypes.get_last_error(), "pipe")
+        return count.value
+
+    def readable(self) -> bool:
+        return True
+
+    def readinto(self, into) -> int:
+        room = ctypes.create_string_buffer(len(into))
+        count = self._do(kernel.ReadFile, room, len(into))
+        into[:count] = room.raw[:count]
+        return count
+
+    def sendall(self, data: bytes) -> None:
+        while data:
+            count = self._do(kernel.WriteFile, data, len(data))
+            if not count:
+                raise OSError("pipe")
+            data = data[count:]
+
+    def makefile(self, *_args) -> io.BufferedReader:
+        return io.BufferedReader(self)
+
+    def close(self) -> None:
+        for handle in (self.handle, self.event):
+            if handle:
+                kernel.CloseHandle(handle)
+        self.handle = self.event = None
+        super().close()
 
 
 class WindowsSource(RealSource):

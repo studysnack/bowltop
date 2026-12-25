@@ -19,7 +19,7 @@ from dataclasses import dataclass, field, replace
 from functools import cached_property, lru_cache
 from pathlib import Path
 
-from .lang import MAC, tr
+from .lang import MAC, WINDOWS, tr
 from .usage import Gauges, Usage
 
 SHELLS = {"zsh", "bash", "sh", "fish", "nu", "dash", "ash", "tmux", "ksh", "tcsh", "cmd", "powershell", "pwsh"}
@@ -37,7 +37,7 @@ HABITS = [(re.compile(who, re.I), re.compile(code), frozenset(takes.split())) fo
     (r"java", r"-cp|-classpath|--class-path|-p", "--add-opens --add-exports --add-modules --add-reads --module-path"),
     (r"ruby|perl", r"-[lnpaswi0-9]*[eE]", "-I -r"),
     (r"php", r"-r", "-d"))]
-WHALES = re.compile(r"(docker|orbstack|colima|podman|lima|qemu|vmmem|containerd|utm|vmware|parallels|virtualbox)", re.I)      # A computer inside the computer
+WHALES = re.compile(r"((com\.)?docker|orbstack|colima|podman|lima|qemu|vmmem|containerd|utm|vmware|parallels|virtualbox)", re.I)      # A computer inside the computer
 AGENTS = {"claude", "codex", "agy", "gemini", "opencode", "aider", "goose", "crush", "amp", "copilot", "cursor-agent", "qwen", "grok", "droid", "kimi"}      # AIs that work in a terminal. Each folder is its own school
 DATABASES = {"postgres", "postmaster", "redis-server", "valkey-server", "mysqld", "mariadbd", "mongod", "clickhouse", "clickhouse-server", "clickhouse-serv", "cockroach", "influxd", "neo4j", "sqlservr", "memcached"}      # Linux cuts names at 15 characters
 CURSOR = re.compile(r"/cursor-agent/versions/[^/\s]+/index\.js(\s|$)")      # Cursor's CLI is node running this. It can be started as cursor-agent or just agent
@@ -272,13 +272,17 @@ class Sample:
 
 
 class Dock(http.client.HTTPConnection):
-    """Talks to Docker through its socket file. It only asks, and never gives orders."""
+    """Talks to Docker through its socket file, or its named pipe on Windows. It only asks, and never gives orders."""
 
     def __init__(self, path: str) -> None:
         super().__init__("docker", timeout=1.5)
         self.path = path
 
     def connect(self) -> None:
+        if WINDOWS:
+            from .windows import Pipe
+            self.sock = Pipe(self.path, self.timeout)
+            return
         self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         self.sock.settimeout(self.timeout)
         self.sock.connect(self.path)
@@ -288,9 +292,10 @@ def docks() -> list[str]:
     """Where the Docker socket may be."""
     asked = os.environ.get("DOCKER_HOST", "")
     if asked:
-        return [asked[7:]] if asked.startswith("unix://") else []       # Don't ask a Docker on another computer
-    if not hasattr(socket, "AF_UNIX"):                          # Docker on Windows has no socket file
-        return []
+        kind, _, place = asked.partition("://")                # Don't ask a Docker on another computer
+        return [place.replace("/", "\\")] if WINDOWS and kind == "npipe" and place.startswith("//./pipe/") else [place] if kind == "unix" and not WINDOWS else []
+    if WINDOWS:                                                 # Named pipes instead of socket files
+        return [r"\\.\pipe\dockerDesktopLinuxEngine", r"\\.\pipe\docker_engine"]
     return [os.path.expanduser(p) for p in (os.environ.get("XDG_RUNTIME_DIR", "/run") + "/docker.sock", "~/.docker/run/docker.sock", "~/.orbstack/run/docker.sock", "~/.colima/default/docker.sock", "/var/run/docker.sock")]
 
 
@@ -306,7 +311,7 @@ def parse_boxes(body: bytes) -> tuple:
 
 def read_boxes() -> tuple:
     for path in docks():
-        if not os.path.exists(path):
+        if not WINDOWS and not os.path.exists(path):           # Looking at a pipe already opens it, and a missing one fails at once anyway
             continue
         dock = Dock(path)
         try:
@@ -314,8 +319,9 @@ def read_boxes() -> tuple:
             answer = dock.getresponse()
             if answer.status == 200:
                 return parse_boxes(answer.read())
-        except (OSError, ValueError, AttributeError, TypeError, http.client.HTTPException):
-            pass                                               # It is starting up, or we lack permission
+        except (OSError, ValueError, AttributeError, TypeError, http.client.HTTPException) as problem:       # It is starting up, or we lack permission
+            if WINDOWS and isinstance(problem, TimeoutError):  # Both pipes lead to the same Docker, so the other would keep us waiting too
+                break
         finally:
             dock.close()
     return ()
