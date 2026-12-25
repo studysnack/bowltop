@@ -128,7 +128,8 @@ python3 tools/measure.py cost        # CPU and memory
 - `crowd` is 0 pairs in `solid` and `quarter`. In `sixth`, 4 pairs overlap by one row at 80×24.
 - `cost` is about 7% of one core and 50 MB at 120×36.
 - Check Linux with Docker: `docker run --rm --init -v "$PWD":/app:ro -w /app -e PYTHONDONTWRITEBYTECODE=1 python:3.13-alpine python3 -m unittest`
-- The Windows screen was checked with Wine in a container: Wine 12 on `debian:sid-slim`, with Python for Windows ARM (the embed zip from python.org, with `python312._pth` deleted), run with `LANG=C.UTF-8`. For building packages, `pythonarm64` from nuget is easier because it includes pip. Wine 10 in Debian 13 hangs while starting on an M5. Wine has no command line lookup, thread states or disk amounts, so it can differ from real Windows.
+- Windows was tried on a Windows 11 PC on 2026-12-26, in Windows Terminal and in the old console with a Korean font: real processes, clicks, resizing, pausing, slowing, closing the window, notifications and disk speed.
+- The Windows screen can also be checked with Wine in a container: Wine 12 on `debian:sid-slim`, with Python for Windows ARM (the embed zip from python.org, with `python312._pth` deleted), run with `LANG=C.UTF-8`. For building packages, `pythonarm64` from nuget is easier because it includes pip. Wine 10 in Debian 13 hangs while starting on an M5. Wine has no command line lookup, thread states or disk amounts, so it can differ from real Windows.
 - `.github/workflows/test.yml` runs the tests on all three systems for pushes to main and for PRs, with Python 3.9 and 3.15. All of them passed on 2026-12-25. Its computers differ from a real one: Linux runs everything inside a systemd service, macOS is a virtual machine without power readings, and both can be slow, so don't measure time only once.
 - Leftover `__pycache__` can mix in old art. If something looks odd, delete it and look again.
 
@@ -185,7 +186,6 @@ The version is written in one place, `VERSION` in `src/__init__.py`, and `CHANGE
 - How `sixth` looks in iTerm.
 - The opened menu of the menu bar aquarium. Only seen as an image file.
 - The screen and notifications (`notify`) on a Linux desktop.
-- The stand-ins in the old Windows console, with a Korean font. The rest was seen on a Windows 11 PC on 2026-12-26, in Windows Terminal and the old console: real processes, clicks, resizing, pausing, slowing, closing the window, notifications and disk speed.
 
 ## Worth trying next
 

@@ -240,6 +240,8 @@ Both are built on first use. On a Mac that needs the Xcode command line tools.
 - **Linux**: the tests pass on Ubuntu, and the real screen ran in Debian and Alpine containers, but not yet on a desktop.
 - **Windows**: tried on a Windows 11 PC, in Windows Terminal and in the old console window. The tests pass on Windows Server 2025 too.
 
+On Linux, network use counts TCP only, so video calls, games and some browser traffic (HTTP/3) are missing. Counting those needs admin rights.
+
 On Linux, undoing "slow down" usually needs admin rights, so bowltop asks before slowing something down.
 
 Ghostty 1.2 or newer draws the finest fish, then iTerm 3.7 or newer. Other terminals get larger pixels, as in the screenshots here. The banner and the small pictures of each animal show the finest ones.
