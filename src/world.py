@@ -185,10 +185,13 @@ def lasting(seconds: float) -> str:
     return tr(f"{s // 60}분째", f"for {s // 60}m") if s < 3600 else tr(f"{s // 3600}시간째", f"for {s // 3600}h") if s < 86400 else tr(f"{s // 86400}일째", f"for {s // 86400}d")
 
 
+SIGNS = ["↓", "↑"]        # Receiving, sending. Words where the console can't draw arrows in one cell
+
+
 def traffic(net: tuple) -> str:
     """Whichever is larger, receiving or sending."""
     down, up = net
-    return "↓" + speed(down) if down >= up else "↑" + speed(up)
+    return SIGNS[0] + speed(down) if down >= up else SIGNS[1] + speed(up)
 
 
 def digging(disk: tuple) -> str:

@@ -14,6 +14,7 @@ import tempfile
 import threading
 import time
 import unittest
+from itertools import product
 from pathlib import Path
 from dataclasses import replace
 from unittest import mock
@@ -250,6 +251,28 @@ class Drawing(unittest.TestCase):
                         self.assertIn(word, text.split("\n")[row])
             app.key("q")                                    # Closes it, but doesn't quit
             self.assertEqual((app.mode, app.quit), ("watch", True))
+
+    def test_help_words_stay_apart(self):
+        """At 60 columns each has 18 cells, and one has to stay empty. The last of three keys has nothing after it."""
+        code = ("from src.app import HELP, LEGEND; from src.draw import width\n"
+                "keys = [row for _, rows in HELP for row in rows]\n"
+                "print([k + ' ' + v for k, v in [*LEGEND, *(row for i, row in enumerate(keys) if i % 3 < 2)] if width(k + v) > 16])")
+        for lang in ("ko", "en"):
+            done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, encoding="utf-8", cwd=HERE, env={**os.environ, "BOWLTOP_LANG": lang, "PYTHONIOENCODING": "utf-8"})
+            self.assertEqual(done.stdout.strip(), "[]", done.stderr)
+
+    def test_guide_pictures_fit(self):
+        """From 80 columns, where the guide opens, nothing is cut off at the edge."""
+        from src import guide
+        for glyphs, here, cols in product((dots.SOLID, dots.QUARTER), "mlw", (80, 99, 120)):
+            dots.use(glyphs)
+            self.addCleanup(dots.use, dots.SOLID)
+            with mock.patch.object(guide, "HERE", here):
+                page = guide.Guide(cols, 24)
+            page.w = cols + 10
+            canvas = Canvas(cols + 10, 24)
+            page.draw(canvas, None)
+            self.assertEqual({c for row in canvas.cells for c, _ in row[cols:]}, {" "}, (here, cols))
 
     def test_guide_leaves_out_what_never_shows(self):
         """Windows doesn't tell who keeps the computer awake. Practice shows everything."""
@@ -2726,11 +2749,17 @@ class Windows(unittest.TestCase):
             self.assertTrue(3e5 < up < 3.3e6 and down < up / 10, (down, up))
 
     def test_chip_and_sound_fail_quietly(self):
-        """A server has neither. Then nothing is shown, and it isn't asked again."""
+        """A server has neither. Then nothing is shown, and it is asked again only a minute later."""
         self.src.sample()
         self.src.senses_at = 0
         self.src.sample()
-        self.assertEqual(set(self.src.senses), {"chip", "ears"})
+        self.assertEqual(set(self.src.senses) | set(self.src.numb), {"chip", "ears"})
+        broken = mock.Mock(side_effect=[OSError, mock.Mock(read=lambda: {7: 1.0})])
+        self.assertEqual([self.src._sense("x", broken, {}) for _ in range(3)], [{}] * 3)
+        self.assertEqual(broken.call_count, 1)
+        self.src.numb["x"] = 0
+        self.assertEqual(self.src._sense("x", broken, {}), {7: 1.0})
+        del self.src.senses["x"]
         self.assertTrue(all(0 <= share <= 100 for share in self.src.gpu.values()))
         self.assertTrue(all(set(holds) <= {MIC, SOUND} for holds in self.src.holds.values()))
         self.src.close()
@@ -3251,6 +3280,10 @@ class Season(unittest.TestCase):
         self.assertEqual(odd - set(STAND_IN), set())
         self.assertEqual("".join(narrow(c, wide) for c in "좀비 1 · Я█▂a…"), "좀비 1 - ?█▂a.")
         self.assertEqual(narrow("·", frozenset()), "·")
+        from src.world import SIGNS, traffic
+        with mock.patch.object(sys.modules["src.world"], "SIGNS", ["받기 ", "보내기 "]):
+            self.assertEqual((traffic((3.4e6, 1)), traffic((1, 6.2e5))), ("받기 3.4MB/s", "보내기 620KB/s"))
+        self.assertEqual(SIGNS, ["↓", "↑"])
         self.assertEqual([narrow("♪", wide), narrow("♪", wide - {"♫"})], ["#", "♫"])
         for cols, key in ((60, "w"), (80, "t"), (120, "w"), (120, "t")):                # Not ^v, which reads as Ctrl+V
             app = App(DemoSource(), cols, 30, demo=True, seed=3)

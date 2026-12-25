@@ -153,14 +153,17 @@ class Ears:
         out = []
         with all_.get(3, (ctypes.c_int, flow), (w.DWORD, 1)) as devices:                                      # EnumAudioEndpoints, only those plugged in
             for i in range(devices.number(3, w.UINT)):
-                try:                                           # One may be unplugged while we ask
+                try:                                           # A device may be unplugged while we ask, or a program end. The rest still count
                     with devices.get(4, (w.UINT, i)) as device, \
                             device.get(3, (PTR, ctypes.byref(MANAGER)), (w.DWORD, 23), (PTR, None)) as manager, manager.get(5) as sessions:       # Activate, GetSessionEnumerator
                         for j in range(sessions.number(3)):
-                            with sessions.get(4, (ctypes.c_int, j)) as plain, plain.get(0, (PTR, ctypes.byref(SESSION))) as one:
-                                if one.number(3) == ACTIVE and (pid := one.number(14, w.DWORD)):
-                                    with one.get(0, (PTR, ctypes.byref(METER))) as meter:
-                                        out.append((pid, meter.number(3, ctypes.c_float)))
+                            try:
+                                with sessions.get(4, (ctypes.c_int, j)) as plain, plain.get(0, (PTR, ctypes.byref(SESSION))) as one:
+                                    if one.number(3) == ACTIVE and (pid := one.number(14, w.DWORD)):
+                                        with one.get(0, (PTR, ctypes.byref(METER))) as meter:
+                                            out.append((pid, meter.number(3, ctypes.c_float)))
+                            except OSError:
+                                continue
                 except OSError:
                     continue
         return out

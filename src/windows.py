@@ -238,7 +238,8 @@ class WindowsSource(RealSource):
         self.classes: dict[tuple, int] = {}                    # The original priority of what was slowed here
         self.mine = owner_of(kernel.GetCurrentProcess())
         self.flow, self.metered = Pace(), False
-        self.senses: dict[str, object] = {}                    # The graphics chip and sound. None once one turned out not to work here
+        self.senses: dict[str, object] = {}                    # The graphics chip and sound
+        self.numb: dict[str, float] = {}                       # When to ask again after one failed
         self.senses_at = float("-inf")
 
     def face(self, pid: int) -> tuple[bool, str, bool]:
@@ -326,13 +327,17 @@ class WindowsSource(RealSource):
         self.senses = {}
 
     def _sense(self, name: str, kind, nothing):
-        """What one of them says. If it fails, it isn't asked again: there may be no graphics chip or sound service here."""
+        """What one of them says. If it fails, there may be no graphics chip or sound service here, or it is only starting again. So it is asked again a minute later."""
+        now = time.monotonic()
+        if now < self.numb.get(name, now):
+            return nothing
         try:
             if name not in self.senses:
                 self.senses[name] = kind()
-            return self.senses[name].read() if self.senses[name] else nothing
+            return self.senses[name].read()
         except (OSError, AttributeError, ValueError):
-            self.senses[name] = None
+            self.numb[name] = now + 60
+            self.senses.pop(name, None)
             return nothing
 
     def _read_net(self, procs: list[Proc]) -> None:

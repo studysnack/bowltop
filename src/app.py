@@ -28,7 +28,7 @@ from .procs import (AWAKE, LONG_ARGS, MIC, ORPHAN, SHELLS, SOUND, STATES, STOPPE
 from .tape import Past, Tape, busiest
 from .term import Console, Terminal, guard, notify, prepare, window
 from .why import BAD, NOTE, Reason, chore, reasons
-from .world import TOIL, Creature, World, always, digging, lasting, size, speed, traffic
+from .world import SIGNS, TOIL, Creature, World, always, digging, lasting, size, speed, traffic
 
 INK, BOLD, HOT = "", "1", "1;" + ACCENT
 JAMO = dict(zip("ㅂㅌㅛㅜㅗㅓㅏㅣㄹㅔㅇㄴㅎㅠㅡㅊㅍㅈㄱㅐㅅ", "qxynhjklfpdsgbmcvwrot"))        # So keys work with the Korean keyboard on
@@ -47,8 +47,8 @@ HELP = [(tr("고르기", "Pick"), [(tr("방향키 Tab", "Arrows Tab"), tr("고�
         (tr("화면", "Screen"), [("+ -", tr("물고기 수", "more, fewer")), ("n", tr("이름 숨기기", "hide names")), ("v", tr("글자 숨기기", "hide all text")), (tr("스페이스", "Space"), tr("화면 정지", "hold still")), ("q", tr("나가기", "quit"))])]
 LEGEND = [(tr("몸집", "Size"), tr("메모리", "memory")), (tr("색", "Color"), "CPU"), (tr("깊이", "Depth"), tr("나이", "age")), (tr("떼", "School"), tr("같은 앱", "same app")),
           (tr("해파리", "Jellyfish"), tr("시스템", "system")), (tr("달팽이", "Snail"), tr("셸", "shell")), (tr("게", "Crab"), tr("서버", "server")), (tr("고래", "Whale"), "Docker"), (tr("문어", "Octopus"), "AI"), (tr("해마", "Seahorse"), tr("데이터베이스", "database")),
-          (tr("거북이", "Turtle"), tr("느리게 도는 것", "slowed down")), (tr("등불", "Lantern"), tr("고아", "orphan")), (tr("얼음", "Ice"), tr("멈춤", "stopped")), (tr("복어", "Puffer"), tr("디스크 기다림", "waits on disk")),
-          (tr("뼈", "Bones"), tr("좀비", "zombie")), (tr("알갱이", "Specks"), tr("인터넷", "network")), (tr("음표", "Note"), tr("소리 냄", "sound")), (tr("커피", "Coffee"), tr("절전을 막는 중", "prevents sleep")), (tr("수면", "Surface"), tr("최근 CPU", "recent CPU")), (tr("모래", "Sand"), tr("디스크", "disk")), (tr("민달팽이", "Slug"), tr("고아 셸", "lost shell")), (tr("이끼", "Moss"), tr("하루 넘음", "over a day"))]
+          (tr("거북이", "Turtle"), tr("느려진 것", "slowed")), (tr("등불", "Lantern"), tr("고아", "orphan")), (tr("얼음", "Ice"), tr("멈춤", "stopped")), (tr("복어", "Puffer"), tr("디스크 대기", "disk wait")),
+          (tr("뼈", "Bones"), tr("좀비", "zombie")), (tr("알갱이", "Specks"), tr("인터넷", "network")), (tr("음표", "Note"), tr("소리 냄", "sound")), (tr("커피", "Coffee"), tr("절전 막음", "no sleep")), (tr("수면", "Surface"), tr("최근 CPU", "past CPU")), (tr("모래", "Sand"), tr("디스크", "disk")), (tr("민달팽이", "Slug"), tr("고아 셸", "lost shell")), (tr("이끼", "Moss"), tr("하루 넘음", "over a day"))]
 
 ALL = tr("모두 보기", "show all")            # The way back from "show only this"
 ABSENT = {tr("커피", "Coffee"), tr("복어", "Puffer"), tr("뼈", "Bones")} if WINDOWS else set()        # What this system can never show
@@ -1216,7 +1216,7 @@ class App:
             if p.agent:
                 facts[0:0] = self.thoughts(c)
             if p.online:
-                facts.insert(bool(state), tr("인터넷 ", "network ") + " ".join(sign + speed(rate) for sign, rate in zip("↓↑", p.net) if rate >= 1000))
+                facts.insert(bool(state), tr("인터넷 ", "network ") + " ".join(sign + speed(rate) for sign, rate in zip(SIGNS, p.net) if rate >= 1000))
             if max(p.disk) >= 1e6:
                 facts.insert(bool(state), tr("디스크 ", "disk ") + ", ".join(f"{speed(rate)} {what}" for what, rate in zip((tr("읽기", "read"), tr("쓰기", "write")), p.disk) if rate >= 1e6))
             if p.gpu >= 3:
@@ -1605,6 +1605,8 @@ def run(app: App, sampler: Sampler, fps: float, mouse: bool = True, theme: str =
     with (Console if WINDOWS else Terminal)(mouse) as term:
         waiting, last, news = "", time.monotonic(), True
         painter.wide, app.spelled = term.wide, "↑" in term.wide
+        if app.spelled:                                          # v3.4MB/s would read as a version
+            SIGNS[:] = tr("받기 ", "in "), tr("보내기 ", "out ")
 
         def ask() -> None:                                       # The answer comes among the keys, so nothing waits for it. A terminal that never answered isn't asked again
             if asks and not term.due:
