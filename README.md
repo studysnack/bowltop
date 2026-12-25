@@ -228,14 +228,17 @@ Both are built on first use. On a Mac that needs the Xcode command line tools.
 | CPU, memory, ports, folders | ✓ | ✓ | ✓ |
 | Kill, slow down, pause, orphans | ✓ | ✓ | ✓ |
 | Docker containers | ✓ | ✓ | ✓ |
+| Notifications | ✓ | △ (not verified on a desktop) | ✓ |
 | Disk use | ✓ | ✓ | ✓ |
-| Network | ✓ | ✓ (TCP) | ✓ |
-| Sound and microphone | ✓ | ✓ | ✓ |
-| What keeps the computer awake | ✓ | ✓ | – |
-| GPU | ✓ | not checked yet | ✓ |
-| Power | ✓ | – | – |
-| AI status line | ✓ | ✓ | – |
-| Menu bar | ✓ | – | – |
+| Network | ✓ | ✓ (TCP by default, UDP with `--udp`) | ✓ |
+| Sound and microphone | ✓ | △ (verified with virtual devices only) | ✓ |
+| GPU | ✓ | △ (not verified on real hardware) | ✓ |
+| What keeps the computer awake | ✓ | ✓ | – (no reliable data from the OS) |
+| Power | ✓ | – (no per-process data from the OS) | – (no per-process data from the OS) |
+| AI status line | ✓ | ✓ | – (planned) |
+| Menu bar | ✓ | – (under consideration) | – (under consideration) |
+
+✓ supported · △ implemented, verification pending · – not supported
 
 **How far it was tested**
 
