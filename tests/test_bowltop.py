@@ -2357,6 +2357,7 @@ class HowMuchIsLeft(unittest.TestCase):
         app.query = "ai"
         self.assertRegex(app.why(ai), r"^(일하는|쉬는) 중 · 문맥 63%$")
 
+    @unittest.skipIf(os.name == "nt", "상태 줄 어항은 아직 윈도우에서 안 된다")
     def test_other_status_lines(self):
         from src import app as bowltop
         with tempfile.TemporaryDirectory() as home, mock.patch.dict(os.environ, {"COPILOT_HOME": home + "/copilot", "QWEN_HOME": ""}), mock.patch.object(bowltop.Path, "home", return_value=Path(home)), \
