@@ -133,18 +133,20 @@ class Ears:
         at = PTR()
         if self.ole.CoCreateInstance(ctypes.byref(ENUMERATOR), None, 23, ctypes.byref(DEVICES), ctypes.byref(at)) < 0 or not at:
             raise OSError("no sound service")
-        now, playing, listening = time.monotonic(), set(), set()
+        listening = set()
         with Com(at) as all_:
             for flow in (RENDER, CAPTURE):
                 for pid, level in self.sessions(all_, flow):
                     if flow == CAPTURE:                        # A quiet microphone is still on
                         listening.add(pid)
-                    else:
-                        playing.add(pid)
-                        if level > 0:                          # Some keep a silent stream open for good
-                            self.heard[pid] = now
-        self.heard = {pid: then for pid, then in self.heard.items() if pid in playing and now - then < LINGER}
-        return set(self.heard), listening
+                    elif level > 0:                            # Some keep a silent stream open for good
+                        self.heard[pid] = time.monotonic()
+        return self.lately(time.monotonic()), listening
+
+    def lately(self, now: float) -> set[int]:
+        """Those heard in the last few seconds. Even if the stream has closed since, or a short chime would hardly show."""
+        self.heard = {pid: then for pid, then in self.heard.items() if now - then < LINGER}
+        return set(self.heard)
 
     def sessions(self, all_: Com, flow: int) -> list[tuple[int, float]]:
         """[(PID, how loud)] of the active ones."""

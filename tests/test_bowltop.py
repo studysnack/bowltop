@@ -3220,10 +3220,13 @@ class Season(unittest.TestCase):
             self.assertTrue(r > g > b)
 
     def test_windows_graphics_names(self):
-        from src.senses import Guid, busiest, engine_of
+        from src.senses import Ears, Guid, busiest, engine_of
         name = "pid_{}_luid_0x00000000_0x0000{}_phys_0_eng_{}_engtype_{}".format
         self.assertEqual(engine_of(name(1234, "D3F5", 3, "3D")), (1234, "luid_0x00000000_0x0000D3F5_phys_0_eng_3"))
         self.assertEqual(engine_of("_Total"), (0, ""))
+        ears = Ears.__new__(Ears)                                               # A chime stays a few seconds
+        ears.heard = {5: 100.0, 6: 103.0}
+        self.assertEqual([ears.lately(now) for now in (104.0, 106.0, 109.0)], [{5, 6}, {6}, set()])
         self.assertEqual(busiest([(name(5, "A", 0, "3D"), 30.0), (name(5, "A", 0, "3D"), 4.5), (name(5, "B", 0, "3D"), 20.0), (name(5, "A", 1, "VideoDecode"), 12.0), (name(6, "A", 0, "3D"), 130.0), ("what", 9.0)]), {5: 34.5, 6: 100.0})
         self.assertEqual(bytes(Guid.of("BCDE0395-E52F-467C-8E3D-C4579291692E")).hex(), "9503debc2fe57c468e3dc4579291692e")
 
