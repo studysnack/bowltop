@@ -32,8 +32,8 @@ sudo apt install bowltop
 **Debian**
 
 ```bash
-curl -fLO https://github.com/studysnack/bowltop/releases/download/v0.1.0/bowltop_0.1.0_all.deb
-sudo apt install ./bowltop_0.1.0_all.deb
+curl -fLO https://github.com/studysnack/bowltop/releases/download/v0.1.1/bowltop_0.1.1_all.deb
+sudo apt install ./bowltop_0.1.1_all.deb
 ```
 
 **Fedora, Rocky**
@@ -47,6 +47,12 @@ If `copr` is an unknown command, run `sudo dnf install 'dnf-command(copr)'` firs
 
 **Windows**: download the zip from [Releases](https://github.com/studysnack/bowltop/releases/latest), unpack it and run `bowltop.exe` in a terminal. It doesn't need Python.
 
+**uv or pipx**, on any of the three systems. It needs Python 3.9 or newer, and uv downloads one if you don't have it.
+
+```bash
+uv tool install bowltop    # or: pipx install bowltop
+```
+
 Then start it. `bowl` is the same command, only shorter.
 
 ```bash
@@ -57,7 +63,13 @@ bowltop           # your real programs
 <details>
 <summary>Run it without installing</summary>
 
-All you need is Python 3.9 or newer. On Windows, type `py` instead of `python3`.
+With [uv](https://docs.astral.sh/uv/), one line is enough.
+
+```bash
+uvx bowltop --demo
+```
+
+Without uv, all you need is Python 3.9 or newer. On Windows, type `py` instead of `python3`.
 
 ```bash
 git clone https://github.com/studysnack/bowltop && cd bowltop

@@ -32,8 +32,8 @@ sudo apt install bowltop
 **데비안**
 
 ```bash
-curl -fLO https://github.com/studysnack/bowltop/releases/download/v0.1.0/bowltop_0.1.0_all.deb
-sudo apt install ./bowltop_0.1.0_all.deb
+curl -fLO https://github.com/studysnack/bowltop/releases/download/v0.1.1/bowltop_0.1.1_all.deb
+sudo apt install ./bowltop_0.1.1_all.deb
 ```
 
 **페도라, 로키**
@@ -47,6 +47,12 @@ sudo dnf install bowltop
 
 **윈도우**: [Releases](https://github.com/studysnack/bowltop/releases/latest)에서 zip을 받아 풀고, 터미널에서 `bowltop.exe`를 켭니다. 파이썬이 없어도 됩니다.
 
+**uv나 pipx**: 세 운영체제에서 모두 됩니다. 파이썬 3.9 이상이 필요하고, 없으면 uv가 알아서 받습니다.
+
+```bash
+uv tool install bowltop    # 또는 pipx install bowltop
+```
+
 이제 켜면 됩니다. `bowl`이라고 짧게 쳐도 같습니다.
 
 ```bash
@@ -57,7 +63,13 @@ bowltop           # 진짜 프로그램
 <details>
 <summary>설치하지 않고 써 보기</summary>
 
-파이썬 3.9 이상만 있으면 됩니다. 윈도우에서는 `python3` 대신 `py`라고 치세요.
+[uv](https://docs.astral.sh/uv/)가 있으면 한 줄이면 됩니다.
+
+```bash
+uvx bowltop --demo
+```
+
+uv가 없으면 파이썬 3.9 이상만 있으면 됩니다. 윈도우에서는 `python3` 대신 `py`라고 치세요.
 
 ```bash
 git clone https://github.com/studysnack/bowltop && cd bowltop

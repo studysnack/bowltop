@@ -153,13 +153,15 @@ The version is written in one place, `VERSION` in `src/__init__.py`, and `CHANGE
 | `packaging/debian/`, `ppa.sh` | Source packages for the Ubuntu PPA |
 | `packaging/ppa.py` | Signs those packages (`--sign`, run it in your own terminal) and uploads them (`--send`). So far only tried with a test key and a fake server |
 | `packaging/bowltop.spec`, `.copr/` | What Fedora Copr uses to build the rpm |
-| `pyproject.toml`, `packaging/pypi.sh`, `.github/workflows/pypi.yml` | The PyPI package. Built, tried on three systems and uploaded when a release is published. Not uploaded for real yet |
+| `pyproject.toml`, `packaging/pypi.sh`, `.github/workflows/pypi.yml` | The PyPI package. Built, tried on three systems and uploaded when a release is published. PyPI never takes the same version twice |
 | `packaging/publish.py` | The filled-in formula and winget manifest into `dist/publish/` |
 | `packaging/winget.py`, `.github/workflows/winget.yml` | Tests the winget manifest on real Windows, then submits it |
 
 - Installed, run and removed in ARM containers on 2026-12-25: the deb on Debian 12 and Ubuntu 22.04, 24.04 and 26.04, the rpm on Fedora 45 and Rocky 9, brew with Homebrew on Linux. The Windows zip was built and run under Wine. The winget manifest was only checked against its schema.
 - v0.1.0 was published on 2026-12-25. The release workflow passed, both Windows zips started on real Windows there, and `brew install studysnack/tap/bowltop` works on an Apple chip Mac. The PPA was installed on Ubuntu 22.04, 24.04, 26.04 and 26.10, and Copr on Fedora 45 and Rocky 9, all in ARM containers. winget is submitted and still in review.
-- The PPA has version `0.1.0+ds1`. Launchpad never accepts a source file with the same name and different contents, so changed sources need a new version. Upload the `.changes` of one series and all its files in a single FTP connection. With one connection per file it doesn't accept them.
+- v0.1.1 was published on 2026-12-25, and PyPI got it from the workflow. `uvx` was tried on a Mac and in a Linux container, `pipx` and Homebrew in Linux containers, and Copr on Fedora 45 and Rocky 9.
+- Copr has the tag name in its settings. For each release, change it with `copr-cli edit-package-scm --commit v<version>` and then build.
+- The PPA had version `0.1.0+ds1` for 0.1.0. Launchpad never accepts a source file with the same name and different contents, so changed sources need a new version. Upload the `.changes` of one series and all its files in a single FTP connection. With one connection per file it doesn't accept them.
 - The Debian commands in both READMEs name the version. Change them after each release, once the new files can be downloaded.
 - A new module in `src/` goes into the packages by itself. If you add another folder inside it, change `nfpm.yaml`, `bowltop.spec` and `debian/rules`. If a file that isn't `.py` is needed at run time, change all of `build.sh`, `nfpm.yaml`, `bowltop.rb`, `windows.py` and `pyproject.toml`.
 
