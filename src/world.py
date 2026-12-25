@@ -1270,12 +1270,16 @@ class World:
                 and (c.proc.pid == me.proc.ppid or c.proc.ppid == me.proc.pid)]
 
     def pickable(self) -> list[Creature]:
-        return [c for c in self.creatures.values() if c.alive and c.state != "leave" and 0 <= c.x < self.w]
+        return [c for c in self.creatures.values() if self.here(c) and 0 <= c.x < self.w]
+
+    def here(self, c: Creature) -> bool:
+        """Not gone or going. One still being killed stays in view after the scope changes, but it isn't part of it."""
+        return c.alive and c.state != "leave" and (self.only is None or c.key in self.only)
 
     def at(self, x: int, y: int) -> Creature | None:
         for c in reversed(self.order()):
             x0, y0, x1, y1 = c.bounds()
-            if c.alive and c.state != "leave" and x0 <= x <= x1 and y0 <= y <= y1:
+            if self.here(c) and x0 <= x <= x1 and y0 <= y <= y1:
                 return c
         return None
 

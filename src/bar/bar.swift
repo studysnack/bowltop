@@ -113,14 +113,25 @@ func title(_ path: String) -> String {
     return name.hasPrefix("-") ? String(name.dropFirst()) : name
 }
 
+/// Options that take the next word. x.py is the name in python3 -W ignore x.py, not ignore. The same idea as HABITS in procs.py.
+let takesNext: Set<String> = ["-W", "-X", "-r", "--require", "--import", "--loader", "--prefix", "--python", "--with"], shells: Set<String> = ["sh", "bash", "zsh"]
 let runners: Set<String> = ["python", "python3", "node", "ruby", "perl", "php", "deno", "bun", "java", "uv", "npm", "npx", "sh", "bash", "zsh"]
 
+func runs(_ name: String) -> Bool { runners.contains(name.lowercased()) || name.range(of: #"^python[\d.]+$"#, options: .regularExpression) != nil }
+
 /// train.py from "python3 -u tools/train.py --fast". Empty if unknown.
-func script(_ line: Substring) -> String {
-    let words = line.split(separator: " ").dropFirst()
-    if let m = words.firstIndex(of: "-m"), m + 1 < words.endIndex { return String(words[m + 1]) }
-    if words.contains("-c") || words.contains("-e") { return "" }
-    return words.first { !$0.hasPrefix("-") }.flatMap { $0.split(separator: "/").last.map(String.init) } ?? ""
+func script(_ line: Substring, shell: Bool) -> String {
+    let words = line.split(separator: " ").dropFirst().map(String.init)
+    var i = 0
+    while i < words.count {
+        let word = words[i]
+        if shell ? word.range(of: "^-[A-Za-z]*c$", options: .regularExpression) != nil : ["-c", "-e", "-p", "--eval"].contains(word) { return "" }
+        if word == "-m" || word == "-jar", i + 1 < words.count { return words[i + 1].split(separator: "/").last.map(String.init) ?? "" }
+        if shell ? word == "-o" || word == "+o" : takesNext.contains(word) { i += 2; continue }
+        if !word.hasPrefix("-") { return word.split(separator: "/").last.map(String.init) ?? "" }
+        i += 1
+    }
+    return ""
 }
 
 /// The same memory as Activity Monitor (MB). nil for other users' processes, which can't be read.
@@ -135,14 +146,14 @@ final class Meter {
 
     /// python and node are called by what they run. Only new ones are asked about.
     private func learn(_ procs: [Proc]) {
-        let some = procs.filter { runners.contains(title($0.path).lowercased()) }
+        let some = procs.filter { runs(title($0.path)) }
         let new = some.filter { scripts[$0.pid]?.0 != $0.path }
         scripts = scripts.filter { old in some.contains { $0.pid == old.key } }
         if new.isEmpty { return }
         let paths = Dictionary(new.map { ($0.pid, $0.path) }, uniquingKeysWith: { a, _ in a })
         for line in run("/bin/ps", ["-wwo", "pid=,args=", "-p", new.map { String($0.pid) }.joined(separator: ",")]).1.split(separator: "\n") {
             let f = line.split(separator: " ", maxSplits: 1, omittingEmptySubsequences: true)
-            if f.count == 2, let pid = Int32(f[0]), let path = paths[pid] { scripts[pid] = (path, script(f[1])) }
+            if f.count == 2, let pid = Int32(f[0]), let path = paths[pid] { scripts[pid] = (path, script(f[1], shell: shells.contains(title(path)))) }
         }
     }
 
@@ -404,6 +415,11 @@ final class Bar: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc func bye() { NSApp.terminate(nil) }
+
+    /// Once this is gone there is nowhere to undo it, so what was slowed here goes back to full speed.
+    func applicationWillTerminate(_: Notification) {
+        work.sync { for a in meter.apps where a.mine && slowed.contains(a.name) { for pid in meter.still(a.pids) { _ = run("/usr/sbin/taskpolicy", ["-B", "-p", String(pid)]) } } }
+    }
 }
 
 func bowltopSize(_ n: Int) -> (Int, Int) { size(of: n) }

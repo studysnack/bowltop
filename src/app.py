@@ -46,11 +46,11 @@ HELP = [(tr("고르기", "Pick"), [(tr("방향키 Tab", "Arrows Tab"), tr("고�
 LEGEND = [(tr("몸집", "Size"), tr("메모리", "memory")), (tr("색", "Color"), "CPU"), (tr("깊이", "Depth"), tr("나이", "age")), (tr("떼", "School"), tr("같은 앱", "same app")),
           (tr("해파리", "Jellyfish"), tr("시스템", "system")), (tr("달팽이", "Snail"), tr("셸", "shell")), (tr("게", "Crab"), tr("서버", "server")), (tr("고래", "Whale"), "Docker"),
           (tr("거북이", "Turtle"), tr("느리게 도는 것", "slowed down")), (tr("등불", "Lantern"), tr("고아", "orphan")), (tr("얼음", "Ice"), tr("멈춤", "stopped")), (tr("복어", "Puffer"), tr("디스크 기다림", "waits on disk")),
-          (tr("뼈", "Bones"), tr("좀비", "zombie")), (tr("알갱이", "Specks"), tr("인터넷", "network")), (tr("음표", "Note"), tr("소리 냄", "sound")), (tr("커피", "Coffee"), (tr("맥을 못 자게 함", "Keeps Mac awake") if MAC else tr("못 자게 붙잡음", "Keeps it awake"))), (tr("수면", "Surface"), tr("최근 CPU", "recent CPU")), (tr("모래", "Sand"), tr("디스크", "disk")), (tr("민달팽이", "Slug"), tr("고아 셸", "lost shell")), (tr("이끼", "Moss"), tr("하루 넘음", "over a day"))]
+          (tr("뼈", "Bones"), tr("좀비", "zombie")), (tr("알갱이", "Specks"), tr("인터넷", "network")), (tr("음표", "Note"), tr("소리 냄", "sound")), (tr("커피", "Coffee"), (tr("맥을 못 자게 함", "keeps Mac awake") if MAC else tr("못 자게 붙잡음", "keeps it awake"))), (tr("수면", "Surface"), tr("최근 CPU", "recent CPU")), (tr("모래", "Sand"), tr("디스크", "disk")), (tr("민달팽이", "Slug"), tr("고아 셸", "lost shell")), (tr("이끼", "Moss"), tr("하루 넘음", "over a day"))]
 
 
 TOPICS = [tr(*pair) for pair in (("바쁨", "busy"), ("고아", "orphan"), ("멈춤", "stopped"), ("좀비", "zombie"), ("메모리", "memory"), ("인터넷", "network"), ("디스크", "disk"), ("GPU", "GPU"), ("배터리", "battery"), ("마이크", "mic"), ("소리", "sound"), ("잠", "awake"), ("AI", "AI"))]
-HOLDS = {MIC: (tr("마이크 쓰는 중", "using the mic"), tuple("마이크 mic microphone".split())), SOUND: (tr("소리 내는 중", "playing sound"), tuple("소리 스피커 sound speaker".split())), AWAKE: ((tr("맥을 못 자게 함", "Keeps Mac awake") if MAC else tr("못 자게 붙잡음", "Keeps it awake")), tuple("잠 커피 awake sleep coffee".split()))}      # Description and search words
+HOLDS = {MIC: (tr("마이크 쓰는 중", "using the mic"), tuple("마이크 mic microphone".split())), SOUND: (tr("소리 내는 중", "playing sound"), tuple("소리 스피커 sound speaker".split())), AWAKE: ((tr("맥을 못 자게 함", "keeps Mac awake") if MAC else tr("못 자게 붙잡음", "keeps it awake")), tuple("잠 커피 awake sleep coffee".split()))}      # Description and search words
 
 
 def plain(event):
@@ -75,6 +75,7 @@ def took(seconds: float) -> str:
     return tr(f"{s // 60}분 {s % 60}초", f"{s // 60}m {s % 60}s") if 60 <= s < 3600 else ago(s)
 
 
+PAGES = {"5": "pageup", "6": "pagedown"}
 KEYS = {"A": "up", "B": "down", "C": "right", "D": "left", "Z": "backtab", "I": "here", "O": "away"}
 SEQUENCE = re.compile(r"\x1b(?:\[(<?[\d;]*)([A-Za-z~])|O([A-Z]))")
 
@@ -100,6 +101,8 @@ def parse_keys(data: str, final: bool = False) -> tuple[list, str]:
                         events.append(("click", int(nums[1]) - 1, int(nums[2]) - 1))
                     elif last == "M" and nums[0] in ("64", "65"):
                         events.append("wheelup" if nums[0] == "64" else "wheeldown")
+                elif last == "~" and args in PAGES:
+                    events.append(PAGES[args])
                 elif (last or ss3) in KEYS:
                     events.append(KEYS[last or ss3])
                 continue
@@ -493,10 +496,12 @@ class App:
         if self.saver:
             self.quit = True
             return
-        if event in ("wheelup", "wheeldown"):                    # Only in lists. Brushing past the aquarium does nothing
+        if event in ("wheelup", "wheeldown", "pageup", "pagedown"):        # Only in lists. Brushing past the aquarium does nothing
             if self.strip or self.bare or self.mode not in ("net", "why", "tree", "search", "only", "diary"):
                 return
-            event = event[5:]
+            for _ in range(7 if event.startswith("page") else 0):
+                self.key("up" if event == "pageup" else "down")
+            event = event[5:] if event.startswith("wheel") else event[4:]
         zones, self.zones = self.zones, []                       # Used only once, so an old spot isn't clicked after the screen has changed
         if isinstance(event, tuple):
             hit = next((do for y, left, right, do in reversed(zones) if y == event[2] and left <= event[1] < right), None)
@@ -1010,8 +1015,8 @@ class App:
             if found:
                 self.query, self.cursor = found[min(self.cursor, len(found) - 1)][0], 0
         elif event == "enter":
-            self.mode = "watch"
-            if found:
+            if found:                                            # With nothing found it stays open, so what was typed can be fixed
+                self.mode = "watch"
                 self.show(found[min(self.cursor, len(found) - 1)])
         elif len(event) == 1 and event.isprintable() and len(self.query) < 40:
             self.query, self.cursor = self.query + event, 0
@@ -1162,6 +1167,8 @@ class App:
         keys = [("/", tr("찾기", "find")), ("o", tr("이것만 보기", "show only this")), ("w", tr("왜 느릴까", "why is it slow?")), ("x", tr("끄기", "kill")), ("?", tr("도움말", "help")), ("q", tr("나가기", "quit"))]
         if self.only:
             keys[:2] = [("Esc", tr("모두 보기", "show all")), ("o", tr("다른 것만 보기", "show only another")), ("b", tr("알림 끄기", "don't notify") if self.only.bell else tr("끝나면 알림", "notify me") if self.only.run else tr("켜지면 알림", "notify on start")), ("/", tr("찾기", "find"))]
+            if not self.only.keys:                               # Nothing here to kill yet
+                keys.remove(("x", tr("끄기", "kill")))
         if c:
             p = c.proc
             facts = [size(p.mb), f"CPU {p.cpu:.0f}%" + (f" {p.watts:.1f}W" if p.watts >= 0.05 else "") + (f" {lasting(self.world.toiled[p.key])}" if p.key in self.world.toiled else ""), ago(time.time() - p.start), f"PID {p.pid}"]
@@ -1316,8 +1323,14 @@ class App:
         wide = max([width(r.what) for r in found] + [0])
         for i, r in enumerate(found[:7]):
             on = i == self.cursor
-            who = "   ".join(f"{fit(name, 18)} {much}" for name, much, _ in r.who)
-            lines.append([self.pointer(on, i), ("● " if r.level else "○ ", ACCENT if r.level == BAD else LAMP if r.level else FAINT), (r.what + " " * (wide - width(r.what) + 3), ACCENT if on else INK), (who, GRAY)])
+            room, who = self.cols - wide - 11, ""
+            for name, much, _ in r.who:                          # Only as many as fit whole. A number cut short reads as another number
+                gap = "   " * bool(who)
+                name = fit(name, max(0, min(18, room - width(who + gap + much) - 1)))
+                if width(name) < 4 and name.endswith("…") or not name:
+                    break
+                who += f"{gap}{name} {much}"
+            lines.append([self.pointer(on, i), ("● " if r.level else "○ ", ACCENT if r.level == BAD else LAMP if r.level else FAINT), (r.what + " " * (wide - width(r.what) + 3) * bool(who), ACCENT if on else INK), (who, GRAY)])
         if found:
             r = found[self.cursor]
             busy = next(((name, chore(p)) for name, _, ps in r.who for p in ps[:1] if chore(p)), None)
@@ -1461,6 +1474,7 @@ class App:
         show = max(3, min(8, self.rows - 9))
         typed = bool(self.query.strip())
         found = self.matches() if typed else self.topics()
+        self.cursor = max(0, min(self.cursor, len(found) - 1))
         first = max(0, min(self.cursor - show + 1, len(found) - show))
         lines: list = [[(tr("찾기 ", "Find "), HOT), (self.query, INK), ("▏", ACCENT)] + ([] if self.query else [(tr("이름, 포트, PID를 치거나 아래에서 고르세요", "Type a name, port or PID, or pick one below"), FAINT)])]
         room = min(72, self.cols - 6)
@@ -1478,7 +1492,7 @@ class App:
             lines.append([(tr("  그런 물고기가 없어요", "  No such fish"), GRAY)])
         lines += [[]] * (show + 1 + self.airy - len(lines))
         at = f"{min(self.cursor, len(found) - 1) + 1}/" if len(found) > show else ""
-        lines.append(self.hints(("↑↓", tr("고르기", "pick")), ("Enter", tr("보기", "show")), ("Esc", tr("닫기", "close")), lead=tr(f"{at}{len(found)}마리", f"{at}{len(found)} fish") if found and typed else ""))
+        lines.append(self.hints(*[("↑↓", tr("고르기", "pick")), ("Enter", tr("보기", "show"))] * bool(found), ("Esc", tr("닫기", "close")), lead=tr(f"{at}{len(found)}마리", f"{at}{len(found)} fish") if found and typed else ""))
         return self.foot(canvas, lines)
 
     def foot_tree(self, canvas: Canvas) -> int:
@@ -1511,6 +1525,7 @@ class App:
         """Choose what to show alone. Something not running yet can be given by name."""
         show = max(3, min(8, self.rows - 9))
         found = self.offers(self.query)
+        self.cursor = max(0, min(self.cursor, len(found) - 1))
         first = max(0, min(self.cursor - show + 1, len(found) - show))
         lines: list = [[(tr("이것만 ", "Only "), HOT), (self.query, INK), ("▏", ACCENT)] + ([] if self.query else [(tr("이름, 폴더, 포트, PID, AI. 아직 안 켠 것도 돼요. 여럿이면 쉼표로", "name, folder, port, PID. Not running yet is fine. Commas for several"), FAINT)])]
         room = min(64, self.cols - 6)
@@ -1694,14 +1709,18 @@ def line(who: str, how: str) -> int:
             return 1
         place["statusLine"] = {"type": "command", "command": shlex.quote(str(made)) + ("" if KOREAN else " en"), **more}
     page = page.resolve()                                   # Even if the settings file is a link to somewhere else, the link stays
-    page.parent.mkdir(parents=True, exist_ok=True)
     rough = page.with_name(page.name + ".bowltop")
-    rough.unlink(missing_ok=True)                               # Don't write into a leftover, or a link someone else put there
-    with open(os.open(rough, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as f:        # Settings can hold secrets. Nobody else can read them, not even during the swap
-        f.write(json.dumps(settings, ensure_ascii=False, indent=2) + "\n")
-    if page.exists():
-        shutil.copymode(page, rough)
-    rough.replace(page)
+    try:
+        page.parent.mkdir(parents=True, exist_ok=True)
+        rough.unlink(missing_ok=True)                           # Don't write into a leftover, or a link someone else put there
+        with open(os.open(rough, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as f:        # Settings can hold secrets. Nobody else can read them, not even during the swap
+            f.write(json.dumps(settings, ensure_ascii=False, indent=2) + "\n")
+        if page.exists():
+            shutil.copymode(page, rough)
+        rough.replace(page)
+    except OSError:                                             # Such as settings kept in a read-only folder by Nix
+        print(tr(f"설정 파일에 쓸 수 없어서 그대로 두었어요: {page}", f"Couldn't write to the settings file, so it was left alone: {page}"), file=sys.stderr)
+        return 1
     print(tr(f"{name} 상태 줄에서 어항을 뺐어요", f"Took the aquarium out of the {name} status line") if how == "off" else
           tr(f"{name} 상태 줄에 어항을 넣었어요. 빼려면 --line {who} off", f"Put the aquarium in the {name} status line. To remove it: --line {who} off"))
     return 0
@@ -1764,7 +1783,12 @@ def main() -> int:
         cols, rows = window()
         return tell(lambda: photo(source, max(MIN_COLS, cols), max(MIN_ROWS, min(rows - 2, 22)), args.demo, parse(args.only or "")))
     if not (sys.stdin.isatty() and sys.stdout.isatty()):
-        ap.error((tr("터미널에서 직접 실행하세요", "run this in a terminal") + (tr(". Git Bash에서는 앞에 winpty를 붙이세요", ". In Git Bash, put winpty in front") if WINDOWS else "")))
+        where = tr("터미널에서 직접 실행하세요", "run this in a terminal") + (tr(". Git Bash에서는 앞에 winpty를 붙이세요", ". In Git Bash, put winpty in front") if WINDOWS else "")
+        if len(sys.argv) > 1:
+            ap.error(where)
+        ap.print_help()                                         # winget checks an app by starting it with no terminal and no options, and takes any code but 0 for a broken one
+        print(f"\nbowltop: {where}")
+        return 0
     app = App(source, *window(), demo=args.demo)
     app.narrow(parse(args.only or ""))
     if args.saver:

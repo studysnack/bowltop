@@ -60,7 +60,10 @@ class Terminal:
     def write(text: str) -> None:
         data = text.encode("utf-8", "replace")
         while data:
-            data = data[os.write(sys.stdout.fileno(), data):]
+            try:
+                data = data[os.write(sys.stdout.fileno(), data):]
+            except BlockingIOError:                              # Some programs leave the terminal set not to wait. Then it refuses while it is full
+                select.select([], [sys.stdout.fileno()], [], 1)
 
 
 class Console(Terminal):

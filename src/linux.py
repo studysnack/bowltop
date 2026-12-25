@@ -237,4 +237,9 @@ class LinuxSource(UnixSource):
         return problem
 
     def undo(self, proc: Proc, what: str) -> str:
-        return f"kill -CONT {proc.pid}" if what == "freeze" else f"sudo renice -n {self.nices.get(proc.key, 0)} -p {proc.pid}"
+        if what == "freeze":
+            return f"kill -CONT {proc.pid}"
+        base, homes = self.nices.get(proc.key, 0), {}
+        for p in self.slowed_kin(proc):
+            homes.setdefault(self.nices.get(p.key, base), []).append(f"$(ls /proc/{p.pid}/task)")        # renice -p changes only one thread, so name them all
+        return "; ".join(f"sudo renice -n {nice} -p {' '.join(tasks)}" for nice, tasks in homes.items())

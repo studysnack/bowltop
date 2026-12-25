@@ -110,7 +110,7 @@ No history is saved to files. The list of ended programs and the past are gone o
 ## Checking a change
 
 ```bash
-python3 -m unittest                  # 212 tests, about two minutes. Running two at once makes test_real_children fail, because each counts the other's processes
+python3 -m unittest                  # 220 tests, about two minutes. Running two at once makes test_real_children fail, because each counts the other's processes
 /usr/bin/python3 -m unittest         # also on the 3.9 that comes with the Mac
 uv run tools/shot.py out.png 120x30 --quarter --seconds 9 --keys "x down space"    # as seen in the Mac's own Terminal
 uv run tools/sheet.py sheet.png 2 a.png b.gif@0.5                                  # several pictures in one
@@ -159,7 +159,7 @@ The version is written in one place, `VERSION` in `src/__init__.py`, and `CHANGE
 
 - Installed, run and removed in ARM containers on 2026-12-25: the deb on Debian 12 and Ubuntu 22.04, 24.04 and 26.04, the rpm on Fedora 45 and Rocky 9, brew with Homebrew on Linux. The Windows zip was built and run under Wine. The winget manifest was only checked against its schema.
 - v0.1.0 was published on 2026-12-25. The release workflow passed, both Windows zips started on real Windows there, and `brew install studysnack/tap/bowltop` works on an Apple chip Mac. The PPA was installed on Ubuntu 22.04, 24.04, 26.04 and 26.10, and Copr on Fedora 45 and Rocky 9, all in ARM containers. winget is submitted and still in review.
-- v0.1.1 was published on 2026-12-25, and PyPI got it from the workflow. `uvx` was tried on a Mac and in a Linux container, `pipx` and Homebrew in Linux containers, and Copr on Fedora 45 and Rocky 9.
+- v0.1.1 was published on 2026-12-25, and PyPI got it from the workflow. `uvx` was tried on a Mac and in a Linux container, `pipx` and Homebrew in Linux containers, the PPA on Ubuntu 22.04, 24.04, 26.04 and 26.10, and Copr on Fedora 45 and Rocky 9.
 - Copr has the tag name in its settings. For each release, change it with `copr-cli edit-package-scm --commit v<version>` and then build.
 - The PPA had version `0.1.0+ds1` for 0.1.0. Launchpad never accepts a source file with the same name and different contents, so changed sources need a new version. Upload the `.changes` of one series and all its files in a single FTP connection. With one connection per file it doesn't accept them.
 - The Debian commands in both READMEs name the version. Change them after each release, once the new files can be downloaded.

@@ -82,7 +82,8 @@ class Proc:
 
     @property
     def title(self) -> str:
-        return self.task or self.name
+        """What to call it. The file inside an app often has the app's name in lower case (zen in Zen.app), so use the app's own spelling."""
+        return self.task or (self.app if self.app.casefold() == self.name.casefold() else self.name)
 
     @property
     def bundled(self) -> bool:
@@ -547,6 +548,13 @@ class RealSource:
     def kin(self, proc: Proc) -> list[Proc]:
         """This, and everything under it that may be slowed along with it."""
         return [proc] + [p for p in descendants(self.again(), proc.pid) if p.uid == self.uid and not p.system and not p.zombie]
+
+    def slowed_kin(self, proc: Proc) -> list[Proc]:
+        """This, and what is under it and still slow. For the command that undoes it."""
+        try:
+            return [proc] + [p for p in self.kin(proc)[1:] if p.slow]
+        except (OSError, subprocess.SubprocessError):
+            return [proc]
 
     def _each(self, procs: list[Proc], act) -> dict[tuple, str | None]:
         """Checks again that each is really the same process and may be touched, then goes one by one."""

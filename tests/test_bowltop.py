@@ -344,6 +344,8 @@ Kernel Assertions: 0x104=USB,MAGICWAKE
    id=571  level=255 0x100=MAGICWAKE creat=  mod= description=en0 owner=IOSkywalkNetworkBSDClient
 """
         self.assertEqual(mac.parse_holds(out), {80: (AWAKE,), 79: (AWAKE,), 74: tuple(sorted((AWAKE, MIC))), 178: (SOUND,)})
+        for kind, found in (("NoIdleSleepAssertion", {9: (AWAKE,)}), ("NoDisplaySleepAssertion", {9: (AWAKE,)}), ("PreventDiskIdle", {})):        # Browsers still use the old names
+            self.assertEqual(mac.parse_holds(f'   pid 9(Zen): [0x0001] 00:00:01 {kind} named: "video"  \n'), found)
         self.assertEqual(mac.parse_holds("엉뚱한 말\n\tCreated for PID: 3.\n"), {})
 
     def test_holds_are_shown(self):
@@ -1082,6 +1084,58 @@ class Fishing(unittest.TestCase):
                 app.receive(app.source.sample())
                 app.draw()
             self.assertEqual(list(app.folders.values()), [place])
+
+    def test_numbers_are_never_cut(self):
+        """162% cut to 16… reads as another number."""
+        app = self.app()
+        app.key("w")
+        for cols in range(40, 130):
+            app.resize(cols, 24)
+            rows = ["".join(c[0] for c in row).rstrip() for row in app.draw().cells[app.edge:]]
+            for row in rows:
+                if "●" in row or "○" in row:
+                    self.assertNotRegex(row, r"\d[\d.]*…|\d$", cols)
+        app.resize(100, 24)
+        self.assertRegex("".join(c[0] for row in app.draw().cells for c in row), r"Game \d+%   train\.py \d+%   \w+ \d+%")
+
+    def test_search_with_nothing_found_stays_open(self):
+        app = self.app()
+        for key in ("/", "z", "z", "z", "enter"):
+            app.key(key)
+        text = "".join(c[0] for row in app.draw().cells for c in row)
+        self.assertEqual((app.mode, app.query, "Enter" in text), ("search", "zzz", False))
+
+    def test_pointer_never_leaves_the_list(self):
+        app = self.app()
+        app.key("/")
+        app.cursor = 99                                     # The list got shorter while pointing at its end
+        rows = ["".join(c[0] for c in row) for row in app.draw().cells[app.edge:]]
+        self.assertEqual((sum(row.startswith("  ❯") for row in rows), app.cursor), (1, len(app.topics()) - 1))
+
+    def test_one_being_killed_is_not_picked_from_another_scope(self):
+        app = self.app()
+        game = self.pick(app, "Game")
+        app.key("x")
+        app.asked_at -= 1
+        app.key("y")
+        app.narrow([Want("Browser", exact=True)])
+        self.assertIn(game, app.world.creatures)
+        self.assertNotIn(game, [c.key for c in app.world.pickable()])
+
+    def test_app_name_keeps_its_spelling(self):
+        zen = replace(proc(5, "zen"), app="Zen")
+        self.assertEqual((zen.title, replace(zen, name="gpu-helper").title, replace(zen, task="job.py").title), ("Zen", "gpu-helper", "job.py"))
+
+    def test_page_keys(self):
+        self.assertEqual(parse_keys("\x1b[5~\x1b[6~\x1b[3~"), (["pageup", "pagedown"], ""))
+        app = self.app()
+        app.key("pagedown")                                 # Does nothing outside lists
+        self.assertEqual((app.mode, app.selected), ("watch", None))
+        app.key("g")
+        app.key("pagedown")
+        self.assertEqual(app.cursor, 8)
+        app.key("pageup")
+        self.assertEqual(app.cursor, 0)
 
     def test_net_holds_everything(self):
         """Can be picked without being an orphan. Only an app's main process is added, and rows don't swap while choosing."""
@@ -1895,10 +1949,54 @@ class RealTerminal(unittest.TestCase):
             self.assertEqual(self.finish(pid), 0)
             os.close(fd)
 
+    def test_told_how_to_undo_the_whole_family(self):
+        """Slowing takes the children along, so the command printed on leaving has to bring them back too."""
+        source = RealSource()
+        source.me = 0
+        top = subprocess.Popen(["/bin/sh", "-c", "sleep 60 & echo $!; wait"], stdout=subprocess.PIPE, text=True, start_new_session=True)
+        try:
+            kid = int(top.stdout.readline())
+            find = lambda: {p.pid: p for p in source.again() if p.pid in (top.pid, kid)}
+            self.assertIsNone(source.slow(find()[top.pid], True))
+            self.assertEqual([p.slow for p in find().values()], [True, True])
+            said = source.undo(find()[top.pid], "slow")
+            if sys.platform == "darwin":
+                subprocess.run(["sh", "-c", said], check=True)
+                self.assertEqual([p.slow for p in find().values()], [False, False])
+            else:                                                # Needs admin rights there
+                self.assertEqual(said, f"sudo renice -n 0 -p $(ls /proc/{top.pid}/task) $(ls /proc/{kid}/task)")
+        finally:
+            os.killpg(top.pid, signal.SIGKILL)
+            top.communicate()
+
+    def test_waits_when_the_terminal_is_full(self):
+        """Some programs leave the terminal set not to wait, and then a big picture doesn't go in at once."""
+        from src.term import Terminal
+        out, into = os.pipe()
+        os.set_blocking(into, False)
+        got, text = [], "가" * 200_000
+
+        def drain():
+            time.sleep(0.2)
+            while data := os.read(out, 65536):
+                got.append(data)
+        reader = threading.Thread(target=drain)
+        reader.start()
+        try:
+            with mock.patch("src.term.sys.stdout", mock.Mock(fileno=lambda: into)):
+                Terminal.write(text)
+        finally:
+            os.close(into)
+            reader.join()
+            os.close(out)
+        self.assertEqual(b"".join(got).decode(), text)
+
     def test_not_a_terminal(self):
-        out = subprocess.run([sys.executable, str(HERE / "bowltop.py")], capture_output=True, text=True, stdin=subprocess.DEVNULL)
-        self.assertEqual(out.returncode, 2)
-        self.assertIn("터미널", out.stderr)
+        """winget starts an app this way to see whether it works. Any code but 0 looks broken to it."""
+        for options, code in (((), 0), (("--demo",), 2)):
+            done = subprocess.run([sys.executable, str(HERE / "bowltop.py"), *options], stdin=subprocess.DEVNULL, capture_output=True, env={**os.environ, "BOWLTOP_LANG": "en", "PYTHONIOENCODING": "utf-8"}, timeout=60)
+            self.assertEqual(done.returncode, code, done.stderr)
+            self.assertIn(b"run this in a terminal", done.stderr if code else done.stdout)
 
 
 class Eaters(unittest.TestCase):
@@ -1943,7 +2041,7 @@ class MenuBar(unittest.TestCase):
             done = subprocess.run(["swiftc", str(self.source), "-o", str(made)], capture_output=True, text=True)
             self.assertEqual(done.returncode, 0, done.stderr[-800:])
             busy.write_text("while True: pass\n")
-            job = subprocess.Popen([sys.executable, str(busy)])
+            job = subprocess.Popen([sys.executable, "-W", "ignore", str(busy)])
             try:
                 once = subprocess.run([str(made), "--once"], capture_output=True, text=True, timeout=30).stdout
                 menu = subprocess.run([str(made), "--menu"], capture_output=True, text=True, timeout=30).stdout
@@ -2209,6 +2307,12 @@ class HowMuchIsLeft(unittest.TestCase):
             for text in ('{"ui": {"statusLine": {"type": "preset"}}}', '{"ui": 3}', "// 메모\n{}"):
                 page.write_text(text)
                 self.assertEqual((bowltop.line("qwen", "on"), page.read_text()), (1, text))
+            page.write_text("{}")
+            page.parent.chmod(0o555)                             # Kept in a read-only folder, as Nix does
+            try:
+                self.assertEqual((bowltop.line("qwen", "on"), page.read_text()), (1, "{}"))
+            finally:
+                page.parent.chmod(0o755)
 
 
 class English(unittest.TestCase):
@@ -2443,7 +2547,7 @@ class Linux(unittest.TestCase):
             self.assertEqual({os.getpriority(os.PRIO_PROCESS, int(t)) for t in os.listdir(f"/proc/{child.pid}/task")}, {19})       # All threads included
             back = src.slow(p, False)
             if src.sticky(p):
-                self.assertIn(f"sudo renice -n 0 -p {child.pid}", back)
+                self.assertIn(f"sudo renice -n 0 -p $(ls /proc/{child.pid}/task)", back)
             else:
                 self.assertEqual((back, find().slow), (None, False))
         finally:
@@ -2462,7 +2566,7 @@ class Linux(unittest.TestCase):
             self.assertEqual(os.getpriority(os.PRIO_PROCESS, child.pid), 19)
             back = src.slow(p, False)
             if src.sticky(p):
-                self.assertIn(f"sudo renice -n 5 -p {child.pid}", back)
+                self.assertIn(f"sudo renice -n 5 -p $(ls /proc/{child.pid}/task)", back)
             else:
                 self.assertEqual((back, os.getpriority(os.PRIO_PROCESS, child.pid), src.nices), (None, 5, {}))
         finally:

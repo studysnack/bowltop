@@ -374,4 +374,4 @@ class WindowsSource(RealSource):
     def undo(self, proc: Proc, what: str) -> str:
         if what == "freeze":                                       # Windows has no command that thaws
             return tr(f"bowltop을 다시 켜고 PID {proc.pid}을 찾아 f", f"open bowltop again, find PID {proc.pid} and press f")
-        return f"(Get-Process -Id {proc.pid}).PriorityClass = 'Normal'"
+        return f"Get-Process -Id {','.join(str(p.pid) for p in self.slowed_kin(proc))} | ForEach-Object {{ $_.PriorityClass = 'Normal' }}"

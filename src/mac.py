@@ -76,7 +76,7 @@ def parse_holds(output: str) -> dict[int, tuple]:
         head = re.match(r"\s+pid (\d+)\((.*?)\): \[\w+\] [\d:]+ (\w+) named: (.*)", line)
         if head:
             who, name, kind, about = int(head[1]), head[2], head[3], head[4]
-            if kind.startswith("Prevent") and "Sleep" in kind and name not in ("powerd", "coreaudiod"):
+            if re.match(r"(Prevent|No)\w*Sleep", kind) and name not in ("powerd", "coreaudiod"):
                 found.setdefault(who, set()).add(AWAKE)
         elif not line.startswith("\t"):
             who = 0
@@ -379,4 +379,7 @@ class MacSource(UnixSource):
         return tr("macOS가 늦춰 둔 것이라 되돌릴 수 없어요", "macOS slowed this one down itself, so it can't be undone") if any(p.key == proc.key and p.slow for p in run_ps()) else None
 
     def undo(self, proc: Proc, what: str) -> str:
-        return f"kill -CONT {proc.pid}" if what == "freeze" else f"taskpolicy -B -p {proc.pid}"
+        if what == "freeze":
+            return f"kill -CONT {proc.pid}"
+        pids = [str(p.pid) for p in self.slowed_kin(proc)]             # taskpolicy takes one at a time
+        return f"taskpolicy -B -p {pids[0]}" if len(pids) == 1 else f"echo {' '.join(pids)} | xargs -n1 taskpolicy -B -p"
