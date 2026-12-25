@@ -1652,11 +1652,12 @@ def build(source: Path, made: Path, *tool: str) -> bool:
 
 
 def homes() -> dict[str, tuple[str, Path, dict]]:
-    """AIs that show another program in their status line. Name, settings file, extra settings to write."""
+    """AIs that show another program in their status line. Name, settings file, extra settings to write. Qwen keeps it one level down, in ui."""
     home = Path.home()
     return {"claude": ("Claude Code", Path(os.environ.get("CLAUDE_CONFIG_DIR") or home / ".claude") / "settings.json", {"refreshInterval": 2}),
             "agy": ("Antigravity CLI", home / ".gemini" / "antigravity-cli" / "settings.json", {"stack_with_default": True}),        # Added below its own status line
-            "copilot": ("Copilot CLI", Path(os.environ.get("COPILOT_HOME") or home / ".copilot") / "settings.json", {"refreshInterval": 2})}
+            "copilot": ("Copilot CLI", Path(os.environ.get("COPILOT_HOME") or home / ".copilot") / "settings.json", {"refreshInterval": 2}),
+            "qwen": ("Qwen Code", Path(os.environ.get("QWEN_HOME") or home / ".qwen") / "settings.json", {"refreshInterval": 2, "respectUserColors": True, "hideContextIndicator": True})}        # Without the second one it loses its colors
 
 
 def line(who: str, how: str) -> int:
@@ -1672,7 +1673,8 @@ def line(who: str, how: str) -> int:
         return 1
     try:
         settings = json.loads(page.read_text("utf-8")) if page.exists() else {}
-        now = settings.get("statusLine")
+        place = settings.setdefault("ui", {}) if who == "qwen" else settings
+        now = place.get("statusLine")
     except (OSError, ValueError, AttributeError):
         print(tr(f"설정 파일을 읽을 수 없어서 그대로 두었어요: {page}", f"Couldn't read the settings file, so it was left alone: {page}"), file=sys.stderr)
         return 1
@@ -1684,11 +1686,13 @@ def line(who: str, how: str) -> int:
         print(tr(f"이미 다른 상태 줄이 있어서 그대로 두었어요: {page}의 statusLine을 지우고 다시 해 주세요", f"You already have another status line, so it was left alone. Remove statusLine from {page} and try again"), file=sys.stderr)
         return 1
     if how == "off":
-        del settings["statusLine"]
+        del place["statusLine"]
+        if not place and place is not settings:
+            del settings["ui"]
     else:
         if not build(folder / "line.c", made, "clang", "-O2"):
             return 1
-        settings["statusLine"] = {"type": "command", "command": shlex.quote(str(made)) + ("" if KOREAN else " en"), **more}
+        place["statusLine"] = {"type": "command", "command": shlex.quote(str(made)) + ("" if KOREAN else " en"), **more}
     page = page.resolve()                                   # Even if the settings file is a link to somewhere else, the link stays
     page.parent.mkdir(parents=True, exist_ok=True)
     rough = page.with_name(page.name + ".bowltop")
@@ -1735,7 +1739,7 @@ def main() -> int:
     ap.add_argument("--saver", action="store_true", help=tr("화면 보호기. 글자 없이 물고기만 보이고, 무엇이든 누르면 끝난다", "screen saver. Fish only, no text. Any key ends it"))
     ap.add_argument("--no-mouse", action="store_true", help=tr("마우스를 쓰지 않는다. 터미널의 글자를 끌어서 고를 때", "leave the mouse alone, so you can select text in the terminal"))
     ap.add_argument("--bar", action="store_true", help=tr("메뉴 막대에 작은 어항을 띄운다 (macOS)", "put a little aquarium in the menu bar (macOS)"))
-    ap.add_argument("--line", nargs="+", metavar="AI", help=tr("AI의 상태 줄에 두 줄짜리 어항을 넣는다. claude, agy, copilot 가운데 하나. 뒤에 off를 붙이면 뺀다 (macOS)", "put a two-line aquarium in the status line of claude, agy or copilot. Add off to take it out (macOS)"))
+    ap.add_argument("--line", nargs="+", metavar="AI", help=tr("AI의 상태 줄에 두 줄짜리 어항을 넣는다. claude, agy, copilot, qwen 가운데 하나. 뒤에 off를 붙이면 뺀다 (macOS)", "put a two-line aquarium in the status line of claude, agy, copilot or qwen. Add off to take it out (macOS)"))
     ap.add_argument("--claude", nargs="?", const="on", choices=("on", "off"), help=argparse.SUPPRESS)        # The old name. The same as --line claude
     ap.add_argument("--why", action="store_true", help=tr("왜 느린지 글로만 알려 주고 끝낸다", "just say in words why things are slow, then exit"))
     ap.add_argument("--photo", action="store_true", help=tr("헤엄치는 대신 지금 모습 한 장만 찍고 끝낸다", "print one still picture and exit"))
@@ -1751,7 +1755,7 @@ def main() -> int:
     if args.line:
         who, how = args.line[0], args.line[1:] or ["on"]
         if who not in homes() or how not in (["on"], ["off"]):
-            ap.error(tr("--line 뒤에는 claude, agy, copilot 가운데 하나를 적으세요. 빼려면 그 뒤에 off", "--line takes claude, agy or copilot, then off to take it out"))
+            ap.error(tr("--line 뒤에는 claude, agy, copilot, qwen 가운데 하나를 적으세요. 빼려면 그 뒤에 off", "--line takes claude, agy, copilot or qwen, then off to take it out"))
         return line(who, how[0])
     source = DemoSource() if args.demo else RealSource()
     if args.why:

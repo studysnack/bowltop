@@ -103,7 +103,7 @@ The code is in `src/` and the tests are in `tests/`. `bowltop.py` at the root is
 | `why.py`, `diary.py`, `guide.py`, `season.py` | Why slow, ended programs, the picture guide, seasonal things on the floor (the tree is there 12/15 to 12/27) |
 | `packaging/` | Packages. See "Release" below |
 | `tools/` | Screens as pictures (`shot.py`, `render.py`), README pictures (`readme.py`), key mashing (`shake.py`), measuring (`measure.py`) |
-| `src/bar/`, `src/line/` | The menu bar aquarium (Swift) and the aquarium for AI status lines (C, `--line claude`, `agy`, `copilot`). Compiled on first use |
+| `src/bar/`, `src/line/` | The menu bar aquarium (Swift) and the aquarium for AI status lines (C, `--line claude`, `agy`, `copilot`, `qwen`). Compiled on first use |
 
 No history is saved to files. The list of ended programs and the past are gone once it quits.
 
@@ -177,6 +177,7 @@ The version is written in one place, `VERSION` in `src/__init__.py`, and `CHANGE
 
 ## Not yet seen with our own eyes
 
+- `--line` in the real Antigravity CLI and Copilot CLI, and in Qwen Code on a Mac. Recorded output showed both rows and all colors in Qwen Code 0.31.1 on Linux. Left out on purpose: Cursor's CLI, where a status line of your own hides the one that shows what it may do without asking, and Grok, which has room for one row only.
 - How `quarter` looks in the Mac's own Terminal. Only checked, under the same conditions, that no braille comes out.
 - How `sixth` looks in iTerm.
 - The opened menu of the menu bar aquarium. Only seen as an image file.

@@ -183,7 +183,7 @@ The mouse works too: click a fish, a line in a list, or a hint at the bottom. Pr
 
 `--line claude` adds a two-line aquarium to the status line of Claude Code. The water level is how much context is left, and commands it runs swim by. Take it out with `--line claude off`.
 
-`--line agy` and `--line copilot` do the same for Antigravity CLI and Copilot CLI, without the swimming commands. These two follow what each tool documents and haven't been tried in the real tools yet.
+`--line agy`, `--line copilot` and `--line qwen` do the same for Antigravity CLI, Copilot CLI and Qwen Code, without the swimming commands. These follow what each tool documents. The picture was seen in a real Qwen Code on Linux, but none of the three has been tried on a Mac yet.
 
 The big aquarium shows the numbers too. Pick an AI, or type `ai` after `/`, to see how much context is left and how much of the limit is used. Codex started in a terminal works right away. The others need the status line above.
 

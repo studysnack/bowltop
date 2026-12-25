@@ -37,7 +37,8 @@ HABITS = [(re.compile(who, re.I), re.compile(code), frozenset(takes.split())) fo
     (r"ruby|perl", r"-[lnpaswi0-9]*[eE]", "-I -r"),
     (r"php", r"-r", "-d"))]
 WHALES = re.compile(r"(docker|orbstack|colima|podman|lima|qemu|vmmem|containerd|utm|vmware|parallels|virtualbox)", re.I)      # A computer inside the computer
-AGENTS = {"claude", "codex", "agy", "gemini", "opencode", "aider", "goose", "crush", "amp", "copilot", "cursor-agent"}      # AIs that work in a terminal. Each folder is its own school
+AGENTS = {"claude", "codex", "agy", "gemini", "opencode", "aider", "goose", "crush", "amp", "copilot", "cursor-agent", "qwen", "grok", "droid", "kimi"}      # AIs that work in a terminal. Each folder is its own school
+CURSOR = re.compile(r"/cursor-agent/versions/[^/\s]+/index\.js(\s|$)")      # Cursor's CLI is node running this. It can be started as cursor-agent or just agent
 UNSAFE = re.compile(r"[;&|<>$`\\\"'(){}\[\]*?!#~]")      # Characters a shell reads with another meaning
 LONG_ARGS = 600                # Commands are remembered up to this length
 BUSY_NET = 50_000              # It counts as using the network from this much per second (bytes)
@@ -468,7 +469,7 @@ class RealSource:
 
     def _describe(self, p: Proc, rss: int, disk: tuple, watts: float, used: float) -> Proc:
         args = self.commands.get((p.key, p.path), "")
-        task = "" if p.bundled else task_of(p.name, self.words(args))
+        task = "" if p.bundled else "cursor-agent" if CURSOR.search(args) else task_of(p.name, self.words(args))
         if (task or p.name) in AGENTS and p.tty and p.uid == self.uid:
             task = self._agent(p, task or p.name)
         return replace(p, args=args, task=task, app=task or p.app, rss=rss, disk=disk, watts=watts, used=used, gpu=self.gpu.get(p.pid, 0.0), ports=self.ports.get(p.pid, ()), holds=self.holds.get(p.pid, ()),

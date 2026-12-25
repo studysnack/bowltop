@@ -139,6 +139,11 @@ class Reading(unittest.TestCase):
                 ("perl", "perl -ne print", ""), ("perl", "perl -w -I lib run.pl", "run.pl"), ("php", "php -r phpinfo();", ""), ("php", "php -d a=1 artisan serve", "artisan"),
                 ("deno", "deno run -A main.ts", "main.ts"), ("npx", "npx vite", "vite"), ("ruby", "ruby bin/rails s", "rails"), ("dash", "dash x.sh", "x.sh"), ("py", "py -3 a.py", "a.py"), ("pythonw", "pythonw a.py", "a.py")):
             self.assertEqual(task_of(name, args), want, args)
+        cursor, source = "/x/.local/share/cursor-agent/versions/1/", RealSource()
+        for args, want in ((f"/x/bin/agent --use-system-ca {cursor}index.js", "cursor-agent"), (f"{cursor}rg index", "")):
+            p = Proc(**{**proc(5, "agent").__dict__, "tty": "1", "uid": source.uid})
+            source.commands[p.key, p.path] = args
+            self.assertEqual(source._describe(p, 0, (0, 0), 0, 0).task.partition(" ")[0], want)
 
     def test_ports(self):
         out = "p10\nf3\nn*:3000\nf4\nn[::1]:3000\nn127.0.0.1:80\np11\nf1\nn/tmp/x\n"
@@ -2060,6 +2065,21 @@ class StatusLine(unittest.TestCase):
                     job.wait()
             server.stdout.close()
 
+    def test_options_are_not_names(self):
+        """python3 -W ignore job.py is job.py, not ignore."""
+        room = Path(self.folder.name) / "options"
+        (room / "shell-snapshots").mkdir(parents=True)
+        (room / "shell-snapshots" / "x.sh").write_text("")
+        (room / "job.py").write_text("import time; time.sleep(60)")
+        for options in (["-W", "ignore"], ["-X", "dev", "-u"]):
+            kid = subprocess.Popen(["/bin/zsh", "-c", f"source {room}/shell-snapshots/x.sh; {shlex.join([sys.executable, *options, str(room / 'job.py')])}; true"], start_new_session=True)
+            try:
+                time.sleep(1)
+                self.assertRegex(self.words(pid=os.getpid())[1], r"^job\.py \d초$", options)
+            finally:
+                os.killpg(kid.pid, signal.SIGKILL)
+                kid.wait()
+
     def test_rebuilds_only_when_the_source_changed(self):
         """Writes nothing into the install folder, and judges by contents, not file times."""
         from src import app as bowltop
@@ -2167,9 +2187,9 @@ class HowMuchIsLeft(unittest.TestCase):
     @unittest.skipUnless(sys.platform == "darwin", "상태 줄 어항은 맥에만 있다")
     def test_other_status_lines(self):
         from src import app as bowltop
-        with tempfile.TemporaryDirectory() as home, mock.patch.dict(os.environ, {"COPILOT_HOME": home + "/copilot"}), mock.patch.object(bowltop.Path, "home", return_value=Path(home)), \
+        with tempfile.TemporaryDirectory() as home, mock.patch.dict(os.environ, {"COPILOT_HOME": home + "/copilot", "QWEN_HOME": ""}), mock.patch.object(bowltop.Path, "home", return_value=Path(home)), \
                 mock.patch.object(bowltop, "build", return_value=True), mock.patch("builtins.print"):
-            for who, place in (("agy", ".gemini/antigravity-cli"), ("copilot", "copilot")):
+            for who, place in (("agy", ".gemini/antigravity-cli"), ("copilot", "copilot"), ("qwen", ".qwen")):
                 page = Path(home, place, "settings.json")
                 self.assertEqual((bowltop.line(who, "on"), page.parent.exists()), (1, False))            # Doesn't create folders for tools that aren't in use
                 page.parent.mkdir(parents=True)
@@ -2178,9 +2198,17 @@ class HowMuchIsLeft(unittest.TestCase):
                 other.write_text("그대로")
                 page.with_name("settings.json.bowltop").symlink_to(other)
                 self.assertEqual(bowltop.line(who, "on"), 0)
-                self.assertIn("bowltop-line", json.loads(page.read_text())["statusLine"]["command"])
+                now = json.loads(page.read_text())
+                self.assertIn("bowltop-line", (now["ui"] if who == "qwen" else now)["statusLine"]["command"])
                 self.assertEqual((other.read_text(), page.is_symlink()), ("그대로", False))
                 self.assertEqual((bowltop.line(who, "off"), json.loads(page.read_text())), (0, {"model": "x"}))
+            kept = {"ui": {"theme": "x"}}                        # Qwen's other screen settings stay, and so does a status line of the user's own
+            page.write_text(json.dumps(kept))
+            self.assertEqual((bowltop.line("qwen", "on"), json.loads(page.read_text())["ui"]["theme"]), (0, "x"))
+            self.assertEqual((bowltop.line("qwen", "off"), json.loads(page.read_text())), (0, kept))
+            for text in ('{"ui": {"statusLine": {"type": "preset"}}}', '{"ui": 3}', "// 메모\n{}"):
+                page.write_text(text)
+                self.assertEqual((bowltop.line("qwen", "on"), page.read_text()), (1, text))
 
 
 class English(unittest.TestCase):

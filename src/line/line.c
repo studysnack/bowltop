@@ -1,4 +1,4 @@
-// A two-line aquarium for the status line of Claude Code, Antigravity CLI (agy) and Copilot CLI. For macOS.
+// A two-line aquarium for the status line of Claude Code, Antigravity CLI (agy), Copilot CLI and Qwen Code. For macOS.
 // The water level is the context left, the big fish is the AI, small fish are commands Claude is running now (those of other AIs can't be told apart yet), and crabs are servers with an open port.
 // It is run afresh every second or two, so it is kept light. Where the fish were is kept in a small file in the temp folder.
 // To build: clang -O2 -o bowltop-line line.c      (python3 bowltop.py --line claude does it for you)
@@ -171,7 +171,8 @@ static void title(int pid, char *out, size_t room) {
     bool runs = !strncmp(me, "python", 6) || !strncmp(me, "Python", 6) || one_of(me, " node ruby perl uv uvx npx npm pnpm yarn bun deno java php tsx ") || is_shell(me);
     const char *said = is_shell(me) ? "" : me;
     for (int i = 1; runs && i < n; i++) {
-        if (one_of(w[i], " -c -e -p --eval -lc -ic -cp -classpath ")) break;
+        if (one_of(w[i], is_shell(me) ? " -o +o -O +O --rcfile --init-file " : " -W -X --require --import --loader --prefix --python --with ")) { i++; continue; }      // These take the next word
+        if (is_shell(me) ? w[i][0] == '-' && w[i][1] != '-' && w[i][strlen(w[i]) - 1] == 'c' : one_of(w[i], " -c -e -p --eval -cp -classpath ")) break;
         if (one_of(w[i], " -m -jar ") && i + 1 < n) { said = base(w[i + 1]); break; }
         if (*w[i] == '-' || one_of(w[i], " run tool x exec start ")) continue;
         said = base(w[i]);

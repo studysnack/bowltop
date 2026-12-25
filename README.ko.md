@@ -183,7 +183,7 @@ python3 bowltop.py --demo
 
 `--line claude`는 Claude Code 상태 줄에 두 줄짜리 어항을 넣습니다. 물 높이는 남은 문맥이고, 클로드가 돌리는 명령이 물고기로 지나갑니다. 빼려면 `--line claude off`입니다.
 
-`--line agy`와 `--line copilot`은 Antigravity CLI와 Copilot CLI에 같은 어항을 넣습니다. 돌리는 명령은 아직 안 보입니다. 이 둘은 각 도구의 설명대로 만들었고, 진짜 도구에서는 아직 켜 보지 않았습니다.
+`--line agy`, `--line copilot`, `--line qwen`은 Antigravity CLI, Copilot CLI, Qwen Code에 같은 어항을 넣습니다. 돌리는 명령은 아직 안 보입니다. 각 도구의 설명대로 만들었습니다. 리눅스의 진짜 Qwen Code에서 그림이 나오는 것은 봤지만, 셋 다 맥에서는 아직 켜 보지 않았습니다.
 
 큰 어항에서도 숫자가 보입니다. AI를 고르거나 `/`를 누르고 `ai`를 치면 남은 문맥과 쓴 한도가 나옵니다. 터미널에서 켠 Codex는 바로 되고, 나머지는 위의 상태 줄 어항을 켜야 합니다.
 
