@@ -2,31 +2,38 @@
 from __future__ import annotations
 
 from . import fish as art
-from .draw import ACCENT, GRAY, Canvas, fit, width
-from .lang import MAC, tr
+from .draw import ACCENT, FAINT, GRAY, Canvas, fit, width
+from .lang import MAC, WINDOWS, tr
 from .procs import AWAKE, PAUSED, SOUND, Proc
 from .world import Creature, World
 
+# (caption, a few more words for a roomy window, [(body size, cells to the side, rows down, process state)], where it can be seen: m macOS, l Linux, w Windows)
 # If the caption is [(text, cells to the side)], each fish gets its own.
-# (caption, [(body size, cells to the side, rows down, process state)])
+HERE = "m" if MAC else "w" if WINDOWS else "l"
 PAGES = (
-    (tr("크기는 메모리", "Size = memory"), [("fish", 0, -5, 0.4, {}), ("fish", 3, 3, 0, {})]),
-    (tr("색은 CPU", "Color = CPU"), [("fish", 0, -5, 0.4, {"cpu": 2}), ("fish", 0, 0, 0.4, {"cpu": 40}), ("fish", 0, 5, 0.4, {"cpu": 100, "toil": 1})]),
-    (tr("떼는 같은 앱", "School = app"), [("fish", 2, 2.5, 0, {"path": "nine"}), ("mate", 0, -5, -0.7, {"path": "nine"}), ("mate", 0, -6.5, 0.6, {"path": "nine"})]),
-    (tr("포트를 연 서버", "Server (port)"), [("crab", 1, 0, 0.3, {})]),
-    (tr("Docker 컨테이너", "Docker boxes"), [("fish", 1, 0, 0.6, {"path": "docker"})]),
-    (tr("느리게 도는 것", "Slowed down"), [("fish", 1, 0, 0, {"slow": True})]),
-    (tr("시스템, 셸", "System, shell"), [("jelly", 0, -5, 0, {}), ("snail", 0, 4.5, 0.3, {})]),
-    (tr("인터넷 쓰는 중", "Using network"), [("fish", 1, -4, 0, {"net": (3e6, 0)})]),
-    (tr("디스크와 그래픽", "Disk and GPU"), [("fish", 1, -4.5, -0.8, {"disk": (0, 2e7), "path": "e"}), ("fish", 1, 4, 0, {"gpu": 80, "path": "d"})]),
-    ([(tr("소리", "Sound"), -4), (tr("●마이크", "●mic"), 4)], [("fish", 1, -4, 0.4, {"holds": (SOUND,)}), ("fish", 1, 4, 0.4, {})]),
-    ((tr("맥을 못 자게 함", "Keeps Mac awake") if MAC else tr("못 자게 붙잡음", "Keeps it awake")), [("fish", 1, -2, 0, {"holds": (AWAKE,), "path": "fish"})]),
-    (tr("혼자 남은 고아", "Orphans"), [("fish", 1, -5, 0.4, {"orphan": True, "path": "fish"}), ("snail", 0, 5, 0.8, {"orphan": True})]),
-    (tr("멈춘 것", "Stopped"), [("fish", 1, 0, 0, {"stat": "T", "path": "f"})]),
-    (tr("디스크를 기다림", "Waiting on disk"), [("fish", 1, 0, 0, {"stat": "U"})]),
-    (tr("안 치워진 좀비", "Zombie"), [("bone", 0, 0, 0, {})]),
+    (tr("크기는 메모리", "Size = memory"), tr("클수록 많이 써요", "bigger uses more"), [("fish", 0, -5, 0.4, {}), ("fish", 3, 3, 0, {})], "mlw"),
+    (tr("색은 CPU", "Color = CPU"), tr("주황색일수록 바빠요", "orange is busy"), [("fish", 0, -5, 0.4, {"cpu": 2}), ("fish", 0, 0, 0.4, {"cpu": 40}), ("fish", 0, 5, 0.4, {"cpu": 100, "toil": 1})], "mlw"),
+    (tr("떼는 같은 앱", "School = app"), tr("이름 옆 숫자는 마릿수", "the number is how many"), [("fish", 2, 2.5, 0, {"path": "nine"}), ("mate", 0, -5, -0.7, {"path": "nine"}), ("mate", 0, -6.5, 0.6, {"path": "nine"})], "mlw"),
+    ([(tr("포트 서버", "Open port"), -3.5), ("AI", 4.5)], tr("게는 서버, 문어는 AI", "crab and octopus"), [("crab", 1, -3.5, 0.3, {}), ("fish", 1, 4.5, 0.2, {"task": "claude"})], "mlw"),
+    (tr("Docker 컨테이너", "Docker boxes"), tr("상자 하나가 컨테이너", "a box is a container"), [("fish", 1, 0, 0.6, {"path": "docker"})], "ml"),
+    ([(tr("느리게 함", "Slowed"), -3.5), ("DB", 4.5)], tr("DB는 끄기 전에 확인", "check before killing DB"), [("fish", 1, -3.5, 0, {"slow": True}), ("fish", 1, 4.5, -0.3, {"name": "postgres"})], "mlw"),
+    (tr("시스템, 셸", "System, shell"), tr("해파리는 끌 수 없어요", "jellyfish: can't kill"), [("jelly", 0, -5, 0, {}), ("snail", 0, 4.5, 0.3, {})], "mlw"),
+    (tr("인터넷 쓰는 중", "Using network"), tr("많이 쓰면 파란 점", "blue dots when heavy"), [("fish", 1, -4, 0, {"net": (3e6, 0)})], "m"),
+    (tr("디스크와 GPU", "Disk and GPU"), tr("모래알과 반짝임", "sand and sparkles"), [("fish", 1, -4.5, -0.8, {"disk": (0, 2e7), "path": "e"}), ("fish", 1, 4, 0, {"gpu": 80, "path": "d"})], "m"),
+    (tr("디스크 쓰는 중", "Using disk"), tr("많이 쓰면 모래알", "sand when heavy"), [("fish", 1, 0, -0.8, {"disk": (0, 2e7), "path": "e"})], "lw"),
+    ([(tr("소리", "Sound"), -4), (tr("●마이크", "●mic"), 4)], tr("소리를 내면 음표", "a note means sound"), [("fish", 1, -4, 0.4, {"holds": (SOUND,)}), ("fish", 1, 4, 0.4, {})], "m"),
+    (tr("절전을 막는 중", "Prevents sleep"), tr("컴퓨터가 안 자요", "the computer stays on"), [("fish", 1, -2, 0, {"holds": (AWAKE,), "path": "fish"})], "m"),
+    (tr("혼자 남은 고아", "Orphans"), tr("부모가 먼저 꺼졌어요", "their parent is gone"), [("fish", 1, -5, 0.4, {"orphan": True, "path": "fish"}), ("snail", 0, 5, 0.8, {"orphan": True})], "mlw"),
+    (tr("멈춘 것", "Stopped"), tr("f로 다시 움직여요", "f lets it go on"), [("fish", 1, 0, 0, {"stat": "T", "path": "f"})], "mlw"),
+    (tr("디스크 기다림", "Waiting on disk"), tr("숨을 참고 있어요", "holding its breath"), [("fish", 1, 0, 0, {"stat": "U"})], "ml"),
+    (tr("안 치워진 좀비", "Zombie"), tr("끝났는데 남아 있어요", "ended, still listed"), [("bone", 0, 0, 0, {})], "ml"),
 )
 COLUMNS, TALL = 5, 5            # Five across, five rows each
+
+
+def pages(here: str = HERE) -> list:
+    """Leaves out what this system can never show."""
+    return [page for page in PAGES if here in page[3]]
 
 
 class Guide(World):
@@ -34,18 +41,20 @@ class Guide(World):
     DEEP = 9
     boxes = ("", ""), ("", PAUSED), ("", "")
 
-    def __init__(self, cols: int, rows: int) -> None:
+    def __init__(self, cols: int, rows: int, demo: bool = False) -> None:
         super().__init__(cols, rows, 0, seed=1)
-        self.season = None
+        self.season, self.pages = None, pages("m" if demo else HERE)        # The fake programs show everything
+        self.lines = -(-len(self.pages) // COLUMNS)
+        self.wordy = rows >= self.lines * (TALL + 1) and cols // COLUMNS >= 24
         pid = 0
-        for i, (_, crowd) in enumerate(PAGES):
+        for i, (_, _, crowd, _) in enumerate(self.pages):
             x, y = self.middle(i)
             boss = None
             for kind, size, dx, dy, state in crowd:
                 pid += 1
-                p = Proc(pid, 1, 0, 0, state.get("cpu", 1.0), state.get("stat", "S"), 0.0, state.get("path", "game"), "", state.get("path", "game"),
+                p = Proc(pid, 1, 0, 0, state.get("cpu", 1.0), state.get("stat", "S"), 0.0, state.get("path", "game"), state.get("name", ""), state.get("path", "game"),
                          orphan=state.get("orphan", False), slow=state.get("slow", False), net=state.get("net", (0.0, 0.0)), holds=state.get("holds", ()),
-                         disk=state.get("disk", (0.0, 0.0)), gpu=state.get("gpu", 0.0))
+                         disk=state.get("disk", (0.0, 0.0)), gpu=state.get("gpu", 0.0), task=state.get("task", ""))
                 c = Creature(p, "fish" if kind == "mate" else kind, x + dx, y + dy, 1, size=size, facing=1, seed=pid * 0.618 % 1)
                 c.boss, c.held = boss if kind == "mate" else None, 9 if p.waiting else 0
                 c.holds = p.holds
@@ -57,8 +66,9 @@ class Guide(World):
             self.step(0.1)
 
     def middle(self, i: int) -> tuple[float, float]:
-        gap = max(0, self.h - TALL * 3) // 4
-        return (i % COLUMNS + 0.5) * self.w / COLUMNS, max(0, self.h - TALL * 3 - gap * 2) // 2 + i // COLUMNS * (TALL + gap) + 2
+        tall = TALL + self.wordy
+        gap = max(0, self.h - tall * self.lines) // (self.lines + 1)
+        return (i % COLUMNS + 0.5) * self.w / COLUMNS, max(0, self.h - tall * self.lines - gap * (self.lines - 1)) // 2 + i // COLUMNS * (tall + gap) + 2
 
     def step(self, dt: float) -> None:
         self.time += dt
@@ -78,7 +88,7 @@ class Guide(World):
 
     def show(self, canvas: Canvas, top: int) -> None:
         self.draw(canvas, None, False, top)
-        for i, (words, _) in enumerate(PAGES):
+        for i, (words, more, _, _) in enumerate(self.pages):
             x, y = self.middle(i)
             for text, dx in [(words, 0)] if isinstance(words, str) else words:
                 text = fit(text, self.w // COLUMNS - 1)
@@ -86,3 +96,5 @@ class Guide(World):
                 canvas.write(left, top + int(y) + 2, text, GRAY)
                 if text.startswith("●"):
                     canvas.write(left, top + int(y) + 2, "●", ACCENT)
+            if self.wordy:
+                canvas.write(round(x - width(more) / 2), top + int(y) + 3, more, FAINT)

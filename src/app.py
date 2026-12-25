@@ -11,12 +11,14 @@ import shlex
 import shutil
 import subprocess
 import sys
+import threading
 import time
+from collections import Counter
 from pathlib import Path
 
 from . import VERSION, dots
 from . import fish as art
-from .draw import ACCENT, FAINT, GRAY, LAMP, Canvas, Painter, fit, heat, still, width
+from .draw import ACCENT, FAINT, GRAY, LAMP, Canvas, Painter, bright, fit, heat, still, width
 from .diary import CAUGHT, LONG, WORTH, Diary
 from .guide import Guide
 from .lang import KOREAN, MAC, WINDOWS, tr
@@ -40,17 +42,19 @@ ANYWHERE = frozenset("/owtrdgx?vsfbcpnm+=-_ ")        # Keys that work in every 
 GRAPH = 20           # Width of the selected fish's CPU graph
 # Four groups: picking, looking, acting, and the rest
 HELP = [(tr("고르기", "Pick"), [(tr("방향키 Tab", "Arrows Tab"), tr("고르기", "pick")), (tr("클릭", "Click"), tr("고르기", "pick")), ("/", tr("찾기", "find")), ("p", tr("부모에게 가기", "go to parent"))]),
-        (tr("살펴보기", "Look"), [("w", tr("왜 느릴까", "why is it slow?")), ("o", tr("이것만 보기", "show only this")), ("t", tr("가계도", "family tree")), ("r", tr("지난 시간 보기", "look back")), ("d", tr("끝난 프로그램", "ended programs"))]),
+        (tr("살펴보기", "Look"), [("w", tr("왜 느릴까", "why is it slow?")), ("o", tr("이것만 보기", "show only this")), ("t", tr("프로세스 트리", "family tree")), ("r", tr("지난 시간 보기", "look back")), ("d", tr("끝난 프로그램", "ended programs"))]),
         (tr("다루기", "Act"), [("x", tr("끄기", "kill")), ("s", tr("느리게", "slow down")), ("f", tr("잠깐 멈추기", "pause it")), ("b", tr("끝나면 알림", "notify at end")), ("c", tr("명령 복사", "copy command"))]),
-        (tr("화면", "Screen"), [("+ -", tr("많이, 적게", "more, fewer")), ("n", tr("이름 숨기기", "hide names")), ("v", tr("글자 숨기기", "hide all text")), (tr("스페이스", "Space"), tr("화면 정지", "hold still")), ("q", tr("나가기", "quit"))])]
+        (tr("화면", "Screen"), [("+ -", tr("물고기 수", "more, fewer")), ("n", tr("이름 숨기기", "hide names")), ("v", tr("글자 숨기기", "hide all text")), (tr("스페이스", "Space"), tr("화면 정지", "hold still")), ("q", tr("나가기", "quit"))])]
 LEGEND = [(tr("몸집", "Size"), tr("메모리", "memory")), (tr("색", "Color"), "CPU"), (tr("깊이", "Depth"), tr("나이", "age")), (tr("떼", "School"), tr("같은 앱", "same app")),
-          (tr("해파리", "Jellyfish"), tr("시스템", "system")), (tr("달팽이", "Snail"), tr("셸", "shell")), (tr("게", "Crab"), tr("서버", "server")), (tr("고래", "Whale"), "Docker"),
+          (tr("해파리", "Jellyfish"), tr("시스템", "system")), (tr("달팽이", "Snail"), tr("셸", "shell")), (tr("게", "Crab"), tr("서버", "server")), (tr("고래", "Whale"), "Docker"), (tr("문어", "Octopus"), "AI"), (tr("해마", "Seahorse"), tr("데이터베이스", "database")),
           (tr("거북이", "Turtle"), tr("느리게 도는 것", "slowed down")), (tr("등불", "Lantern"), tr("고아", "orphan")), (tr("얼음", "Ice"), tr("멈춤", "stopped")), (tr("복어", "Puffer"), tr("디스크 기다림", "waits on disk")),
-          (tr("뼈", "Bones"), tr("좀비", "zombie")), (tr("알갱이", "Specks"), tr("인터넷", "network")), (tr("음표", "Note"), tr("소리 냄", "sound")), (tr("커피", "Coffee"), (tr("맥을 못 자게 함", "keeps Mac awake") if MAC else tr("못 자게 붙잡음", "keeps it awake"))), (tr("수면", "Surface"), tr("최근 CPU", "recent CPU")), (tr("모래", "Sand"), tr("디스크", "disk")), (tr("민달팽이", "Slug"), tr("고아 셸", "lost shell")), (tr("이끼", "Moss"), tr("하루 넘음", "over a day"))]
+          (tr("뼈", "Bones"), tr("좀비", "zombie")), (tr("알갱이", "Specks"), tr("인터넷", "network")), (tr("음표", "Note"), tr("소리 냄", "sound")), (tr("커피", "Coffee"), tr("절전을 막는 중", "prevents sleep")), (tr("수면", "Surface"), tr("최근 CPU", "recent CPU")), (tr("모래", "Sand"), tr("디스크", "disk")), (tr("민달팽이", "Slug"), tr("고아 셸", "lost shell")), (tr("이끼", "Moss"), tr("하루 넘음", "over a day"))]
 
+ALL = tr("모두 보기", "show all")            # The way back from "show only this"
+ABSENT = set() if MAC else {tr("알갱이", "Specks"), tr("음표", "Note"), tr("커피", "Coffee")} | ({tr("복어", "Puffer"), tr("뼈", "Bones")} if WINDOWS else set())        # What this system can never show
 
-TOPICS = [tr(*pair) for pair in (("바쁨", "busy"), ("고아", "orphan"), ("멈춤", "stopped"), ("좀비", "zombie"), ("메모리", "memory"), ("인터넷", "network"), ("디스크", "disk"), ("GPU", "GPU"), ("배터리", "battery"), ("마이크", "mic"), ("소리", "sound"), ("잠", "awake"), ("AI", "AI"))]
-HOLDS = {MIC: (tr("마이크 쓰는 중", "using the mic"), tuple("마이크 mic microphone".split())), SOUND: (tr("소리 내는 중", "playing sound"), tuple("소리 스피커 sound speaker".split())), AWAKE: ((tr("맥을 못 자게 함", "keeps Mac awake") if MAC else tr("못 자게 붙잡음", "keeps it awake")), tuple("잠 커피 awake sleep coffee".split()))}      # Description and search words
+TOPICS = [tr(*pair) for pair in (("바쁨", "busy"), ("서버", "server"), ("DB", "DB"), ("고아", "orphan"), ("멈춤", "stopped"), ("좀비", "zombie"), ("메모리", "memory"), ("인터넷", "network"), ("디스크", "disk"), ("GPU", "GPU"), ("배터리", "battery"), ("마이크", "mic"), ("소리", "sound"), ("잠", "awake"), ("AI", "AI"))]
+HOLDS = {MIC: (tr("마이크 쓰는 중", "using the mic"), tuple("마이크 mic microphone".split())), SOUND: (tr("소리 내는 중", "playing sound"), tuple("소리 스피커 sound speaker".split())), AWAKE: (tr("절전을 막는 중", "prevents sleep"), tuple("잠 커피 awake sleep coffee".split()))}      # Description and search words
 
 
 def plain(event):
@@ -78,6 +82,9 @@ def took(seconds: float) -> str:
 PAGES = {"5": "pageup", "6": "pagedown"}
 KEYS = {"A": "up", "B": "down", "C": "right", "D": "left", "Z": "backtab", "I": "here", "O": "away"}
 SEQUENCE = re.compile(r"\x1b(?:\[(<?[\d;]*)([A-Za-z~])|O([A-Z]))")
+ASK = "\x1b]11;?\a"                                          # What color is the background?
+TOLD = re.compile(r"\x1b\](?:11;rgba?:([\da-fA-F]+)/([\da-fA-F]+)/([\da-fA-F]+)[/\da-fA-F]*|1\d*;[^\x07\x1b]*)(?:\x07|\x1b\\)")
+TELLING = re.compile(r"\x1b\](1(1(;([rgba]{0,4}(:[\da-fA-F/]{0,30}\x1b?)?)?)?)?)?")           # The answer, cut off halfway. Its letters must never count as keys
 
 
 def parse_keys(data: str, final: bool = False) -> tuple[list, str]:
@@ -91,6 +98,13 @@ def parse_keys(data: str, final: bool = False) -> tuple[list, str]:
             data = data[end + 6:]
             continue
         if data[0] == "\x1b":
+            if m := TOLD.match(data):
+                data = data[m.end():]
+                if m[1]:
+                    events.append("light" if bright([int(v, 16) * 255 / (16 ** len(v) - 1) for v in m.groups()]) > 0.3 else "dark")
+                continue
+            if len(data) > 1 and TELLING.fullmatch(data):
+                return events, "" if final else data
             m = SEQUENCE.match(data)
             if m:
                 data = data[m.end():]
@@ -515,7 +529,9 @@ class App:
                 self.world.feed(event[1])
             return
         if self.bare:                                            # Any key comes back. A click only drops food there
-            return self.world.feed(event[1]) if isinstance(event, tuple) else self.view(False)
+            if not isinstance(event, tuple):
+                return self.view(False)
+            return None if self.world.chest(event[1], event[2] - self.top) else self.world.feed(event[1])
         if self.mode == "back":
             return self.key_back(event)
         if isinstance(event, tuple):
@@ -527,6 +543,10 @@ class App:
                 watching, self.mode = self.mode == "watch", "watch"
                 x, y = event[1], event[2] - self.top
                 found = self.world.at(x, y)
+                if self.world.chest(x, y) and found is None:     # The treasure chest opens even behind a crab. The selection stays
+                    return
+                if found is None and self.world.souvenir(x, y):
+                    return self.say(tr("오래 걸린 작업이 끝날 때마다 하나씩 놓여요. 큰 것은 10분 넘게 걸린 작업이에요", "One is left here each time a long job finishes. A big one took over 10 minutes"), 8)
                 if watching and found is None and 0 <= y < self.world.h and not self.selected:
                     self.world.feed(x)                           # Clicking empty water drops food
                 self.select(found)
@@ -746,7 +766,7 @@ class App:
         everyone, now = self.everyone(), time.time()
         apps = {p.pid for p in everyone if p.bundled}                  # Servers run by an app are the app's own business
         for p in everyone:
-            if p.uid != self.source.uid or p.system or p.zombie or not self.near(p.key):
+            if p.uid != self.source.uid or p.system or p.zombie or p.database or not self.near(p.key):        # A database is quiet for days and still needed
                 continue
             e = self.diary.entries.get(p.key)
             why = (p.trouble if p.orphan or p.stopped
@@ -805,10 +825,12 @@ class App:
         return max(family, key=lambda q: q.cpu).title if family else ""
 
     def warning(self, procs: list[Proc]) -> str:
-        """What would be noticed right after killing: a call or music cuts off, or the Mac can sleep again."""
-        holds = {hold for p in procs for q in [p, *self.family(p.key)] for hold in q.holds}
-        return (tr("지금 마이크를 쓰는 중이에요. 통화나 녹음이 끊겨요", "It's using the mic. A call or recording would be cut off") if MIC in holds else tr("지금 소리를 내는 중이에요", "It's playing sound right now") if SOUND in holds
-                else tr("맥이 잠들지 않게 붙잡는 중이에요. 끄면 잠들 수 있어요", "It's keeping the Mac awake. Without it the Mac may sleep") if AWAKE in holds else "")
+        """What would be noticed right after killing: a call or music cuts off, or the computer can sleep again."""
+        family = [q for p in procs for q in [p, *self.family(p.key)]]
+        holds, bases = {hold for q in family for hold in q.holds}, list(dict.fromkeys(q.title for q in family if q.database))
+        return (tr(f"{fit(', '.join(bases), 24)}: 데이터베이스예요. 쓰던 프로그램에 오류가 날 수 있어요", f"{fit(', '.join(bases), 24)} is a database. Programs using it may fail") if bases else
+                tr("지금 마이크를 쓰는 중이에요. 통화나 녹음이 끊겨요", "It's using the mic. A call or recording would be cut off") if MIC in holds else tr("지금 소리를 내는 중이에요", "It's playing sound right now") if SOUND in holds
+                else tr("컴퓨터의 절전을 막는 중이에요. 끄면 잠들 수 있어요", "It's keeping the computer awake. Without it the computer may sleep") if AWAKE in holds else "")
 
     def basketful(self) -> list[Proc]:
         return [p for name, why, ps in self.catch() if (name, why) in self.basket for p in ps]
@@ -993,7 +1015,9 @@ class App:
     def measure(self, p: Proc, q: str) -> tuple[str, float]:
         """When searching by network, disk, gpu, battery, memory or busy: (text, amount) this one uses. Empty if it is another word or nothing is used."""
         gain, toil = self.world.gains.get(p.school), self.world.toiled.get(p.key)
-        return ((traffic(p.net), sum(p.net)) if p.online and says(q, "인터넷", "internet", "network") else
+        return ((ago(time.time() - p.start) + tr("째", ""), -p.ports[0]) if p.server and says(q, "서버", "server") or p.ports and says(q, "포트", "port") else
+                (tr("데이터베이스", "database"), p.mb) if p.database and says(q, "db", "데이터베이스", "database") else
+                (traffic(p.net), sum(p.net)) if p.online and says(q, "인터넷", "internet", "network") else
                 (digging(p.disk), sum(p.disk)) if max(p.disk) >= 5e5 and says(q, "디스크", "disk") else
                 (f"{p.gpu:.0f}%", p.gpu) if p.gpu >= 3 and says(q, "그래픽", "gpu", "graphics") else
                 (f"{p.watts:.2f}W", p.watts) if p.watts >= 0.02 and says(q, "전력", "배터리", "power", "battery") else
@@ -1087,10 +1111,10 @@ class App:
         return y
 
     def hints(self, *keys: tuple[str, str], lead: str = "", indent: int = 2) -> list:
-        """The hints on the last row. Keys bright, actions dim, and clickable. When short of room, the longest goes first, but the first, the last and help always stay."""
+        """The hints on the last row. Keys bright, actions dim, and clickable. When short of room, the longest goes first, but the first, the last, help and the way back always stay."""
         keys, room = list(keys), self.cols - 4 - indent - (width(lead) + 3 if lead else 0)
         while keys and sum(width(k + w) + 4 for k, w in keys) - 3 > room:
-            spare = [i for i, (key, _) in enumerate(keys) if 0 < i < len(keys) - 1 and key != "?"]
+            spare = [i for i, (key, word) in enumerate(keys) if 0 < i < len(keys) - 1 and key != "?" and word != ALL]
             keys.pop(max(spare, key=lambda i: (width("".join(keys[i])), i)) if spare else max(0, len(keys) - 2))
         parts = [(" " * indent + (lead + "   " if lead else ""), GRAY)]
         for i, (key, word) in enumerate(keys):
@@ -1165,7 +1189,7 @@ class App:
         c = self.world.creatures.get(self.selected)
         keys = [("/", tr("찾기", "find")), ("o", tr("이것만 보기", "show only this")), ("w", tr("왜 느릴까", "why is it slow?")), ("x", tr("끄기", "kill")), ("?", tr("도움말", "help")), ("q", tr("나가기", "quit"))]
         if self.only:
-            keys[:2] = [("Esc", tr("모두 보기", "show all")), ("o", tr("다른 것만 보기", "show only another")), ("b", tr("알림 끄기", "don't notify") if self.only.bell else tr("끝나면 알림", "notify me") if self.only.run else tr("켜지면 알림", "notify on start")), ("/", tr("찾기", "find"))]
+            keys[:2] = [("Esc", ALL), ("o", tr("다른 것만 보기", "show only another")), ("b", tr("알림 끄기", "don't notify") if self.only.bell else tr("끝나면 알림", "notify me") if self.only.run else tr("켜지면 알림", "notify on start")), ("/", tr("찾기", "find"))]
             if not self.only.keys:                               # Nothing here to kill yet
                 keys.remove(("x", tr("끄기", "kill")))
         if c:
@@ -1178,17 +1202,17 @@ class App:
             if up and up.app != p.app:
                 facts.insert(-2, tr(f"부모 {fit(up.title, 16)}", f"parent {fit(up.title, 16)}"))
             if p.slow and c.look[0] != "jelly":
-                facts.insert(0, tr("느리게 해 둠", "slowed by you") if p.key in self.slowed else (tr("macOS가 늦춰 둠", "slowed by macOS") if MAC else tr("뒤로 밀려나 있음", "low priority")))
+                facts.insert(0, tr("느리게 해 둠", "slowed by you") if p.key in self.slowed else (tr("macOS가 늦춰 둠", "slowed by macOS") if MAC else tr("우선순위 낮음", "low priority")))
             if p.key in self.world.bells:
                 facts.insert(0, tr("일 마치면 알림", "notify me") if p.agent else tr("끝나면 알림", "notify me"))
             if c.gain:
                 facts.insert(0, tr(f"1분 사이 메모리 +{size(c.gain)}", f"memory +{size(c.gain)} in a minute"))
-            facts[0:0] = [HOLDS[hold][0] for hold in c.holds]
+            facts[0:0] = [HOLDS[hold][0] for hold in c.holds] + [tr("데이터베이스", "database")] * p.database
             if c.key == self.world.porter():
                 facts.insert(0, tr("컨테이너 ", "containers ") + ", ".join(fit(name, 14) + (f"({how})" if how else "") for name, how in self.world.boxes[:4])
                              + (tr(f" 외 {len(self.world.boxes) - 4}개", f" and {len(self.world.boxes) - 4} more") if len(self.world.boxes) > 4 else ""))
-            if p.agent and p.pid in self.minds():
-                facts[0:0] = self.minds()[p.pid].facts()
+            if p.agent:
+                facts[0:0] = self.thoughts(c)
             if p.online:
                 facts.insert(bool(state), tr("인터넷 ", "network ") + " ".join(sign + speed(rate) for sign, rate in zip("↓↑", p.net) if rate >= 1000))
             if max(p.disk) >= 1e6:
@@ -1211,7 +1235,7 @@ class App:
                 keys[:0] = [("x", tr("강제로 끄기", "force kill") if c.key in self.escaped else tr("끄기", "kill")), ("s", tr("원래 속도로", "full speed") if p.slow else tr("느리게", "slow down")),
                             *[("f", tr("이어서 하기", "go on"))] * p.stopped,
                             ("b", tr("알림 끄기", "don't notify") if p.key in self.world.bells else tr("일 마치면 알림", "notify me") if p.agent else tr("끝나면 알림", "notify me"))]
-            keys.insert(-2, ("o", tr("모두 보기", "show all") if self.topmost(c) else tr("이것만 보기", "show only this")))
+            keys.insert(-2, ("o", ALL if self.topmost(c) else tr("이것만 보기", "show only this")))
         else:
             prompt = [("❯ ", GRAY), (tr("방향키나 마우스로 물고기를 골라 보세요", "Pick a fish with the arrow keys or the mouse"), FAINT)]
             if self.only and self.only.waiting:
@@ -1307,8 +1331,12 @@ class App:
             lines.append([(tr("  끌 수 있는 것이 없어요", "  Nothing here can be killed"), GRAY)])
         lines += [[]] * (show + 3 - len(lines))
         if groups:                                               # A name alone isn't enough, so show the command too
-            p = groups[self.cursor][2][0]
-            lines[-1] = [("  " + fit(homely(p.args or p.path), self.cols - 6), FAINT)]
+            ps = groups[self.cursor][2]
+            kids = {q.key: q.title for p in ps for q in self.family(p.key) if q not in ps}
+            names = [name for name, _ in Counter(kids.values()).most_common() if name not in {p.title for p in ps}]
+            along = tr(f"같이 꺼질 수 있는 것 {len(kids)}마리: {', '.join(names)}", f"{len(kids)} may go with it: {', '.join(names)}") if names else ""
+            command = fit(homely(ps[0].args or ps[0].path), max((self.cols - 6) // 3, self.cols - 9 - width(along)) if along else self.cols - 6)        # The names matter more than the end of a long command
+            lines[-1] = [("  " + command, FAINT), (fit("   " + along, self.cols - 6 - width(command)) if along else "", GRAY)]
         chosen = self.basketful()
         keys = [("Enter", tr("끄기", "kill")), (tr("스페이스", "Space"), tr("여럿 고르기", "pick several"))] * bool(groups) + [("/", tr("찾기", "find"))] + [("a", tr("꺼도 될 만한 것 모두", "all likely ones"))] * bool(odd) + [("Esc", tr("닫기", "close"))]
         lines.append(self.hints(*keys, lead=tr(f"프로세스 {len(chosen)}개", f"{len(chosen)} process" + "es" * (len(chosen) > 1)) if chosen else ""))
@@ -1421,12 +1449,12 @@ class App:
         else:
             keys = table([k for _, rows in HELP for k in rows])
         if self.pictures:
-            y = self.foot(canvas, [*keys, *[[], [(tr("깊을수록 오래됨 · 이끼는 하루 넘음 · 수면은 최근 CPU · 모래는 디스크", "Deeper = older · moss = over a day · surface = recent CPU · sand = disk"), FAINT)]] * self.airy])
+            y = self.foot(canvas, [*keys, *[[], [(tr("깊이 있을수록 켠 지 오래됐어요 · 이끼는 하루 넘은 것 · 수면은 최근 CPU · 모래 높이는 디스크가 찬 정도", "Deeper has run longer · moss means over a day · the surface is recent CPU · the sand is how full the disk is") if self.cols >= 112 else tr("깊을수록 오래됨 · 이끼는 하루 넘음 · 수면은 최근 CPU · 모래는 디스크", "Deeper = older · moss = over a day · surface = recent CPU · sand = disk"), FAINT)]] * self.airy])
             if self.guide is None or (self.guide.w, self.guide.h) != (self.cols, y - self.top):
-                self.guide = Guide(self.cols, y - self.top)
+                self.guide = Guide(self.cols, y - self.top, self.demo)
             self.guide.show(canvas, self.top)
             return y
-        lines, legend = keys, table(LEGEND)
+        lines, legend = keys, table([row for row in LEGEND if self.demo or row[0] not in ABSENT])
         return self.foot(canvas, lines + ([[], *legend] if len(lines) + len(legend) + 6 <= self.rows else []))
 
     def foot_diary(self, canvas: Canvas) -> int:
@@ -1465,8 +1493,18 @@ class App:
             if not p.agent:
                 return ""
             mind = self.minds().get(p.pid)
-            return (tr("일하는 중", "working") if self.at_work(p.pid) else tr("쉬는 중", "idle")) + (tr(f" · 문맥 {mind.left:.0f}%", f" · {mind.left:.0f}% context") if mind and mind.left is not None and self.cols >= 80 else "")
+            return (tr("일하는 중", "working") if self.at_work(p.pid) else tr("쉬는 중", "idle")) + (tr(f" · context {mind.left:.0f}%", f" · {mind.left:.0f}% context") if mind and mind.left is not None and self.cols >= 80 else "")
         return self.measure(p, q)[0]
+
+    def thoughts(self, c) -> list[str]:
+        """An AI's context left and limits. A leader stands for its school, so it gives the context of each one, oldest first."""
+        minds, school = self.minds(), self.world.school(c.proc)
+        family = [c.proc] if c.boss is not None or c.mates < 2 else sorted((p for p in self.world.sample.procs if p.agent and self.world.school(p) == school), key=lambda p: p.start)
+        known = [minds[p.pid] for p in family if p.pid in minds]
+        if len(known) < 2:
+            return known[0].facts() if known else []
+        lefts, newest = [f"{m.left:.0f}%" for m in known if m.left is not None], max(known, key=lambda m: m.limits)       # They share one limit, and it only goes up until it resets
+        return ([tr(f"context {', '.join(lefts)} 남음", f"{', '.join(lefts)} context left")] if lefts else []) + newest.facts()[newest.left is not None:]
 
     def minds(self) -> dict:
         """Context left and limits for each AI. Not recorded for past times."""
@@ -1507,8 +1545,8 @@ class App:
         room, now = min(self.cols - 6, 92), time.time()
         heads = tr(" CPU   메모리", " CPU   memory") + (tr("       켠 지     PID", "         age     PID") if wide else "")
         title, note = tr(f"  {sum(len(ps) for _, ps in rows)}마리", f"  {sum(len(ps) for _, ps in rows)} fish"), tr(". 안쪽이 자식이에요", ". Children are indented")
-        title += note if width(tr("가계도", "Family tree") + title + note + heads) <= room else ""
-        lines: list = [[(tr("가계도", "Family tree"), HOT), (title + " " * (room + 2 - width(tr("가계도", "Family tree") + title + heads)), GRAY), (heads, FAINT)]]
+        title += note if width(tr("프로세스 트리", "Family tree") + title + note + heads) <= room else ""
+        lines: list = [[(tr("프로세스 트리", "Family tree"), HOT), (title + " " * (room + 2 - width(tr("프로세스 트리", "Family tree") + title + heads)), GRAY), (heads, FAINT)]]
         for i, (depth, ps) in enumerate(rows[first:first + show], first):
             on, p, cpu = i == self.cursor, ps[0], sum(p.cpu for p in ps)
             right = f"{cpu:>4.0f}%  {size(sum(p.mb for p in ps)):>7}"
@@ -1546,17 +1584,41 @@ class App:
         return self.foot(canvas, lines)
 
 
-def run(app: App, sampler: Sampler, fps: float, mouse: bool = True) -> None:
+def lit(theme: str) -> bool:
+    """Whether the background is light, as far as can be known without asking. Some terminals leave a note such as 0;15 (text;background)."""
+    back = os.environ.get("COLORFGBG", "").rpartition(";")[2]
+    return theme == "light" or theme == "auto" and back in ("7", "15")
+
+
+def run(app: App, sampler: Sampler, fps: float, mouse: bool = True, theme: str = "dark") -> None:
     def stop(*_args) -> None:
         app.cut = True
         raise KeyboardInterrupt
 
     guard(stop)
-    painter = Painter()
+    painter = Painter(lit(theme))
+    asks = theme == "auto" and not WINDOWS and os.environ.get("TERM") not in ("linux", "dumb")
     app.resample = sampler.wake.set
     sampler.start()
     with (Console if WINDOWS else Terminal)(mouse) as term:
         waiting, last, news = "", time.monotonic(), True
+
+        def ask() -> None:                                       # The answer comes among the keys, so nothing waits for it. A terminal that never answered isn't asked again
+            if asks and not term.due:
+                term.due = time.monotonic() + 1
+                term.write(ASK)
+
+        def take(events: list) -> None:
+            for event in events:
+                if event in ("light", "dark"):
+                    term.due = 0.0
+                    painter.tint(event == "light")
+                    continue
+                if event == "here":                              # The theme may have changed while another window was in front
+                    ask()
+                app.key(event)
+
+        ask()
         while not app.quit:
             size = window()
             news = news or size != (app.cols, app.rows)          # something to show even while held still
@@ -1597,16 +1659,14 @@ def run(app: App, sampler: Sampler, fps: float, mouse: bool = True) -> None:
                         return                                   # The terminal has closed
                     events, waiting = parse_keys(waiting + data)
                     news = news or bool(events)
-                    for event in events:
-                        app.key(event)
+                    take(events)
                 elif waiting:
-                    events, waiting = parse_keys(waiting, final=not waiting.startswith("\x1b[200~"))
+                    events, waiting = parse_keys(waiting, final=not waiting.startswith(("\x1b[200~", "\x1b]1")) and time.monotonic() > term.due)      # A lone Esc may be where the answer was cut
                     news = news or bool(events)
-                    for event in events:
-                        app.key(event)
+                    take(events)
 
 
-def photo(source, cols: int, rows: int, demo: bool, only: list = []) -> str:
+def photo(source, cols: int, rows: int, demo: bool, only: list = [], light: bool = False) -> str:
     """One picture of the aquarium now. Text only, so it makes a nice greeting when a terminal opens."""
     app = App(source, cols, rows + 3, demo=demo)
     app.narrow(only)
@@ -1614,7 +1674,7 @@ def photo(source, cols: int, rows: int, demo: bool, only: list = []) -> str:
     app.receive(sample)
     for _ in range(20):                                          # Time for fish to turn and bubbles to rise
         app.tick(0.1)
-    return still(app.draw(), app.top - 1, app.top + app.world.h)
+    return still(app.draw(), app.top - 1, app.top + app.world.h, light)
 
 
 def spell(source, demo: bool) -> str:
@@ -1651,25 +1711,54 @@ def kept(name: str) -> Path:
     return (Path(data) if os.path.isabs(data) else Path.home() / ".local" / "share") / "bowltop" / name
 
 
-def build(source: Path, made: Path, *tool: str) -> bool:
-    """Builds again if the source changed. The times of installed files can't be trusted, so compare the contents."""
-    parts = sorted(p for p in source.parent.iterdir() if p.suffix in (".c", ".h", ".swift"))
-    mark, now = made.with_name(made.name + ".sum"), hashlib.sha256(b"".join(p.read_bytes() for p in parts)).hexdigest()
-    if made.exists() and mark.exists() and mark.read_text("utf-8") == now:
+def stamp(source: Path) -> str:
+    """Tells one version of the source from another. The times of installed files can't be trusted, so the contents are read."""
+    return hashlib.sha256(b"".join(p.read_bytes() for p in sorted(source.parent.iterdir()) if p.suffix in (".c", ".h", ".swift"))).hexdigest()
+
+
+def current(source: Path, made: Path) -> bool:
+    """Whether what was built came from this very source."""
+    mark = made.with_name(made.name + ".sum")
+    return made.exists() and mark.exists() and mark.read_text("utf-8") == stamp(source)
+
+
+def compiler() -> str:
+    return "clang" if MAC else next(filter(shutil.which, ("cc", "gcc", "clang")), "cc")
+
+
+def renew() -> None:
+    """After an upgrade, builds the status line aquarium again, or the old one would stay for good. Only if it was built before. Quiet: if it fails, the old one keeps working."""
+    try:
+        source, made = Path(__file__).resolve().parent / "line" / "line.c", kept("bowltop-line")
+        if WINDOWS or not made.exists() or current(source, made):
+            return
+        if MAC and subprocess.run(["xcode-select", "-p"], capture_output=True).returncode:       # Without the tools, clang is only a window asking to install them
+            return
+        build(source, made, compiler(), "-O2", quiet=True)
+    except (OSError, RuntimeError, ValueError):                  # RuntimeError: no home folder
+        pass
+
+
+def build(source: Path, made: Path, *tool: str, quiet: bool = False) -> bool:
+    """Builds again if the source changed."""
+    say = (lambda *_, **__: None) if quiet else print
+    if current(source, made):
         return True
     if not shutil.which(tool[0]):
-        print(tr("만들 도구가 없어요. xcode-select --install 뒤에 다시 해 주세요", "The build tools are missing. Run xcode-select --install and try again") if MAC else
-              tr("C 컴파일러가 없어요. gcc를 설치하고 다시 해 주세요 (우분투는 sudo apt install gcc, 페도라는 sudo dnf install gcc)", "There's no C compiler. Install gcc and try again (sudo apt install gcc on Ubuntu, sudo dnf install gcc on Fedora)"), file=sys.stderr)
+        say(tr("만들 도구가 없어요. xcode-select --install 뒤에 다시 해 주세요", "The build tools are missing. Run xcode-select --install and try again") if MAC else
+            tr("C 컴파일러가 없어요. gcc를 설치하고 다시 해 주세요 (우분투는 sudo apt install gcc, 페도라는 sudo dnf install gcc)", "There's no C compiler. Install gcc and try again (sudo apt install gcc on Ubuntu, sudo dnf install gcc on Fedora)"), file=sys.stderr)
         return False
-    print(tr("작은 어항을 만드는 중…", "Building the little aquarium…"))
+    say(tr("작은 어항을 만드는 중…", "Building the little aquarium…"))
     made.parent.mkdir(parents=True, exist_ok=True)
-    rough = made.with_name(made.name + ".new")                # Swapped in only once it is finished, so a running one isn't overwritten
-    done = subprocess.run([*tool, str(source), "-o", str(rough), *(["-lm"] if source.suffix == ".c" else [])], capture_output=True, text=True)
+    rough = made.with_name(f"{made.name}.{os.getpid()}.new")     # Swapped in only once it is finished, so a running one isn't overwritten
+    now = stamp(source)
+    done = subprocess.run([*tool, str(source), "-o", str(rough), *(["-lm"] if source.suffix == ".c" else [])], capture_output=True, text=True, stdin=subprocess.DEVNULL)
     if done.returncode:
-        print(tr("만들지 못했어요\n", "The build failed\n") + done.stderr[-600:], file=sys.stderr)
+        rough.unlink(missing_ok=True)
+        say(tr("만들지 못했어요\n", "The build failed\n") + done.stderr[-600:], file=sys.stderr)
         return False
     rough.replace(made)
-    mark.write_text(now, "utf-8")
+    made.with_name(made.name + ".sum").write_text(now, "utf-8")
     return True
 
 
@@ -1686,7 +1775,7 @@ def line(who: str, how: str) -> int:
     """Puts a two-line aquarium in an AI's status line (on) or takes it out (off). Another status line already there is left alone."""
     folder = Path(__file__).resolve().parent / "line"
     if os.path.expanduser("~") == "~":
-        print(tr("집 폴더를 알 수 없어요. HOME을 정하고 다시 해 주세요", "Can't tell where your home folder is. Set HOME and try again"), file=sys.stderr)
+        print(tr("홈 폴더를 알 수 없어요. HOME을 정하고 다시 해 주세요", "Can't tell where your home folder is. Set HOME and try again"), file=sys.stderr)
         return 1
     name, page, more = homes()[who]
     made = kept("bowltop-line")
@@ -1715,7 +1804,7 @@ def line(who: str, how: str) -> int:
         if not place and place is not settings:
             del settings["ui"]
     else:
-        if not build(folder / "line.c", made, "clang" if MAC else next(filter(shutil.which, ("cc", "gcc", "clang")), "cc"), "-O2"):
+        if not build(folder / "line.c", made, compiler(), "-O2"):
             return 1
         place["statusLine"] = {"type": "command", "command": shlex.quote(str(made)) + ("" if KOREAN else " en"), **more}
     page = page.resolve()                                   # Even if the settings file is a link to somewhere else, the link stays
@@ -1733,6 +1822,8 @@ def line(who: str, how: str) -> int:
         return 1
     print(tr(f"{name} 상태 줄에서 어항을 뺐어요", f"Took the aquarium out of the {name} status line") if how == "off" else
           tr(f"{name} 상태 줄에 어항을 넣었어요. 빼려면 --line {who} off", f"Put the aquarium in the {name} status line. To remove it: --line {who} off"))
+    if how == "on" and who == "claude":                         # The aquarium doesn't show up here, so say where to look
+        print(tr("이 창이 아니라 Claude Code의 입력칸 아래에 나와요. 열려 있던 창에도 나와요", "Look below the input box in Claude Code, not here. It shows up in windows already open too"))
     return 0
 
 
@@ -1744,7 +1835,8 @@ def bar() -> int:
         print(tr("메뉴 막대 어항은 macOS에서만 돼요", "The menu bar aquarium only works on macOS"), file=sys.stderr)
         return 1
     if subprocess.run(["pgrep", "-U", str(os.getuid()), "-f", f"^{re.escape(str(made))}"], capture_output=True).returncode == 0:
-        print(tr("이미 메뉴 막대에 있어요. 치우려면 눌러서 '메뉴 막대에서 치우기'", "It's already in the menu bar. To remove it, click it and choose 'Remove from menu bar'"))
+        print(tr("이미 메뉴 막대에 있어요. 치우려면 눌러서 '메뉴 막대에서 치우기'", "It's already in the menu bar. To remove it, click it and choose 'Remove from menu bar'") if current(source, made) else
+              tr("메뉴 막대에 있는 것은 옛 버전이에요. 눌러서 '메뉴 막대에서 치우기'를 고른 뒤 --bar를 다시 실행하세요", "The one in the menu bar is an older version. Click it, choose 'Remove from menu bar', then run --bar again"))
         return 0
     if not build(source, made, "swiftc", "-O"):
         return 1
@@ -1761,19 +1853,20 @@ def main() -> int:
     ap = argparse.ArgumentParser(prog="bowltop", description=tr("지금 돌아가는 프로그램이 물고기로 헤엄치는 터미널 어항", "A terminal aquarium where your running programs swim as fish"))
     ap.add_argument("--demo", action="store_true", help=tr("가짜 프로세스로 연습 (꺼도 아무 일 없음)", "practice with fake processes (killing them does nothing)"))
     ap.add_argument("--only", metavar=tr("이름", "NAME"), help=tr("이 프로그램과 그 아래에서 도는 것만 본다. 아직 안 켜졌으면 기다린다. 쉼표로 여럿 (예: --only claude,node)", "show only this program and what runs under it. Waits if it isn't running yet. Commas for several (e.g. --only claude,node)"))
-    ap.add_argument("--fps", type=float, default=15, help=tr("초당 그림 수 (기본 15)", "frames per second (default 15)"))
+    ap.add_argument("--fps", type=float, default=15, help=tr("초당 프레임 수 (기본 15)", "frames per second (default 15)"))
     ap.add_argument("--dots", choices=("auto", "solid", "sixth", "quarter", "braille"), default="auto",
                     help=tr("점을 그리는 방법. Ghostty는 solid, iTerm은 sixth, 다른 터미널은 quarter가 맞고, 물고기가 깨져 보이면 braille", "how to draw dots. solid suits Ghostty, sixth iTerm, quarter any other terminal. Use braille if the fish look broken"))
+    ap.add_argument("--theme", choices=("auto", "light", "dark"), default="auto", help=tr("터미널 배경. 글자가 흐려서 안 보이면 light나 dark로 정한다", "the terminal's background. Set light or dark if the text is hard to read"))
     ap.add_argument("--every", type=float, default=2, help=tr("프로세스를 다시 읽는 간격, 초 (기본 2)", "seconds between readings (default 2)"))
     ap.add_argument("--saver", action="store_true", help=tr("화면 보호기. 글자 없이 물고기만 보이고, 무엇이든 누르면 끝난다", "screen saver. Fish only, no text. Any key ends it"))
-    ap.add_argument("--no-mouse", action="store_true", help=tr("마우스를 쓰지 않는다. 터미널의 글자를 끌어서 고를 때", "leave the mouse alone, so you can select text in the terminal"))
+    ap.add_argument("--no-mouse", action="store_true", help=tr("마우스를 쓰지 않는다. 터미널의 글자를 드래그해서 선택할 때", "leave the mouse alone, so you can select text in the terminal"))
     ap.add_argument("--bar", action="store_true", help=tr("메뉴 막대에 작은 어항을 띄운다 (macOS)", "put a little aquarium in the menu bar (macOS)"))
     ap.add_argument("--line", nargs="+", metavar="AI", help=tr("AI의 상태 줄에 두 줄짜리 어항을 넣는다. claude, agy, copilot, qwen 가운데 하나. 뒤에 off를 붙이면 뺀다 (macOS, 리눅스)", "put a two-line aquarium in the status line of claude, agy, copilot or qwen. Add off to take it out (macOS, Linux)"))
     ap.add_argument("--claude", nargs="?", const="on", choices=("on", "off"), help=argparse.SUPPRESS)        # The old name. The same as --line claude
     ap.add_argument("--why", action="store_true", help=tr("왜 느린지 글로만 알려 주고 끝낸다", "just say in words why things are slow, then exit"))
     ap.add_argument("--photo", action="store_true", help=tr("헤엄치는 대신 지금 모습 한 장만 찍고 끝낸다", "print one still picture and exit"))
     ap.add_argument("--version", action="version", version=f"bowltop {VERSION}", help=tr("버전을 알려 주고 끝낸다", "print the version and exit"))
-    ap.add_argument("--lang", choices=("ko", "en"), help=tr("화면의 말. 안 적으면 시스템 언어를 따른다", "language of the screen. Follows the system language by default"))
+    ap.add_argument("--lang", choices=("ko", "en"), help=tr("화면 언어. 안 적으면 시스템 언어를 따른다", "language of the screen. Follows the system language by default"))
     args = ap.parse_args()
     if args.dots != "auto":
         dots.use({"solid": dots.SOLID, "sixth": dots.SIXTH, "quarter": dots.QUARTER, "braille": dots.BRAILLE}[args.dots])
@@ -1791,7 +1884,7 @@ def main() -> int:
         return tell(lambda: spell(source, args.demo))
     if args.photo:
         cols, rows = window()
-        return tell(lambda: photo(source, max(MIN_COLS, cols), max(MIN_ROWS, min(rows - 2, 22)), args.demo, parse(args.only or "")))
+        return tell(lambda: photo(source, max(MIN_COLS, cols), max(MIN_ROWS, min(rows - 2, 22)), args.demo, parse(args.only or ""), lit(args.theme)))
     if not (sys.stdin.isatty() and sys.stdout.isatty()):
         where = tr("터미널에서 직접 실행하세요", "run this in a terminal") + (tr(". Git Bash에서는 앞에 winpty를 붙이세요", ". In Git Bash, put winpty in front") if WINDOWS else "")
         if len(sys.argv) > 1:
@@ -1806,8 +1899,10 @@ def main() -> int:
         app.view(True)
     if not args.demo:
         source.watch_net()
+        if not (Path(__file__).resolve().parent.parent / ".git").exists():       # A copy being worked on must not replace the one in use
+            threading.Thread(target=renew, daemon=True).start()
     try:
-        run(app, Sampler(source, max(0.5, min(args.every, 3600))), max(1, min(60, args.fps)), not args.no_mouse)
+        run(app, Sampler(source, max(0.5, min(args.every, 3600))), max(1, min(60, args.fps)), not args.no_mouse, args.theme)
     except KeyboardInterrupt:
         pass
     except BaseException:                                        # Even if the aquarium crashes, don't leave other programs paused

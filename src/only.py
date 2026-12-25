@@ -152,6 +152,7 @@ class Only:
         self.seen = {w: now for w in wants if w.key}        # When the picked one was last seen
         self.up: dict[int, int] = {}                # Who is whose parent in this scope
         self.groups: set = set()
+        self.outside: set = set()                   # What was already running outside this scope. It never belongs to it
         self.run: Run | None = None                 # The run going on now
         self.done: Run | None = None                # The run that just ended
         self.runs: deque = deque(maxlen=20)         # Runs watched from start to end
@@ -224,13 +225,14 @@ class Only:
             elif want in before:
                 came.append((want, min(found, key=lambda p: (p.start, p.pid))))
         # What once came in stays even if its parent ends first. Ones that lost their parent between samples are recognized by group number
-        tops += [p for p in procs if p.key in self.keys or p.ppid <= 1 and p.pgid > 1 and p.pgid in self.groups]
+        tops += [p for p in procs if p.key in self.keys or p.ppid <= 1 and p.pgid > 1 and p.pgid in self.groups and p.key not in self.outside]        # A browser shares its group with its helpers, so showing one helper must not bring the browser in
         tree = Tree(procs, owners)
         inside = tree.below(tops)
         pids = {p.pid for p in inside.values()}
         self.tops = {p.key for p in tops if tree.up[p.pid] not in pids}
         self.up = {pid: tree.up[pid] for pid in pids}
         self.keys, self.groups = set(inside), {p.pgid for p in inside.values()}
+        self.outside = {p.key for p in procs} - self.keys
         self.ever |= self.keys
         self.done = self.time(list(inside.values()), now)
         return came

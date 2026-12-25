@@ -1,4 +1,4 @@
-"""Things that sit on the floor only at certain times of year. Decided by the date alone."""
+"""Things that sit on the floor. A treasure chest, and at certain times of year something else in its place. Decided by the date alone."""
 from __future__ import annotations
 
 from functools import lru_cache
@@ -8,6 +8,7 @@ from .draw import ACCENT, LAMP, ink
 from .fish import grid
 
 PINE, WOOD, RED, ROSE, LEAFY = map(ink, ("5F8A6B", "8A7258", "D2694F", "E7A08C", "6E8F5E"))
+CHEST, BAND, DARK = map(ink, ("9A6B48", "C9A86A", "4A3A30"))
 
 # A character cell (2 by 4 dots) holds at most two colors. Small features (lights, eyes) get their own color only in fully filled cells
 THINGS = {
@@ -25,9 +26,19 @@ THINGS = {
                "..rryyrr..", ".rrrrrrrr.", "rrrryyrrrr", "rrryyyyrrr",
                "rrryyyyrrr", "rrrryyrrrr", "rrrrrrrrrr", ".rrrrrrrr."],
               {"r": RED, "y": LAMP}),
+    "보물상자": (["..oommoommoo..", "..oommoommoo..", "oooommoommoooo", "oooommoommoooo",
+               "ddddddyydddddd", "ddddddyydddddd", "oooommyymmoooo", "oooommyymmoooo",
+               "oooommoommoooo", "oooommoommoooo", "oooommoommoooo", "oooommoommoooo"],
+              {"o": CHEST, "m": BAND, "y": LAMP, "d": DARK}),
+    "열린 상자": (["..oommoommoo..", "..oommoommoo..", "dddddddddddddd", "dddddddddddddd",
+               "..yyyyyyyyyy..", "..yyyyyyyyyy..", "yyyyyyyyyyyyyy", "yyyyyyyyyyyyyy",
+               "oooommyymmoooo", "oooommyymmoooo", "oooommoommoooo", "oooommoommoooo",
+               "oooommoommoooo", "oooommoommoooo", "oooommoommoooo", "oooommoommoooo"],
+              {"o": CHEST, "m": BAND, "y": LAMP, "d": DARK}),
 }
+CHESTS = "보물상자", "열린 상자"                                               # Closed, and after a click
 BULBS = {"a": (ACCENT, LAMP), "b": (LAMP, ROSE), "c": (ROSE, ACCENT)}      # Lights on the tree. They slowly take turns
-SMALL = "abcy"                                                             # What goes on top of the main color
+SMALL = "abcydm"                                                           # What goes on top of the main color
 
 
 BOXES = (RED, LAMP), (ink("6F8FB8"), ink("DCE3EC")), (LAMP, RED), (ink("DCE3EC"), RED), (PINE, LAMP)       # Box, ribbon
@@ -51,23 +62,26 @@ def box(kind: int, big: bool, x: int, y: int) -> list[tuple]:
 
 
 SHELLS = ROSE, ink("B9A7CF"), ink("D9CDB8")
-SMALL_SHELL = ["..####..", ".######.", "########", "#......#", "########", ".######."]
-CLAM = ["....######....", "..##########..", ".############.", ".##........##.",
-        "......pp......", "##....pp....##", "##############", ".############."]
+RIBS = ink("DDB8AB"), ink("D3C6E0"), ink("EFE8DA")
+# Ribs in two colors make it a shell. As a plain block with a pearl it looked like a drawer
+SMALL_SHELL = ["..pp##pp..", "..pp##pp..", "##pp##pp##", "##pp##pp##", "..######..", "..######.."]
+CLAM = ["....##pp##....", "....##pp##....", "..pp##pp##pp..", "..pp##pp##pp..", "##pp##pp##pp##",
+        "##pp##pp##pp##", "##pp##pp##pp##", "##pp##pp##pp##", "..##########..", "..##########.."]
 
 
 @dots.redraw
 @lru_cache(maxsize=32)
 def shell(kind: int, big: bool, x: int, y: int) -> list[tuple]:
-    """A shell in the same form as box. The big one holds a pearl."""
+    """A shell in the same form as box, big for a longer job."""
+    kind = 0 if big else kind % len(SHELLS)
     rows = CLAM if big else SMALL_SHELL
     top = dots.TALL * (y + 1) - len(rows)
     spots = lambda want: grid([(2 * x + i, top + j) for j, row in enumerate(rows) for i, c in enumerate(row) if c in want])
-    return [(spots("#p"), ink("C48A80") if big else SHELLS[kind % len(SHELLS)], {(i, j): bits for i, j, bits in spots("p")}, ink("F4EFE6") if big else "")]
+    return [(spots("#p"), ink("C48A80") if big else SHELLS[kind], {(i, j): bits for i, j, bits in spots("p")}, RIBS[kind])]
 
 
 def season(month: int, day: int) -> str:
-    return "나무" if month == 12 and 15 <= day <= 27 else "복주머니" if (month, day) == (12, 31) or month == 1 and day <= 3 else "호박" if month == 10 and day >= 25 else ""
+    return "나무" if month == 12 and 15 <= day <= 25 else "복주머니" if (month, day) == (12, 31) or month == 1 and day <= 3 else "호박" if month == 10 and day >= 25 else "보물상자"
 
 
 def layers(name: str, x: int, low: int, beat: int) -> list[tuple]:

@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from . import dots
 from . import fish as art
 from .draw import ACCENT, FAINT, FROZEN, GRAIN, GRAY, ICE, LAMP, LEAF, PAST, SAND, SHELL, SPARK, WATER, Canvas, fit, heat, ink, pale, width
-from .season import box, layers, season, shell
+from .season import CHESTS, box, layers, season, shell
 from .lang import tr
 from .procs import PAUSED, BUSY_DISK, BUSY_GPU, BUSY_NET, SHELLS, Proc, Sample, choose, gather, leader_of, AWAKE, MIC, SOUND
 
@@ -21,6 +21,7 @@ DAY = 86400
 BOX = ink("B9895C")                    # The containers a whale carries
 SWELL = 400                         # Memory must grow by at least this much (MB) to be mentioned
 TOIL = 300                          # Busy without a break for this long (seconds), and it sweats
+FOAM = ink("9FB3BF")          # Bubbles from the treasure chest. Not blue, which is the network
 CALM = {"jelly": ink("7D7A93"), "snail": ink("8A8172"), "bone": FAINT, "crab": ink("B08D7C")}
 FLOOR = ("snail", "crab")        # Those that live on the floor
 ASLEEP = ink("4C5967")
@@ -47,6 +48,7 @@ class Creature:
     resting: bool = field(default_factory=lambda: random.random() < 0.4)       # Floating still. Different for each from the start
     spell: float = 0.0              # Until the current moving or resting ends
     sign: tuple | None = None       # The (column, row) its name tag was at
+    named: tuple | None = None      # Where it was drawn just now: (column, row, width)
     mute: bool = False              # Whether a neighbor's name left no room for its tag
     tier: int = 0                   # Body size decided by memory
     slot: tuple = (0.0, 0.0)        # Which side of the leader it swims on
@@ -105,7 +107,7 @@ class Creature:
             return "turtle", 0
         if self.proc.virtual and self.boss is None:
             return "whale", int(self.laden)
-        return "fish/" + art.coat_of(self.proc.app), self.size
+        return swimmer(self.proc), self.size
 
     def corner(self) -> tuple[int, int, int, int]:
         """Where the picture sits, in dots: left, top, width, height."""
@@ -162,6 +164,11 @@ class Creature:
 
     def label(self) -> str:
         return "".join(text for text, _ in self.tag())
+
+
+def swimmer(p: Proc) -> str:
+    """The picture of an ordinary one that swims."""
+    return "octopus" if p.agent else "seahorse" if p.database else "fish/" + art.coat_of(p.app)
 
 
 def size(mb: float) -> str:
@@ -240,6 +247,7 @@ class World:
         self.day: tuple = ()
         self.turn_day()
         self.gifts: list[list] = []         # Gifts or shells on the floor [row, whether big]. One for each long job that finishes
+        self.open = 0.0                     # How much longer the treasure chest stays open (seconds)
         self.many = 1.0                     # How many fish to put in. 1 suits the window size
         self.resize(cols, rows)
 
@@ -403,6 +411,13 @@ class World:
                 self.measure(c)
         self.lanes(first_time)
 
+    def arrive(self, c: Creature) -> None:
+        """Someone just coming in uses the side closer to its zone. Crossing a wide window takes over ten seconds."""
+        middle = sum(c.span) / 2
+        if c.state == "enter" and c.since == 0 and not 0 <= c.x <= self.w:
+            c.way = 1 if middle < 0.49 or middle < 0.51 and c.way > 0 else -1
+            c.x = -8 if c.way > 0 else self.w + 8
+
     def inside(self, procs: list[Proc]) -> list[Proc]:
         """What was chosen for "show only this". Everything if nothing was."""
         return procs if self.only is None else [p for p in procs if p.key in self.only]
@@ -433,7 +448,7 @@ class World:
 
     def settle(self, schools: dict) -> None:
         """Schools with a listening port become crabs and go down to the floor. When the floor is short, those already there come first."""
-        crawl = [m for m in schools.values() if any(c.proc.server for c in m)]
+        crawl = [m for m in schools.values() if any(c.proc.server and not (c.proc.agent or c.proc.database) for c in m)]        # AIs and databases keep their own shape
         crawl.sort(key=lambda m: (all(c.kind != "crab" for c in m), min(c.proc.start for c in m)))
         snails = sum(c.kind == "snail" and c.alive for c in self.creatures.values())
         crawl = crawl[:max(1, self.w // 18 - snails)]
@@ -464,7 +479,7 @@ class World:
             down = half + 1.4 + c.proc.stopped
             if c.key in flocks:
                 for _, size, _, dy in formation(c):
-                    each = art.cells(f"fish/{art.coat_of(c.proc.app)}", size)[1] / 2
+                    each = art.cells(swimmer(c.proc), size)[1] / 2
                     up, down = max(up, each - dy), max(down, each + dy)
             return up, down
 
@@ -477,7 +492,7 @@ class World:
             return lined[at]
 
         tall = lambda c: sum(reach(c))
-        lo, room = self.surface, max(1, self.bottom - (3 if self.h >= 15 else 2) - self.surface)     # The floor is for snails
+        lo, room = self.surface, max(1, self.bottom - (4 if self.h >= 15 else 3 if self.h >= 10 and any(c.kind == "crab" and c.alive for c in self.creatures.values()) else 2) - self.surface)     # The floor is for snails, and the row above it for their names
         if self.only is not None:                           # Families in the same zone. Spread in order the first time, and next to the parent for later arrivals
             line, whole, used = sorted(bosses, key=lambda c: self.kin(c.proc)), sum(map(tall, bosses)), 0.0
             fresh = all(not 0 <= c.column < columns for c in bosses)
@@ -505,7 +520,7 @@ class World:
                 big = [c for c in mine if c.size > (c.kind == "fish")]
                 if not big:
                     break
-                min(big, key=lambda c: (c.kind != "jelly", c.proc.mb)).size -= 1
+                min(big, key=lambda c: (c.kind != "jelly", c.proc.agent, c.proc.mb)).size -= 1        # AIs last, since a tiny octopus loses its eyes
             spread, at = room / max(1, sum(map(tall, mine))), 0.0
             for i, c in enumerate(mine):
                 c.room = max(18, min(30, self.w // columns - 14))
@@ -514,21 +529,23 @@ class World:
                 at += tall(c)
                 c.span = (column / columns, (column + 1) / columns)
                 fresh = c.state == "born" and c.since == 0
-                if self.only is not None and c.state == "enter" and c.since == 0 and not 0 <= c.x <= self.w:        # Comes in from the side closer to its zone
-                    c.way = 1 if (column + 0.5) / columns < 0.5 or columns == 1 and c.way > 0 else -1
-                    c.x = -8 if c.way > 0 else self.w + 8
+                self.arrive(c)
                 if first_time or fresh:                             # Spread them evenly at first
                     c.y = -1 if fresh else c.home
                     c.x = c.x if c.settled else self.w * (column + 0.2 + 0.6 * (c.seed if fresh else (i * 0.618 + 0.3 + column * 0.4) % 1)) / columns
         floor = sorted((c for c in self.creatures.values() if c.floor and c.alive and c.boss is None), key=lambda c: c.key if self.only is None else self.kin(c.proc))
         for i, c in enumerate(floor):                               # Each has its own place on the floor too
             c.span = self.patch(i, len(floor))
+            self.arrive(c)
             if first_time or c.since == 0 and c.state == "swim" and not c.settled:
                 c.x, c.settled = self.w * (c.span[0] + (c.span[1] - c.span[0]) * (0.2 + 0.6 * c.seed)), True
             if first_time:
                 c.y = self.ground(c)
         for key, mates in flocks.items():
             boss = self.creatures[key]
+            for c in mates:
+                c.span = boss.span
+                self.arrive(c)
             boss.reach = (0.0, 0.0)
             for c, size, dx, dy in formation(boss):
                 c.size, c.slot, c.home = size, (dx, dy), boss.home + dy
@@ -575,7 +592,7 @@ class World:
         half = max(art.cells(*boss.look)[0], width(boss.label())) / 2 + 1.5               # Clear of the name tag too
         if AWAKE in boss.holds:                                     # Room for the coffee
             half = max(half, art.cells(*boss.look)[0] / 2 + 6)
-        coat, line = "fish/" + art.coat_of(boss.proc.app), []
+        coat, line = swimmer(boss.proc), []
         for most in range(max(0, boss.size - 1), -1, -1):
             sized = sorted(((min(c.size, most), c) for c in mates), key=lambda m: (-m[0], m[1].key))
             for rows, gap in ways:
@@ -638,6 +655,24 @@ class World:
         if len(self.gifts) < 5:
             self.gifts.append([float(self.h - 1 if sunk else self.surface + 1), big])
 
+    def beach(self, k: int) -> int:
+        """The column where the k-th shell lies."""
+        return int(self.w * (0.44, 0.62, 0.34, 0.72, 0.53)[k])
+
+    def souvenir(self, x: int, y: int) -> bool:
+        """Whether a shell or a gift is there."""
+        spots = [(at, big, 4) for at, _, big, _ in self.presents()] if self.season == "나무" else [(self.beach(k), big, 7) for k, (_, big) in enumerate(self.gifts)]
+        return any(at <= x < at + (wide if big else wide - 2) and self.h - (3 if big else 2) <= y < self.h for at, big, wide in spots)
+
+    def chest(self, x: int, y: int) -> bool:
+        """Opens the treasure chest if that is where the click was. Bubbles rise from it for a while."""
+        left = int(self.w * 2 * 0.2) // 2
+        if self.season != CHESTS[0] or self.h < 14 or not (left <= x < left + 7 and self.h - (4 if self.open else 3) <= y < self.h):
+            return False
+        self.open = 4.0
+        self.bubbles += [[left + self.rng.uniform(2, 5), self.h - 5 - k * 0.7, 1 + self.rng.random()] for k in range(3)]        # Above the lid, or they would rub it out
+        return True
+
     @property
     def moving(self) -> bool:
         """Whether something is coming, going or being killed. That goes on even while the view is held still."""
@@ -662,8 +697,11 @@ class World:
         self.splashes = [s for s in self.splashes if s[1] < 0.7]
         if held:
             return self.net_step(dt)
+        self.open = max(0.0, self.open - dt)
+        if self.open > 0.8 and self.rng.random() < dt * 8 and all(b[2] < 1 or b[1] < self.h - 5.8 for b in self.bubbles):       # One after another. Side by side they look like a bar
+            self.bubbles.append([int(self.w * 2 * 0.2) // 2 + self.rng.uniform(2, 5), self.h - 5, 1 + self.rng.random()])        # Over 1 is a bubble from the chest
         for b in self.bubbles:
-            b[1] -= dt * (1.2 + b[2])
+            b[1] -= dt * (1.2 + b[2] if b[2] < 1 else 1.5 + b[2] % 1 * 0.8)
         self.bubbles = [b for b in self.bubbles if b[1] >= self.surface][-80:]
         for z in self.snores:
             z[0], z[1], z[2] = z[0] + dt * 0.7, z[1] - dt * 0.8, z[2] + dt
@@ -749,6 +787,8 @@ class World:
             if not c.way:
                 c.phase -= dt * beat
             lo, hi = c.span[0] * self.w + max(half, c.reach[0]), c.span[1] * self.w - max(half, c.reach[1])
+            if hi - lo < 2:                                     # A place narrower than its school. Without this it never gets there and paces for good
+                lo, hi = (lo + hi) / 2 - 1, (lo + hi) / 2 + 1
             if c.x < lo or c.x > hi:                            # Crawls back to its place
                 c.way = 1 if c.x < (lo + hi) / 2 else -1
             elif c.state == "enter":
@@ -756,7 +796,7 @@ class World:
             return False
         if c.kind == "jelly":
             speed *= 0.4
-        elif c.look[0] in ("turtle", "whale"):
+        elif c.look[0] in ("turtle", "whale", "octopus", "seahorse"):
             speed = min(speed, 1.6)
         side = max(half, width(c.label()) / 2) + 2               # Keep the name and the school inside the zone too
         lo, hi = c.span[0] * self.w + max(side, c.reach[0]), c.span[1] * self.w - max(side, c.reach[1])
@@ -982,14 +1022,15 @@ class World:
         if self._slow[0] != beat:                           # Waves and weeds sway slowly, so three times a second is enough
             self._slow = beat, art.grid(self.water()), art.grid(self.plants())
         _, water, plants = self._slow
-        sand, now = self.sand(), (self._slow, self.season)
+        thing = CHESTS[1] if self.open and self.season == CHESTS[0] else self.season
+        sand, now = self.sand(), (self._slow, thing)
         if self._still[0] != now or self._still[1] is not sand:
             for x, y, bits in water:
                 ink_at[x, y] = [bits, (*PAST, WATER)[min(3, x * 4 // self.w)], 0, 4, ""]
             lay(sand, SAND)
             lay(plants, LEAF)
-            if self.season and self.h >= 14:                    # Seen only at this time of year
-                for cells, color, soft, over in layers(self.season, int(self.w * 2 * 0.2), self.h * dots.TALL, beat[0]):
+            if thing and self.h >= 14:
+                for cells, color, soft, over in layers(thing, int(self.w * 2 * 0.2), self.h * dots.TALL, beat[0]):
                     lay(cells, color, soft=soft, over=over)
             self._still = now, sand, {at: tuple(cell) for at, cell in ink_at.items()}
         else:
@@ -1001,12 +1042,24 @@ class World:
                         lay([c for c in cells if c[1] >= self.surface], color, soft=soft, over=over)
         if self.season != "나무":
             for k, (y, big) in enumerate(self.gifts):
-                for cells, color, soft, over in shell(k, big, int(self.w * (0.44, 0.62, 0.34, 0.72, 0.53)[k]), int(y)):
+                for cells, color, soft, over in shell(k, big, self.beach(k), int(y)):
                     lay([c for c in cells if c[1] >= self.surface], color, soft=soft, over=over)
         self._bobs(lay, water)
+        for x, y, seed in self.bubbles:
+            if seed > 1:                                    # From the chest. They start small and close together, then grow and spread
+                risen = self.h - 5 - y
+                x += math.sin(y * 0.7 + seed * 40) * min(1.2, risen / 6)
+                big = risen > 1 + seed % 1 * 3
+                if dots.COARSE:                             # Only ever grows. Going back and forth between two characters flickers
+                    put(round(x), int(y), "·" if not big else "o" if seed % 1 < 0.35 and risen > 6 else "°", FOAM)
+                else:
+                    lay(art.grid((round(x * 2) + i, round(y * tall_) + j) for i in range(1 + big) for j in range(1 + big)), FOAM)
         for x, y, seed in self.bubbles if dots.COARSE else ():          # With coarse blocks, bubbles look like crumbs
-            put(round(x + math.sin(y / 2 + seed * 6)), int(y), "°" if seed > 0.6 else "·", FAINT)
+            if seed < 1:
+                put(round(x + math.sin(y / 2 + seed * 6)), int(y), "°" if seed > 0.6 else "·", FAINT)
         for x, y, seed in self.bubbles if not dots.COARSE else ():
+            if seed > 1:
+                continue
             px, py, big = round((x + math.sin(y / 2 + seed * 6)) * 2), round(y * tall_), 1 + (seed > 0.8)
             lay(art.grid((px + i, py + j) for i in range(big) for j in range(big)), FAINT)
         lay(art.grid((round(f[0] * 2) + i, round(f[1] * tall_)) for f in self.food for i in range(1 + (f[2] > 0.5))), LAMP)
@@ -1102,8 +1155,8 @@ class World:
             if names is not None and row < self.h:
                 taken.setdefault(row, []).append((at, at + width(text)))
                 put(at, row, text, LAMP if self.awaited else GRAY)
-        for c in reversed(order):
-            on = c.key == selected
+        for c in sorted(reversed(order), key=lambda c: c.floor):        # Those on the floor come last. Their names sit above them, right under somebody swimming low
+            on, c.named = c.key == selected, None
             if not on and (names is False or c.boss is not None or c.state in ("dead", "leave") or c.kind == "snail" and (not c.apart or c.proc.title in SHELLS) or c.key in self.netted
                            or not 0 < c.x < self.w):         # While coming in from the side, only after the body shows
                 continue
@@ -1122,13 +1175,14 @@ class World:
             c.sign = at, row
             row = row if row < self.h else y - 1 - c.proc.stopped
             free = lambda x, y: 1 <= x < self.w - size and 0 <= y < self.h and not any(x <= b + 1 and a <= x + size + 1 for a, b in taken.setdefault(y, []))
-            aside = next(((at + d * way, row) for d in range(size // 2 + 1) for way in (1, -1) if free(at + d * way, row)), None)
-            aside = aside or ((at, row + 1) if free(at, row + 1) else None)                 # If it overlaps a neighbor's name, shift a little under the body, and failing that go one row down
+            aside = next(((at + d * way, row) for d in range(size // 2 + 1 + 6 * c.floor) for way in (1, -1) if free(at + d * way, row)), None)
+            aside = aside or ((at, row + 1) if not c.floor and free(at, row + 1) else None)                 # If it overlaps a neighbor's name, shift a little under the body, and failing that go one row down
             c.mute = not aside
             if c.mute:
                 continue
             at, row = aside
             taken[row].append((at, at + size))
+            c.named = at, row, size
             tag[0] = tag[0][0], "1" if on else LAMP if c.key in self.bells else tag[0][1]
             for text, style in tag:
                 put(at, row, text, style)

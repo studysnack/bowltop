@@ -12,8 +12,8 @@ BAD, SOME, NOTE = 2, 1, 0           # Clearly slowed down, may slow down, only t
 
 # System work that can be left alone. What it does → how the names start. macOS, Windows, Linux in that order
 CHORES = {name: say for say, names in (
-    (tr("스포트라이트가 파일 목록을 만드는 중", "Spotlight is indexing files"), "mds mdworker corespotlightd"),
-    (tr("타임머신이 백업하는 중", "Time Machine is backing up"), "backupd"),
+    (tr("Spotlight가 파일을 인덱싱하는 중", "Spotlight is indexing files"), "mds mdworker corespotlightd"),
+    (tr("Time Machine이 백업하는 중", "Time Machine is backing up"), "backupd"),
     (tr("사진 앱이 사진과 영상을 분석하는 중", "Photos is analyzing pictures and videos"), "photoanalysisd mediaanalysisd"),
     (tr("사진 보관함을 정리하는 중", "Photos is tidying its library"), "photolibraryd"),
     (tr("맥 업데이트를 준비하는 중", "macOS is getting an update ready"), "softwareupdated mobileassetd MobileSoftwareUpdate"),
@@ -26,9 +26,9 @@ CHORES = {name: say for say, names in (
     (tr("맥이 열을 식히려고 일부러 자리를 차지하는 중", "the Mac is holding CPU back on purpose to cool down"), "kernel_task"),
     (tr("윈도우 보안이 파일을 검사하는 중", "Windows Security is scanning files"), "MsMpEng"),
     (tr("윈도우 업데이트를 하는 중", "Windows Update is at work"), "TiWorker TrustedInstaller wuauclt MoUsoCoreWorker"),
-    (tr("윈도우가 파일 목록을 만드는 중", "Windows is indexing files"), "SearchIndexer SearchProtocolHost"),
+    (tr("윈도우가 파일을 인덱싱하는 중", "Windows is indexing files"), "SearchIndexer SearchProtocolHost"),
     (tr("윈도우가 사용 기록을 정리하는 중", "Windows is tidying usage records"), "CompatTelRunner"),
-    (tr("파일 목록을 만드는 중", "files are being indexed"), "tracker-miner tracker-extract localsearch baloo_file updatedb"),
+    (tr("파일을 인덱싱하는 중", "files are being indexed"), "tracker-miner tracker-extract localsearch baloo_file updatedb"),
     (tr("프로그램을 설치하거나 업데이트하는 중", "packages are being installed or updated"), "packagekitd unattended-upgr apt-get dpkg dnf pacman snapd flatpak"),
 ) for name in names.split()}
 
@@ -74,7 +74,7 @@ def reasons(sample: Sample, gains: dict, cores: int | None = None, toiled: dict 
         out.append(Reason(BAD if dug >= 1.5e9 else SOME, tr(f"디스크를 쉴 새 없이 읽고 써요 ({speed(dug)})", f"The disk is read and written nonstop ({speed(dug)})"), most(procs, lambda p: sum(p.disk), speed, 1e6), tr("파일을 여닫는 일이 느려져요", "Opening and saving files gets slow")))
     drawn = sum(p.gpu for p in procs)
     if drawn >= 85:
-        out.append(Reason(SOME, tr(f"그래픽 칩이 바빠요 ({min(100, drawn):.0f}%)", f"The graphics chip is busy ({min(100, drawn):.0f}%)"), most(procs, lambda p: p.gpu, lambda n: f"{n:.0f}%", 3), tr("화면이 끊길 수 있어요", "The screen may stutter")))
+        out.append(Reason(SOME, tr(f"GPU가 바빠요 ({min(100, drawn):.0f}%)", f"The graphics chip is busy ({min(100, drawn):.0f}%)"), most(procs, lambda p: p.gpu, lambda n: f"{n:.0f}%", 3), tr("화면이 끊길 수 있어요", "The screen may stutter")))
     if sample.saving:
         out.append(Reason(SOME, tr("저전력 모드라서 천천히 돌아요", "Low power mode makes everything run slower"), [], tr("시스템 설정의 배터리에서 끌 수 있어요", "You can turn it off in the battery settings")))
     if share < 50:
@@ -84,7 +84,7 @@ def reasons(sample: Sample, gains: dict, cores: int | None = None, toiled: dict 
             out.append(Reason(NOTE, tr(f"{lasting(long) + ' ' if long else ''}코어 하나를 다 쓰는 것이 있어요", f"Something has used up a whole core{' ' + lasting(long) if long else ''}"), cpu(full), tr(f"{'맥은' if MAC else '컴퓨터는'} 괜찮고, 이 프로그램만 답답할 수 있어요", "The computer is fine. Only this program may feel slow")))
     growing = [p for p in procs if p.school in gains]
     if growing and not sample.tight:
-        out.append(Reason(NOTE, tr("메모리가 계속 느는 것이 있어요", "Something keeps taking more memory"), [(name, f"+{size(gains[ps[0].school])}", ps) for name, _, ps in most(growing, lambda p: p.mb, size)], tr("한참 뒤에도 늘고 있으면 새는 거예요. 껐다 켜면 돌아와요", "If it still grows much later, it's a leak. Restarting it gives the memory back")))
+        out.append(Reason(NOTE, tr("메모리가 계속 느는 것이 있어요", "Something keeps taking more memory"), [(name, f"+{size(gains[ps[0].school])}", ps) for name, _, ps in most(growing, lambda p: p.mb, size)], tr("한참 뒤에도 늘고 있으면 메모리 누수예요. 껐다 켜면 돌아와요", "If it still grows much later, it's a leak. Restarting it gives the memory back")))
     looping = [name for name, how in sample.boxes if how == LOOPING]
     if looping:
         out.append(Reason(NOTE, tr("컨테이너가 켜지다 말고 자꾸 다시 켜져요", "A container keeps restarting") + f" ({', '.join(looping[:3])}{'…' if len(looping) > 3 else ''})", [], tr(f"docker logs {looping[0]} 로 이유를 볼 수 있어요", f"docker logs {looping[0]} shows why")))

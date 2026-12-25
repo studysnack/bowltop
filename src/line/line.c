@@ -26,7 +26,7 @@
 #define DEEP 512                                    // At most this many processes under one command
 
 typedef struct { int r, g, b; } Ink;
-static const Ink WATER = {38, 58, 74}, GRAY = {142, 151, 159}, FAINT = {105, 114, 125}, CORAL = {224, 122, 85}, LAMP = {242, 212, 143}, SHELL = {207, 142, 122};
+static const Ink WATER = {38, 58, 74}, GRAY = {142, 151, 159}, FAINT = {105, 114, 125}, CORAL = {224, 122, 85}, LAMP = {190, 140, 45}, SHELL = {207, 142, 122};
 
 static bool english;                                // English if called with en at the end. --line writes it there after checking the system language
 static const char *tr(const char *ko, const char *en) { return english ? en : ko; }
@@ -221,15 +221,22 @@ static const char *BIG[2][6] = {
 static const char *SMALL[2][3] = {{"#.###.", ".#####", "#.###."}, {"..###.", "######", "..###."}};
 static const char *CRAB[2][4] = {{"#..#..#..#", ".########.", "##.####.##", "#.#.##.#.#"}, {"#..#..#..#", "##########", ".#.####.#.", ".#..##..#."}};
 
+// For terminals that can only split a cell into quarters. One row here is two dots tall, and shrinking the art above turned it to mush
+static const char *BIG4[2][3] = {{"##..####..", ".#####-x##", "#...####.."}, {"#...####..", ".#####-x##", "##..####.."}};
+static const char *SMALL4[2][2] = {{"#..###.", ".####x#"}, {"#..###.", "#####x#"}};
+static const char *CRAB4[2][2] = {{"#.######.#", ".#.#..#.#."}, {"#.######.#", "#..#..#..#"}};
+
+static bool solid;                                  // Whether the terminal has characters for 2x4 dots (Ghostty). Others get quarter blocks
 static unsigned char dot[TALL][WIDEST * 2];         // 0 empty, 1 water, 2 and up are fish
 static Ink ink[MANY + 3];
 static int wide;
 
 static void lay(const char *const *rows, int tall, int x, int y, int way, int who, bool awake) {
-    int w = (int)strlen(rows[0]);
-    for (int j = 0; j < tall; j++)
+    int w = (int)strlen(rows[0]), each = solid ? 1 : 2;
+    if (!solid) y += y % 2;
+    for (int j = 0; j < tall * each; j++)
         for (int i = 0; i < w; i++) {
-            char c = rows[j][way < 0 ? w - 1 - i : i];
+            char c = rows[j / each][way < 0 ? w - 1 - i : i];
             int px = x + i, py = y + j;
             if (px < 0 || px >= wide * 2 || py < 0 || py >= TALL) continue;
             if (c == '#' || (c == '-' && awake)) dot[py][px] = who;
@@ -253,7 +260,14 @@ static void put(unsigned c) {
     else printf("%c%c%c%c", 0xF0 | c >> 18, 0x80 | (c >> 12 & 63), 0x80 | (c >> 6 & 63), 0x80 | (c & 63));
 }
 
-static void row_of(int y, int surface, const unsigned *glyphs) {
+static unsigned glyph(int bits, bool fish) {
+    static const unsigned quarter[] = {0x20, 0x2598, 0x259D, 0x2580, 0x2596, 0x258C, 0x259E, 0x259B, 0x2597, 0x259A, 0x2590, 0x259C, 0x2584, 0x2599, 0x259F, 0x2588};
+    if (solid || !bits) return SOLID[bits];
+    if (!fish) return bits == 255 ? 0x2588 : bits & 12 ? 0x2586 : bits & 48 ? 0x2584 : 0x2582;       // Water is flat, so nearly every font can show its height finer than quarters
+    return quarter[(bits & 5 ? 1 : 0) + (bits & 10 ? 2 : 0) + (bits & 80 ? 4 : 0) + (bits & 160 ? 8 : 0)];
+}
+
+static void row_of(int y, int surface) {
     char was[64] = "";
     for (int x = 0; x < wide; x++) {
         int seen[MANY + 3] = {0}, top = 0;
@@ -269,7 +283,7 @@ static void row_of(int y, int surface, const unsigned *glyphs) {
         int n = snprintf(style, sizeof style, "\x1b[0;38;2;%d;%d;%d", f.r, f.g, f.b);
         snprintf(style + n, sizeof style - n, wet ? ";48;2;%d;%d;%dm" : "m", WATER.r, WATER.g, WATER.b);
         if (strcmp(style, was)) { fputs(style, stdout); strcpy(was, style); }
-        put(bits ? glyphs[bits] : ' ');
+        put(glyph(bits, front > 1));
     }
     fputs("\x1b[0m", stdout);
 }
@@ -289,6 +303,8 @@ static int say(Ink c, const char *s, int room) {    // Writes it cut to fit, and
     int cells, n, total = 0;
     for (const char *p = s; (n = step(p, &cells)); p += n) total += cells;
     if (room <= 1) return room;
+    double light = 0.3 * c.r + 0.59 * c.g + 0.11 * c.b;      // The background can't be known here, so nothing is too bright to read on white
+    if (light > 150) c = mix((Ink){0, 0, 0}, c, 150 / light);
     printf("\x1b[38;2;%d;%d;%dm", c.r, c.g, c.b);
     int left = total > room ? room - 1 : room;
     while ((n = step(s, &cells)) && cells <= left) {
@@ -311,13 +327,9 @@ static void span(double s, char *out, size_t room) {
 static int by_age(const void *a, const void *b) { double d = ((const Fish *)a)->start - ((const Fish *)b)->start; return d < 0 ? -1 : d > 0; }
 
 int main(int argc, char **argv) {
-    const char *dots = "", *env;
-    for (int i = 1; i < argc; i++) {
-        if (!strncmp(argv[i], "--dots=", 7)) dots = argv[i] + 7;
-        if (!strcmp(argv[i], "en")) english = true;
-    }
-    bool solid = !strcmp(dots, "solid");
-    if (!*dots && (env = getenv("TERM_PROGRAM")) && !strcasecmp(env, "ghostty")) {
+    const char *env;
+    for (int i = 1; i < argc; i++) if (!strcmp(argv[i], "en")) english = true;
+    if ((env = getenv("TERM_PROGRAM")) && !strcasecmp(env, "ghostty")) {
         int big = 0, small = 0;                     // 1.10 is newer than 1.2, so don't read it as a decimal
         solid = !(env = getenv("TERM_PROGRAM_VERSION")) || (sscanf(env, "%d.%d", &big, &small) > 0 && (big > 1 || (big == 1 && small >= 2)));
     }
@@ -387,7 +399,7 @@ int main(int argc, char **argv) {
     else room = cols - wide - 2;
     int surface = (int)lround((100 - left) / 100 * 6), beat = (int)((long)now % 2200);
     for (int x = 0; x < wide * 2; x++) {
-        int top = surface + ((x + beat * 3) % 22 < 9);
+        int top = surface + (((solid ? x : x & ~1) + beat * 3) % 22 < 9);
         for (int y = 0; y < TALL; y++) dot[y][x] = y >= top;
     }
     ink[2] = t.self.cpu > 4 ? heat(t.self.cpu * 1.6) : (Ink){98, 116, 133};
@@ -399,7 +411,7 @@ int main(int argc, char **argv) {
     if (wide) {
         SWIM(&t.self, t.self.cpu > 4 ? fmin(5, 1.4 + sqrt(t.self.cpu) / 4) : 0.5, reach);
         int y = surface + 1;
-        lay(BIG[beat & 1], 6, (int)lround(t.self.x), y > 2 ? 2 : y, t.self.way, 2, t.self.cpu > 4);
+        lay(solid ? BIG[beat & 1] : BIG4[beat & 1], solid ? 6 : 3, (int)lround(t.self.x), y > 2 ? 2 : y, t.self.way, 2, t.self.cpu > 4);
     }
     for (int k = 0, drawn = 0; k < t.many; k++) {
         Fish *a = &t.some[k];
@@ -410,30 +422,36 @@ int main(int argc, char **argv) {
         ink[3 + drawn] = a->port ? SHELL : heat(a->cpu);
         if (a->port) {
             SWIM(a, 0.6, reach);
-            lay(CRAB[beat & 1], 4, (int)lround(a->x), TALL - 4, a->way, 3 + drawn, true);
+            lay(solid ? CRAB[beat & 1] : CRAB4[beat & 1], solid ? 4 : 2, (int)lround(a->x), TALL - 4, a->way, 3 + drawn, true);
         } else {
-            SWIM(a, fmin(7, 2 + sqrt(a->cpu) / 2.5), reach + 4);
-            int low = TALL - 3, y = surface + 1 + (a->pid * 7 + k) % 5;
-            lay(SMALL[beat & 1], 3, (int)lround(a->x), y > low ? low : y, a->way, 3 + drawn, true);
+            SWIM(a, fmin(7, 2 + sqrt(a->cpu) / 2.5), reach + (solid ? 4 : 3));
+            int low = TALL - (solid ? 3 : 4), y = surface + 1 + (a->pid * 7 + k) % 5;
+            lay(solid ? SMALL[beat & 1] : SMALL4[beat & 1], solid ? 3 : 2, (int)lround(a->x), y > low ? low : y, a->way, 3 + drawn, true);
         }
         drawn++;
     }
     store(&t, me, born);
 
-    const unsigned *glyphs = solid ? SOLID : BRAILLE;
     char text[256], took[64];
-    if (wide) { row_of(0, surface, glyphs); fputs("  ", stdout); }
-    snprintf(text, sizeof text, tr("문맥 %.0f%% 남음", "%.0f%% context left"), left);
+    if (wide) { row_of(0, surface); fputs("  ", stdout); }
+    snprintf(text, sizeof text, tr("context %.0f%% 남음", "%.0f%% context left"), left);
     say(left < 15 ? CORAL : left < 30 ? LAMP : GRAY, text, room);
     putchar('\n');
-    if (wide) { row_of(1, surface, glyphs); fputs("  ", stdout); }
+    if (wide) { row_of(1, surface); fputs("  ", stdout); }
     if (lead) {
         span(now - lead->start, took, sizeof took);
         snprintf(name, sizeof name, "%.48s", *lead->name ? lead->name : tr("명령", "command"));
         if (lead->port) snprintf(text, sizeof text, "%s :%d", name, lead->port);
         else snprintf(text, sizeof text, "%s %s", name, took);
         int rest = say(lead->port ? SHELL : heat(lead->cpu), text, room);
-        if (busy + servers > 1) { snprintf(text, sizeof text, tr("  그 밖에 %d", "  and %d more"), busy + servers - 1); say(FAINT, text, rest); }
+        for (int k = 0; k < t.many; k++) {          // The rest by name, as many as fit
+            const Fish *a = &t.some[k];
+            if (!a->seen || a == lead) continue;
+            snprintf(name, sizeof name, "%.48s", *a->name ? a->name : tr("명령", "command"));
+            if (a->port) snprintf(text, sizeof text, " · %s :%d", name, a->port);
+            else snprintf(text, sizeof text, " · %s", name);
+            rest = say(FAINT, text, rest);
+        }
     } else if (now - t.ended < 8 && *t.last) {
         span(t.lasted, took, sizeof took);
         snprintf(text, sizeof text, tr("%s 끝남, %s", "%s done, %s"), t.last, took);

@@ -8,6 +8,7 @@ import signal
 import subprocess
 import sys
 import threading
+import time
 
 
 ON = "\x1b[?1049h\x1b[?25l\x1b[?7l\x1b[?1000h\x1b[?1006h\x1b[?2004h\x1b[?1004h"
@@ -16,6 +17,8 @@ OFF = "\x1b[?2026l\x1b[?1004l\x1b[?2004l\x1b[?1006l\x1b[?1000l\x1b[?7h\x1b[0m\x1
 
 class Terminal:
     """macOS and Linux."""
+
+    due = 0.0                                # Something was asked, and the terminal should have answered by then. 0 if nothing is pending
 
     def __init__(self, mouse: bool = True) -> None:
         self.on = ON if mouse else ON.replace("\x1b[?1000h\x1b[?1006h", "")
@@ -28,9 +31,18 @@ class Terminal:
     def __exit__(self, *_exc) -> None:
         try:
             self.write(OFF)
+            self.hush()
         except OSError:
             pass
-        self.give_back()
+        finally:
+            self.give_back()
+
+    def hush(self) -> None:
+        """Takes in an answer still on its way. Otherwise the shell would get it as if it had been typed."""
+        while (left := self.due - time.monotonic()) > 0 and self.wait(left):
+            data = self.read()
+            if not data or "\a" in data or "\x1b\\" in data:
+                return
 
     def borrow(self) -> None:
         import termios

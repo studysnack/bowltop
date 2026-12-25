@@ -38,6 +38,7 @@ HABITS = [(re.compile(who, re.I), re.compile(code), frozenset(takes.split())) fo
     (r"php", r"-r", "-d"))]
 WHALES = re.compile(r"(docker|orbstack|colima|podman|lima|qemu|vmmem|containerd|utm|vmware|parallels|virtualbox)", re.I)      # A computer inside the computer
 AGENTS = {"claude", "codex", "agy", "gemini", "opencode", "aider", "goose", "crush", "amp", "copilot", "cursor-agent", "qwen", "grok", "droid", "kimi"}      # AIs that work in a terminal. Each folder is its own school
+DATABASES = {"postgres", "postmaster", "redis-server", "valkey-server", "mysqld", "mariadbd", "mongod", "clickhouse", "clickhouse-server", "clickhouse-serv", "cockroach", "influxd", "neo4j", "sqlservr", "memcached"}      # Linux cuts names at 15 characters
 CURSOR = re.compile(r"/cursor-agent/versions/[^/\s]+/index\.js(\s|$)")      # Cursor's CLI is node running this. It can be started as cursor-agent or just agent
 UNSAFE = re.compile(r"[;&|<>$`\\\"'(){}\[\]*?!#~]")      # Characters a shell reads with another meaning
 LONG_ARGS = 600                # Commands are remembered up to this length
@@ -49,7 +50,7 @@ HOME = os.path.expanduser("~").replace("\\", "/").rstrip("/")      # Folders are
 MIC, SOUND, AWAKE = "mic", "sound", "awake"      # Listening to the mic, playing sound, keeping the Mac awake
 ORPHAN, STOPPED, ZOMBIE = tr("고아", "orphan"), tr("멈춤", "stopped"), tr("좀비", "zombie")
 STATES = {"고아": ORPHAN, "멈춤": STOPPED, "좀비": ZOMBIE, "orphan": ORPHAN, "stopped": STOPPED, "zombie": ZOMBIE}      # Searching works in either language
-PAUSED, SICK, LOOPING = tr("멈춤", "paused"), tr("아픔", "unhealthy"), tr("되풀이", "restarting")      # Container states
+PAUSED, SICK, LOOPING = tr("멈춤", "paused"), tr("비정상", "unhealthy"), tr("재시작 반복", "restarting")      # Container states
 PROTECTED_NAMES = {"launchd", "loginwindow", "WindowServer", "systemd", "init", "kernel_task"}
 
 
@@ -146,6 +147,11 @@ class Proc:
     def agent(self) -> bool:
         """An AI whose working folder is known."""
         return self.task.partition(" ")[0] in AGENTS
+
+    @property
+    def database(self) -> bool:
+        """Holds data for other programs, so it shouldn't be killed lightly."""
+        return self.name.lower() in DATABASES
 
     @property
     def alone(self) -> bool:
@@ -319,7 +325,7 @@ def bones(procs: list[Proc]) -> list[Proc]:
     if not any(p.zombie and p.name == "<defunct>" for p in procs):
         return procs
     up = {p.pid: p.name for p in procs if not p.zombie}
-    return [replace(p, name=(who := tr(f"{up[p.ppid]}의 뼈", f"bones of {up[p.ppid]}")), app=who) if p.zombie and p.name == "<defunct>" and p.ppid in up else p for p in procs]
+    return [replace(p, name=(who := tr(f"{up[p.ppid]}의 좀비", f"bones of {up[p.ppid]}")), app=who) if p.zombie and p.name == "<defunct>" and p.ppid in up else p for p in procs]
 
 
 class Pace:
@@ -634,6 +640,8 @@ class DemoSource:
         self.procs = [replace(p, start=time.time() - 2700, used=3300.0) if p.name == "python3" else p for p in self.procs]      # 45 minutes into training
         self.procs = [replace(p, start=time.time() - 9 * 86400) if p.name == "clangd" else p for p in self.procs]      # Left running and forgotten
         self._add("vim", "vim", 1, 70, 0, 3000, stat="T")
+        self._add("postgres", "postgres", 1, 95, 0.6, 2 * 86400)
+        self.procs[-1] = replace(self.procs[-1], ports=(5432,), args="postgres -D ~/data")
         self._add("backup", "backup", 1, 90, 3, 1500, stat="U")
         self.procs[-1] = replace(self.procs[-1], disk=(1.2e8, 0.0))
         window = next(p.pid for p in self.procs if p.app == "Terminal")                  # A family for practicing the tree and "show only this"
@@ -768,7 +776,7 @@ def choose(procs: list[Proc], cap: int, uid: int, shown: set, pinned: set, now: 
         w = p.mb + 3 * p.cpu + 1
         if p.uid == uid and not p.system and now - p.start < 15:
             w += 60                                            # Show the newborn
-        if p.online or p.digging or p.shiny or MIC in p.holds or SOUND in p.holds:
+        if p.online or p.digging or p.shiny or MIC in p.holds or SOUND in p.holds or p.agent:       # With two AIs in one folder, both should be there to click
             w += 120
         return w * (1.35 if p.key in shown else 1)
 
@@ -788,7 +796,7 @@ def choose(procs: list[Proc], cap: int, uid: int, shown: set, pinned: set, now: 
     for p in procs:
         if not p.zombie and p.name not in SHELLS:
             schools.setdefault((p.school, p.uid == uid and not p.system), []).append(p)
-    order = sorted(schools.items(), key=lambda kv: -sum(map(weight, kv[1])))
+    order = sorted(schools.items(), key=lambda kv: -sum(map(weight, kv[1])) - 500 * any(p.agent or p.database for p in kv[1]))        # An AI shouldn't lose its place to every app that starts, and a database is too light to get one
     jelly_left, apps_left, rest = max(1, cap // 8), max(3, int(cap * 0.5) - len(alone) - len(zombies)), []
     for (_app, mine), members in order:
         if apps_left == 0 or len(picked) >= cap:

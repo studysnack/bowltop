@@ -10,15 +10,45 @@ BLANK = (" ", "")
 TRUECOLOR = os.environ.get("COLORTERM", "") in ("truecolor", "24bit") or sys.platform == "win32"      # Always works from Windows 10 on
 
 
+def plain(code: list[int]) -> list[int]:
+    """Red, green and blue of a color written as 2;r;g;b or as 5;n."""
+    if code[0] == 2:
+        return code[1:4]
+    n = code[1]
+    return [8 + 10 * (n - 232)] * 3 if n >= 232 else [55 + 40 * v if v else 0 for v in ((n - 16) // 36, (n - 16) // 6 % 6, (n - 16) % 6)]
+
+
+def bright(rgb) -> float:
+    """How bright it looks, from 0 to 1 (WCAG relative luminance)."""
+    return sum(k * (v / 3294.6 if v <= 10 else ((v / 255 + 0.055) / 1.055) ** 2.4) for k, v in zip((0.2126, 0.7152, 0.0722), rgb))
+
+
+def seen(rgb) -> tuple:
+    """A color as the eye tells them apart (Oklab), with the hue counted more than the brightness."""
+    r, g, b = (v / 3294.6 if v <= 10 else ((v / 255 + 0.055) / 1.055) ** 2.4 for v in rgb)
+    l, m, s = (x ** (1 / 3) for x in (0.4122 * r + 0.5363 * g + 0.0515 * b, 0.2119 * r + 0.6807 * g + 0.1074 * b, 0.0883 * r + 0.2817 * g + 0.6300 * b))
+    return 0.2105 * l + 0.7936 * m - 0.0041 * s, 2 * (1.9780 * l - 2.4286 * m + 0.4506 * s), 2 * (0.0259 * l + 0.7828 * m - 0.8087 * s)
+
+
+@lru_cache(maxsize=1)
+def palette() -> list[tuple]:
+    """The 240 colors that are the same in every terminal: number, how it is seen, how bright."""
+    return [(n, seen(plain([5, n])), bright(plain([5, n]))) for n in range(16, 256)]
+
+
+@lru_cache(maxsize=1024)
+def nearest(rgb: tuple, most: float = 1.0) -> str:
+    """The closest of the 240 that is no brighter than most."""
+    want = seen(rgb)
+    return f"38;5;{min((c for c in palette() if c[2] <= most), key=lambda c: sum((a - b) ** 2 for a, b in zip(c[1], want)))[0]}"
+
+
 def ink(hexa: str) -> str:
     """A text color style. Styles are plain SGR numbers, so they can be joined, as in "1;" + ink(...)."""
     r, g, b = bytes.fromhex(hexa)
     if TRUECOLOR:
         return f"38;2;{r};{g};{b}"
-    if max(r, g, b) - min(r, g, b) < 12:
-        return f"38;5;{232 + max(0, min(23, (r - 8) // 10))}"
-    level = lambda v: 0 if v < 48 else 1 if v < 115 else (v - 35) // 40
-    return f"38;5;{16 + 36 * level(r) + 6 * level(g) + level(b)}"
+    return nearest((r, g, b))
 
 
 ACCENT, GRAY, FAINT, WATER, LEAF = map(ink, ("E07A55", "8E979F", "59626B", "5F8199", "46574F"))
@@ -43,18 +73,57 @@ def heat(cpu: float) -> str:
     return _heat(round(min(1.0, (cpu / 100) ** 0.5) * 24))
 
 
+# With 256 colors, few can be read on white and the nearest is often the same brown or gray. So the text colors that mean something are paired by hand:
+# GRAY, ACCENT, a little less busy, LAMP, ICE, WATER, GRAIN, SPARK, SHELL
+DAY = {246: 242, 173: 130, 180: 130, 222: 94, 152: 30, 67: 24, 137: 95, 146: 97, 108: 65}
+NIGHT = bright((40, 44, 52)) + 0.05         # The dark background the colors were chosen on
+
+
+def daylight(rgb: list[int], art: bool) -> str:
+    """A style with the same color for a light background. What was faint stays faint and what stood out stands out. Pictures keep their colors where they can be seen."""
+    now, there = (bright(rgb) + 0.05) / NIGHT, 1.05 / (bright(rgb) + 0.05)
+    if not art:
+        want = 3.0 if now < 3 else max(4.6, min(now, 5.0))      # Even faint text has to be readable
+    else:
+        want = max(now, 1 / now) if now < 3 else max(there, 2.0)
+    if art and rgb[0] > rgb[2] * 1.3 and now < 1.5:             # The gap under a chest's lid is a dark line on any background
+        want = there
+    low, high = -1.0, 1.0                                       # -1 is black, 1 is white
+    for _ in range(12):
+        t = (low + high) / 2
+        it = [v * (1 + t) if t < 0 else v + (255 - v) * t for v in rgb]
+        low, high = (low, t) if 1.05 / (bright(it) + 0.05) < want else (t, high)
+    if TRUECOLOR or art:
+        return ink("".join(f"{round(v):02x}" for v in it))
+    return nearest(tuple(it), 1.05 / (want * 0.93) - 0.05)      # The nearest one that can still be read
+
+
+@lru_cache(maxsize=4096)
+def sunlit(style: str, art: bool) -> str:
+    """A whole style for a light background."""
+    left, out = [int(n) for n in style.split(";") if n], []
+    while left:
+        if left[0] in (38, 48):
+            size = 5 if left[1] == 2 else 3
+            color = f"38;5;{DAY[left[2]]}" if not art and left[1] == 5 and left[2] in DAY else daylight(plain(left[1:size]), art)
+            out.append(color if left[0] == 38 else color.replace("38", "48", 1))
+            left = left[size:]
+        else:
+            out.append(str(left.pop(0)))
+    return ";".join(out)
+
+
+def drawn(c: str) -> bool:
+    """Whether a character is part of a picture or a line rather than text."""
+    return "\u2500" <= c <= "\u259f" or "\u2800" <= c <= "\u28ff" or "\U0001cc00" <= c <= "\U0001cebf" or "\U0001fb00" <= c <= "\U0001fbff"
+
+
 @lru_cache(maxsize=256)
 def pale(style: str) -> str:
     """The color of light parts such as the belly. Darker colors are lightened only a little. A selected fish is white, so there it goes slightly darker instead."""
     if not style:
         return ink("B4BBC4")
-    code = [int(n) for n in style.split(";")]
-    if code[1] == 2:
-        rgb = code[2:5]
-    elif code[2] >= 232:
-        rgb = [8 + 10 * (code[2] - 232)] * 3
-    else:
-        rgb = [55 + 40 * v if v else 0 for v in ((code[2] - 16) // 36, (code[2] - 16) // 6 % 6, (code[2] - 16) % 6)]
+    rgb = plain([int(n) for n in style.split(";")][1:])
     t = 0.42 * min(1.0, (rgb[0] * 0.3 + rgb[1] * 0.6 + rgb[2] * 0.1) / 140) ** 1.6
     return ink("".join(f"{round(a + (b - a) * t):02x}" for a, b in zip(rgb, (0xF1, 0xEA, 0xDB))))
 
@@ -116,12 +185,13 @@ class Canvas:
             x += w
 
 
-def still(canvas: Canvas, first: int, last: int) -> str:
+def still(canvas: Canvas, first: int, last: int, light: bool = False) -> str:
     """The rows from first up to last as plain text. It never moves the cursor, so it can be pasted anywhere."""
     lines = []
     for row in canvas.cells[first:last]:
         out, style = [], ""
         for c, want in row:
+            want = sunlit(want, drawn(c)) if light and want else want
             if want != style and (c.strip() or "48;" in style):  # Blank cells need no color
                 out.append(f"\x1b[0;{want}m" if want else "\x1b[0m")
                 style = want
@@ -133,8 +203,14 @@ def still(canvas: Canvas, first: int, last: int) -> str:
 class Painter:
     """Sends only the cells that differ from the last screen."""
 
-    def __init__(self) -> None:
+    def __init__(self, light: bool = False) -> None:
         self.last: list[list] = []
+        self.light = light                            # The terminal's background is light
+
+    def tint(self, light: bool) -> None:
+        """The terminal told us its background. If that changes the colors, everything is painted again."""
+        if light != self.light:
+            self.light, self.last = light, []
 
     def frame(self, canvas: Canvas) -> str:
         out = []
@@ -153,6 +229,7 @@ class Painter:
                     continue
                 if at != x:
                     out.append(f"\x1b[{y + 1};{x + 1}H")
+                want = sunlit(want, drawn(c)) if self.light and want else want
                 if want != style:
                     out.append(f"\x1b[0;{want}m" if want else "\x1b[0m")
                     style = want

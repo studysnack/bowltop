@@ -24,6 +24,7 @@ if not WINDOWS:
     import pty
     import resource
     import termios
+    import tty
 unix = unittest.skipIf(WINDOWS, "윈도우에는 없는 것")
 
 os.environ["BOWLTOP_LANG"] = "ko"          # Compare in Korean whatever the system language is
@@ -232,7 +233,6 @@ class Drawing(unittest.TestCase):
 
     def test_guide(self):
         """The guide has pictures only in a roomy window. All pictures and captions are visible and don't overlap."""
-        from src.guide import PAGES
         for cols, rows in ((80, 24), (100, 30), (200, 60), (79, 24), (40, 12)):
             app = App(DemoSource(), cols, rows, demo=True, seed=1)
             app.receive(app.source.sample())
@@ -240,16 +240,27 @@ class Drawing(unittest.TestCase):
             for _ in range(30):
                 app.tick(0.1)
                 text = "\n".join("".join(c[0] for c in line) for line in app.draw().cells)
-                for word in [w for words, _ in PAGES for w in ([words] if isinstance(words, str) else [t for t, _ in words])] if cols >= 80 else ["찾기", "나가기"]:
+                for word in [w for words, *_ in app.guide.pages for w in ([words] if isinstance(words, str) else [t for t, _ in words])] if cols >= 80 else ["찾기", "나가기"]:
                     self.assertIn(word, text, (cols, rows))
             if cols >= 80:
-                for i, (words, crowd) in enumerate(PAGES):
+                for i, (words, *_) in enumerate(app.guide.pages):
                     x, y = app.guide.middle(i)
                     row = app.top + int(y) + 2
                     for word in [words] if isinstance(words, str) else [t for t, _ in words]:
                         self.assertIn(word, text.split("\n")[row])
             app.key("q")                                    # Closes it, but doesn't quit
             self.assertEqual((app.mode, app.quit), ("watch", True))
+
+    def test_guide_leaves_out_what_never_shows(self):
+        """Sound, the microphone, sleep, network and GPU are read only on macOS. Practice shows them all."""
+        from src.draw import width
+        from src.guide import PAGES, pages
+        self.assertEqual([len(pages(here)) for here in "mlw"], [15, 12, 9])
+        for here in "lw":
+            for _, _, crowd, _ in pages(here):
+                self.assertFalse(any(state.get(sign) for *_, state in crowd for sign in ("net", "gpu", "holds")))
+        for _, more, _, _ in PAGES:
+            self.assertLessEqual(width(more), 22, more)
 
     def test_memory_warning(self):
         for tight, word, style in ((0, "", GRAY), (1, " 빠듯함", LAMP), (2, " 모자람", ACCENT)):
@@ -320,7 +331,7 @@ class Drawing(unittest.TestCase):
 
     def test_sprites(self):
         for kind, sizes in (("fish", 5), ("jelly", 2), ("snail", 1), ("bone", 1), ("slug", 1), ("puff", 1),
-                            ("crab", 2), ("turtle", 1), ("whale", 1), *(("fish/" + coat, 5) for coat in COATS[1:])):
+                            ("crab", 2), ("turtle", 1), ("whale", 1), ("octopus", 5), ("seahorse", 5), *(("fish/" + coat, 5) for coat in COATS[1:])):
             for size in range(sizes):
                 w, h = cells(kind, size)
                 for beat in (0, 1):
@@ -334,7 +345,7 @@ class Drawing(unittest.TestCase):
                 awake, asleep = (sprite(kind, size, 0, False, z, False, 0, 0) for z in (False, True))
                 on = {(x, y): bits for x, y, bits in awake.cells}
                 self.assertTrue(all(bits and bits & ~on[at] == 0 for at, bits in awake.soft.items()), kind)     # Light dots only inside the picture
-                self.assertEqual(awake != asleep, kind in ("jelly", "puff", "turtle", "whale") or kind == "crab" and size > 0 or kind.startswith("fish") and size > 0)      # Eyes close when asleep
+                self.assertEqual(awake != asleep, kind in ("jelly", "puff", "turtle", "whale") or kind in ("crab", "octopus", "seahorse") and size > 0 or kind.startswith("fish") and size > 0)      # Eyes close when asleep
 
     def test_holds(self):
         out = """Assertion status system-wide:
@@ -382,7 +393,7 @@ Kernel Assertions: 0x104=USB,MAGICWAKE
         self.assertTrue(awake.asleep)                       # Pale in color, but its eyes are open
         self.assertNotEqual(set(awake.place()[2].cells), set(Creature(quiet, "fish", 20, 10, 1, seed=awake.seed, size=1).place()[2].cells))
         app.key("x")
-        self.assertIn("맥이 잠들지 않게", "\n".join("".join(c for c, _ in line) for line in app.draw().cells))
+        self.assertIn("절전을 막는 중", "\n".join("".join(c for c, _ in line) for line in app.draw().cells))
 
     def test_names_step_aside(self):
         """Even at 80x24, no name stays missing because of a neighbor's, and names don't touch."""
@@ -635,6 +646,71 @@ class Living(unittest.TestCase):
             moved[1] += abs(b.x - before[1])
         self.assertGreater(moved[0], moved[1] * 3)
 
+    def test_ai_is_an_octopus(self):
+        """It stays one with a port open, and trouble still shows."""
+        ai = replace(proc(5, "claude", mb=300), task="claude shop")
+        for change, look in (({}, "octopus"), ({"ports": (3000,)}, "octopus"), ({"slow": True}, "turtle"), ({"task": "", "name": "plain"}, "fish")):
+            w = World(120, 40, 501, seed=1)
+            p = replace(ai, **change)
+            w.update(Sample([p], 0, 0), now=2000)
+            self.assertEqual(w.creatures[p.key].look[0].split("/")[0], look, change)
+            w.draw(Canvas(120, 40), None)
+
+    def test_ai_keeps_its_place(self):
+        """In a usual window the AI stays when other programs start."""
+        app = App(DemoSource(), 120, 30, demo=True, seed=4)
+        for _ in range(8):
+            app.receive(app.source.sample())
+            for _ in range(20):
+                app.tick(0.1)
+        self.assertTrue(any(c.proc.agent and c.state == "swim" for c in app.world.creatures.values()))
+
+    def test_databases(self):
+        """A seahorse even with a port open. Never among the likely ones, and killing it warns."""
+        app = App(DemoSource(), 120, 30, demo=True, seed=4)
+        old = time.time() - 5 * 86400
+        base = replace(proc(5, "postgres", mb=20, start=old), ports=(5432,))
+        idle = replace(proc(6, "api", mb=20, start=old), ports=(8000,))
+        app.receive(Sample([base, idle], 1 << 30, 16 << 30))
+        self.assertEqual((app.world.creatures[base.key].look[0], app.world.creatures[idle.key].look[0]), ("seahorse", "crab"))
+        self.assertEqual([name for name, _, _ in app.suspects()], ["api"])
+        self.assertIn("postgres", [name for name, _, _ in app.others()])
+        self.assertIn("데이터베이스", app.warning([base]))
+        self.assertEqual(app.warning([idle]), "")
+        self.assertEqual([p.name for p in app.search("서버")], ["postgres", "api"])          # Lowest port first
+        self.assertEqual([p.name for p in app.search("db")], ["postgres"])
+        inside = replace(proc(7, "helper", mb=20, start=old), ports=(6463,), path="/Applications/Chat.app/Contents/MacOS/helper")
+        app.receive(Sample([base, idle, inside], 1 << 30, 16 << 30))
+        self.assertEqual([p.name for p in app.search("서버")], ["postgres", "api"])          # Apps use ports among themselves, so they aren't servers
+        self.assertEqual([p.name for p in app.search("포트")], ["postgres", "helper", "api"])
+
+    def test_one_helper_of_a_browser(self):
+        """Helpers share a process group with the browser. Showing one keeps it alone, but a child whose parent ended is still recognized."""
+        main = replace(proc(50, "zen"), pgid=50)
+        kids = [replace(proc(n, "plugin-container", ppid=50), pgid=50) for n in (51, 52, 53)]
+        only = Only([Want("plugin-container", key=kids[0].key)], 2000)
+        for second in range(4):
+            only.sift([main, *kids], {}, 2000 + second * 2)
+            self.assertEqual(only.keys, {kids[0].key})
+        lost = replace(proc(60, "worker", start=2007), pgid=50)
+        only.sift([main, *kids, lost], {}, 2008)
+        self.assertEqual(only.keys, {kids[0].key, lost.key})
+
+    def test_kill_list_names_what_goes_along(self):
+        app = App(DemoSource(), 120, 30, demo=True, seed=4)
+        app.receive(app.source.sample())
+        app.key("x")
+        for _ in range([name for name, _, _ in app.catch()].index("bash")):
+            app.key("down")
+        text = "\n".join("".join(c for c, _ in row) for row in app.draw().cells)
+        self.assertRegex(text, r"같이 꺼질 수 있는 것 \d+마리: .*vite")
+        name, why, ps = next(g for g in app.catch() if g[0] == "bash")
+        kids = [q for q in app.family(ps[0].key)]
+        app.catch = lambda: [(name, why, [ps[0], kids[0]])]                         # What is already picked isn't counted again
+        app.cursor = 0
+        text = "\n".join("".join(c for c, _ in row) for row in app.draw().cells)
+        self.assertIn(f"같이 꺼질 수 있는 것 {len(kids) - 1}마리", text)
+
     def test_servers_live_on_the_floor(self):
         w = World(120, 40, 501, seed=1)
         web, mate, other = proc(5, "web", mb=300), proc(6, "web", ppid=5), proc(7, "plain")
@@ -656,7 +732,7 @@ class Living(unittest.TestCase):
 
     def test_bones_are_named_after_the_parent(self):
         procs_ = [proc(5, "server"), proc(6, "<defunct>", ppid=5, stat="Z"), proc(7, "<defunct>", ppid=99, stat="Z"), proc(8, "sleep", ppid=5, stat="Z"), proc(9, "<defunct>", ppid=5)]
-        self.assertEqual([p.title for p in procs.bones(procs_)], ["server", "server의 뼈", "<defunct>", "sleep", "<defunct>"])
+        self.assertEqual([p.title for p in procs.bones(procs_)], ["server", "server의 좀비", "<defunct>", "sleep", "<defunct>"])
 
     def test_agents_are_told_apart_by_folder(self):
         source = RealSource()
@@ -672,6 +748,14 @@ class Living(unittest.TestCase):
         self.assertEqual({pid: p.title for pid, p in seen.items()}, {5: "claude web", 6: "claude api", 7: "claude web", 8: "claude ~", 9: "claude /", 10: "claude", 11: "codex x", 12: "claude", 13: "claude", 14: "claude bg-spare", 15: "vim"})
         self.assertEqual(asked.call_count, 7)                                  # The second time, it doesn't ask again
         self.assertEqual((seen[5].school == seen[7].school, seen[5].school == seen[6].school, seen[5].agent, seen[15].agent), (True, False, True, False))
+        many = [proc(100 + n, f"app{n}", mb=100) for n in range(30)]           # Two in one folder are one school, but both are there to click
+        self.assertLessEqual({5, 7}, {p.pid for p in procs.choose(many + [seen[5], seen[7]], 16, 501, set(), set(), 2000)})
+        from src.usage import Usage
+        app = App(DemoSource(), 160, 40, demo=True)
+        pair = [replace(seen[5], start=1000), replace(seen[7], start=1100, rss=9000)]
+        app.world.update(Sample(pair, 0, 0, usage={5: Usage(50.0, ((12.0, 300),)), 7: Usage(62.0, ((12.0, 300),))}), now=2000)
+        told = {c.proc.pid: (c.boss is None, app.thoughts(c)) for c in app.world.creatures.values()}
+        self.assertEqual(told, {5: (True, ["context 50%, 62% 남음", "5시간 한도 12% 씀"]), 7: (False, ["context 62% 남음", "5시간 한도 12% 씀"])})
         w = World(120, 40, 501, seed=1)
         w.update(Sample([replace(seen[5], app="claude my-long-project", task="claude my-long-project")], 0, 0), now=2000)
         self.assertIn("claude my-long-project", next(iter(w.creatures.values())).label())
@@ -679,7 +763,7 @@ class Living(unittest.TestCase):
     def test_whale_carries_containers(self):
         w = World(120, 40, 501, seed=1)
         small, big = proc(6, "Docker", mb=50), proc(7, "qemu", mb=900)
-        boxes = (("db", ""), ("redis", "멈춤"), ("web", ""), ("worker", "아픔"))
+        boxes = (("db", ""), ("redis", "멈춤"), ("web", ""), ("worker", "비정상"))
         for given, want in ((boxes, big.key), ((), None)):
             w.update(Sample([small, big], 0, 0, boxes=given), now=2000)
             for _ in range(40):
@@ -702,8 +786,8 @@ class Living(unittest.TestCase):
         self.assertGreater(homes[1], homes[0])
 
     def test_container_that_keeps_restarting(self):
-        self.assertEqual(why.reasons(Sample([proc(6, "Docker")], 0, 0, boxes=(("db", ""), ("web", "아픔"))), {}, 10), [])
-        found = why.reasons(Sample([proc(6, "Docker")], 0, 0, boxes=(("db", ""), ("web", "되풀이"))), {}, 10)
+        self.assertEqual(why.reasons(Sample([proc(6, "Docker")], 0, 0, boxes=(("db", ""), ("web", "비정상"))), {}, 10), [])
+        found = why.reasons(Sample([proc(6, "Docker")], 0, 0, boxes=(("db", ""), ("web", "재시작 반복"))), {}, 10)
         self.assertEqual((len(found), "(web)" in found[0].what, "docker logs web" in found[0].tip), (1, True, True))
 
     @unix
@@ -711,7 +795,7 @@ class Living(unittest.TestCase):
         said = json.dumps([{"Names": ["/web"], "Image": "nginx", "State": "running", "Status": "Up 2 hours (healthy)"}, {"Names": ["/db"], "State": "running", "Status": "Up 3 minutes (unhealthy)"},
                            {"Names": ["/a\u001b[31m"], "State": "paused", "Status": "Up 1 second (Paused)"}, {"Names": None, "Image": "redis:7", "State": "restarting", "Status": "Restarting (1)"}]).encode()
         chunked = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n%x\r\n%s\r\n0\r\n\r\n" % (len(said), said)
-        whole = (("a?[31m", "멈춤"), ("db", "아픔"), ("redis:7", "되풀이"), ("web", ""))
+        whole = (("a?[31m", "멈춤"), ("db", "비정상"), ("redis:7", "재시작 반복"), ("web", ""))
         with tempfile.TemporaryDirectory() as folder:
             path, heard = folder + "/d.sock", []
             server = socket.socket(socket.AF_UNIX)
@@ -1236,7 +1320,7 @@ class Fishing(unittest.TestCase):
         """Art for the Mac's own Terminal: rows are equally wide, dots come in pairs, and each has one eye. About as many cells as the original art."""
         was = dots.GLYPHS
         self.addCleanup(dots.use, was)
-        kinds = [(f"fish/{coat}".rstrip("/"), size) for coat in COATS for size in range(5)] + [("jelly", 0), ("jelly", 1), ("crab", 0), ("crab", 1),
+        kinds = [(f"fish/{coat}".rstrip("/"), size) for coat in COATS for size in range(5)] + [("jelly", 0), ("jelly", 1), ("crab", 0), ("crab", 1), *((kind, size) for kind in ("octopus", "seahorse") for size in range(5)),
                  *((k, 0) for k in ("snail", "slug", "puff", "turtle", "bone", "whale")), ("whale", 1)]
         dots.use(dots.SOLID)
         fine = {at: art.dots_of(*at) for at in kinds}
@@ -1898,7 +1982,8 @@ class RealTerminal(unittest.TestCase):
     def start(self, *args, size=(24, 80)):
         pid, fd = pty.fork()
         if pid == 0:
-            os.environ.update(TERM="xterm-256color", COLORTERM="truecolor")
+            os.environ.update(TERM="xterm-256color", COLORTERM="truecolor", HOME=tempfile.gettempdir())        # Away from the aquariums really built on this computer
+            os.environ.pop("XDG_DATA_HOME", None)
             os.execv(sys.executable, [sys.executable, str(HERE / "bowltop.py"), *args])
         fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", *size, 0, 0))
         return pid, fd
@@ -1934,7 +2019,7 @@ class RealTerminal(unittest.TestCase):
             fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 40, 130, 0, 0))
             self.assertIn("\x1b[2J", self.read(fd, 0.6))
             os.write(fd, b"\t?")
-            self.assertIn("포트를 연", self.read(fd, 1.0))
+            self.assertIn("포트 서버", self.read(fd, 1.0))
             os.write(fd, b"?\x1b[O")                         # Draws slowly while another window is in front
             self.read(fd, 0.4)
             slow = self.read(fd, 1.5).count("\x1b[?2026h")
@@ -1950,6 +2035,27 @@ class RealTerminal(unittest.TestCase):
             self.assertNotIn("Traceback", tail)
             self.assertEqual(self.finish(pid), 0)
             os.close(fd)
+
+    def test_late_answer_stays_out_of_the_shell(self):
+        """Over a slow connection the terminal may tell its background only after q. The shell must not get it as typing."""
+        pid, fd = pty.fork()
+        if pid == 0:
+            subprocess.run([sys.executable, str(HERE / "bowltop.py"), "--demo"], env={**os.environ, "TERM": "xterm-256color"})
+            time.sleep(0.5)
+            tty.setcbreak(0, termios.TCSANOW)
+            os.write(1, b"<" + (os.read(0, 99) if select.select([0], [], [], 0)[0] else b"clean").replace(b"\x1b", b"^") + b">")
+            os._exit(0)
+        text, start = "", time.time()
+        while "]11;?" not in text and time.time() - start < 20:
+            text += self.read(fd, 0.05)
+        os.write(fd, b"q")
+        text = self.read(fd, 0.3)
+        os.write(fd, b"\x1b]11;rgb:ffff/ffff/ffff\x07")
+        while not text.endswith(">") and time.time() - start < 20:
+            text += self.read(fd, 0.2)
+        os.close(fd)
+        self.finish(pid)
+        self.assertTrue(text.endswith("<clean>"), text[-60:])
 
     @unittest.skipUnless(sys.platform == "darwin", "메뉴 막대는 맥에만 있다")
     def test_big_aquarium_opens_after_an_upgrade(self):
@@ -1979,7 +2085,7 @@ class RealTerminal(unittest.TestCase):
             one, two = source.procs[:2]
             app.iced[one.key], app.slowed[two.key] = (one, 0.0), two
             raise RuntimeError("일부러 낸 오류")
-        with mock.patch.object(bowltop, "RealSource", return_value=source), mock.patch.object(bowltop, "run", crash), mock.patch.object(bowltop, "prepare"), \
+        with mock.patch.object(bowltop, "RealSource", return_value=source), mock.patch.object(bowltop, "run", crash), mock.patch.object(bowltop, "prepare"), mock.patch.object(bowltop, "renew"), \
                 mock.patch.object(sys, "argv", ["bowltop"]), mock.patch("sys.stdin.isatty", return_value=True, create=True), mock.patch("sys.stdout") as out:
             out.isatty.return_value = True
             with self.assertRaises(RuntimeError):
@@ -2141,20 +2247,20 @@ class StatusLine(unittest.TestCase):
         return [re.sub(r"^[^가-힣A-Za-z0-9…]+", "", line) for line in self.draw(*a, **k).splitlines()]
 
     def test_what_it_reads(self):
-        self.assertEqual(self.words()[0], "문맥 63% 남음")
+        self.assertEqual(self.words()[0], "context 63% 남음")
         tricky = {"session_name": '"context_window": {"remaining_percentage": 1} \\', "model": {"context_window": {"remaining_percentage": 2}}, "list": [{"rate_limits": 3}, "}"],
                   "context_window": {"current_usage": {"remaining_percentage": 4}, "remaining_percentage": 8.4}, "rate_limits": {"five_hour": {"used_percentage": 72, "resets_at": time.time() + 3700}}}
-        self.assertEqual(self.words(json.dumps(tricky)), ["문맥 8% 남음", "5시간 한도 72% 씀, 1시간 1분 뒤 다시"])
-        self.assertEqual(self.words('{"context_window": {"remaining_percentage": null}, "rate_limits": {"five_hour": {"used_percentage": 12}}}'), ["문맥 100% 남음", "5시간 한도 12% 씀"])
+        self.assertEqual(self.words(json.dumps(tricky)), ["context 8% 남음", "5시간 한도 72% 씀, 1시간 1분 뒤 다시"])
+        self.assertEqual(self.words('{"context_window": {"remaining_percentage": null}, "rate_limits": {"five_hour": {"used_percentage": 12}}}'), ["context 100% 남음", "5시간 한도 12% 씀"])
 
     def test_other_tools(self):
         """agy gives limits as a remaining fraction per name, and Copilot gives the context on its own screen separately."""
         agy = {"context_window": {"remaining_percentage": 85.76}, "quota": {"a}{": {"remaining_fraction": 0.9}, "gemini-weekly": {"remaining_fraction": 0.3, "reset_in_seconds": 7300, "more": {"x": ["}"]}}, "off": {"remaining_fraction": 0, "disabled": True}}}
-        self.assertEqual(self.words(json.dumps(agy)), ["문맥 86% 남음", "주간 한도 70% 씀, 2시간 1분 뒤 다시"])
+        self.assertEqual(self.words(json.dumps(agy)), ["context 86% 남음", "주간 한도 70% 씀, 2시간 1분 뒤 다시"])
         self.assertEqual(self.words('{"quota": {"gemini-5h": {"remaining_fraction": 0.5}}}')[1], "5시간 한도 50% 씀")
         self.assertEqual(self.words('{"quota": {"other": {"remaining_fraction": 0.5}}}')[1], "한도 50% 씀")
         self.assertEqual(self.words('{"quota": {"at": 123, "s": "a,}", "l": [{"x": "]"}, 1], "n": null, "gemini-5h": {"remaining_fraction": 0.5}, "z": 1}}')[1], "5시간 한도 50% 씀")
-        self.assertEqual(self.words('{"context_window": {"remaining_percentage": 80, "current_context_used_percentage": 40}}')[0], "문맥 60% 남음")
+        self.assertEqual(self.words('{"context_window": {"remaining_percentage": 80, "current_context_used_percentage": 40}}')[0], "context 60% 남음")
         for text in ('{"quota": {', '{"quota": {"a"', '{"quota": {"a": 3}}', '{"quota": {"a": {"remaining_fraction": null}}}', '{"quota": {"a": {"b": "', '{"quota": []}', '{"quota": {"a": {"remaining_fraction": 0.5, "reset_in_seconds": 1e300}}}'):
             self.assertEqual(len(self.draw(text).splitlines()), 2, text)
 
@@ -2164,6 +2270,8 @@ class StatusLine(unittest.TestCase):
         self.draw('{"context_window": {"remaining_percentage": 63}, "rate_limits": {"five_hour": {"used_percentage": 12, "resets_at": %d}}}' % (now + 99), pid=os.getpid())
         self.assertEqual(noted(os.getpid(), born, now), Usage(63.0, ((12.0, 300),)))
         self.assertEqual(noted(os.getpid(), born, now + 200), Usage(63.0))                 # The limit is past its reset time
+        self.assertIsNone(noted(os.getpid(), born, now + 400))                             # Left behind after --line was taken out
+        self.assertEqual(noted(os.getpid(), born, now + 400, float("inf")), Usage(63.0))
         self.assertIsNone(noted(os.getpid(), born - 50, now))                              # Another one that only shares the number
         self.draw("", pid=os.getpid())
         self.assertEqual(noted(os.getpid(), born, now), Usage())
@@ -2185,9 +2293,14 @@ class StatusLine(unittest.TestCase):
         self.assertFalse(old.exists())                          # Nobody empties this folder, so old ones are cleared out
         self.assertEqual(old.parent.stat().st_mode & 0o777, 0o700)
 
-    def test_full_dots_only_where_ghostty_has_them(self):
-        full = lambda version: not re.search("[\u2801-\u28ff]", self.draw(TERM_PROGRAM_VERSION=version))
-        self.assertEqual([full(v) for v in ("1.1.3", "1.2.0", "1.10.0", "2.0", "이상함")], [False, True, True, True, False])
+    def test_only_ghostty_gets_its_own_dots(self):
+        """Everywhere else it uses blocks nearly every font has, and never braille, which shimmers."""
+        own = lambda **env: bool(re.search("[\U0001cd00-\U0001fbff]", self.draw(**env)))
+        self.assertEqual([own(TERM_PROGRAM_VERSION=v) for v in ("1.1.3", "1.2.0", "1.10.0", "2.0", "이상함")], [False, True, True, True, False])
+        for left in range(0, 101, 5):
+            drawn = "".join(line[:48] for line in self.draw('{"context_window": {"remaining_percentage": %d}}' % left, TERM_PROGRAM="Apple_Terminal").splitlines())
+            self.assertLessEqual(set(drawn), set(" ▂▄▆█▘▝▀▖▌▞▛▗▚▐▜▙▟"), left)
+            self.assertTrue(set(drawn) & set("▌▐▙▟▛▜▞▚"), left)               # The big fish is there
 
     def test_english(self):
         done = subprocess.run([str(self.made), "en"], input=b'{"context_window": {"remaining_percentage": 63}, "rate_limits": {"five_hour": {"used_percentage": 72}}}', capture_output=True, env={**os.environ, "BOWLTOP_LINE_PID": "999999"})
@@ -2223,7 +2336,7 @@ class StatusLine(unittest.TestCase):
             time.sleep(1.2)
             self.draw(pid=me)
             time.sleep(5)
-            self.assertRegex(self.words(pid=me)[1], r"^아주바쁜시험\.py \d초  그 밖에 1$")
+            self.assertRegex(self.words(pid=me)[1], r"^아주바쁜시험\.py \d초 · \S.*$")
             self.assertRegex(self.words(cols=40, pid=me)[1], r"^아주바쁜시험")
             os.killpg(busy.pid, signal.SIGKILL)
             busy.wait()
@@ -2270,6 +2383,24 @@ class StatusLine(unittest.TestCase):
             source.write_text("망가짐")
             self.assertFalse(bowltop.build(source, made, CC))
             self.assertEqual((subprocess.run([str(made)]).returncode, [p.name for p in source.parent.iterdir()]), (4, ["a.c"]))
+
+    def test_renews_after_an_upgrade(self):
+        """The status line aquarium is built again when bowltop itself has changed, but never if it wasn't there, and a failure leaves the old one."""
+        from src import app as bowltop
+        with tempfile.TemporaryDirectory() as home, mock.patch.object(bowltop, "kept", lambda name: Path(home) / name), mock.patch("builtins.print") as said:
+            bowltop.renew()
+            self.assertEqual(os.listdir(home), [])
+            made, mark = Path(home) / "bowltop-line", Path(home) / "bowltop-line.sum"
+            made.write_text("old")
+            mark.write_text("an older version")
+            with mock.patch.object(bowltop, "compiler", lambda: "없는도구"):
+                bowltop.renew()
+            self.assertEqual(made.read_text(), "old")
+            bowltop.renew()
+            self.assertNotEqual(made.read_bytes(), b"old")
+            self.assertTrue(bowltop.current(HERE / "src" / "line" / "line.c", made))
+            self.assertEqual(sorted(os.listdir(home)), ["bowltop-line", "bowltop-line.sum"])
+            said.assert_not_called()                                               # It runs behind the aquarium, where a word would spoil the screen
 
     def test_settings(self):
         from src import app as bowltop
@@ -2335,7 +2466,7 @@ class HowMuchIsLeft(unittest.TestCase):
 
     def test_words(self):
         from src.usage import Usage
-        self.assertEqual(Usage(63.4, ((12.0, 300), (5.0, 10080), (11.0, 43200), (1.0, 0))).facts(), ["문맥 63% 남음", "5시간 한도 12% 씀", "주간 한도 5% 씀", "30일 한도 11% 씀", "한도 1% 씀"])
+        self.assertEqual(Usage(63.4, ((12.0, 300), (5.0, 10080), (11.0, 43200), (1.0, 0))).facts(), ["context 63% 남음", "5시간 한도 12% 씀", "주간 한도 5% 씀", "30일 한도 11% 씀", "한도 1% 씀"])
         self.assertEqual(Usage().facts(), [])
 
     def test_windows_folders_are_the_same_folder(self):
@@ -2353,9 +2484,9 @@ class HowMuchIsLeft(unittest.TestCase):
         ai = next(p for p in app.everyone() if p.agent)
         app.show(ai)
         text = "\n".join("".join(str(c[0]) for c in row) for row in app.draw().cells)
-        self.assertIn("문맥 63% 남음 · 5시간 한도 38% 씀", text)
+        self.assertIn("context 63% 남음 · 5시간 한도 38% 씀", text)
         app.query = "ai"
-        self.assertRegex(app.why(ai), r"^(일하는|쉬는) 중 · 문맥 63%$")
+        self.assertRegex(app.why(ai), r"^(일하는|쉬는) 중 · context 63%$")
 
     @unittest.skipIf(os.name == "nt", "상태 줄 어항은 아직 윈도우에서 안 된다")
     def test_other_status_lines(self):
@@ -2661,7 +2792,30 @@ class Season(unittest.TestCase):
     def test_days(self):
         from src.season import season
         self.assertEqual([season(*d) for d in ((12, 14), (12, 15), (12, 24), (12, 28), (12, 31), (1, 3), (1, 4), (10, 31), (7, 1))],
-                         ["", "나무", "나무", "", "복주머니", "복주머니", "", "호박", ""])
+                         ["보물상자", "나무", "나무", "보물상자", "복주머니", "복주머니", "보물상자", "호박", "보물상자"])
+
+    def test_treasure_chest_lets_out_bubbles(self):
+        with mock.patch("src.world.season", return_value="보물상자"):
+            app = App(DemoSource(), 110, 34, demo=True)
+        w = app.world
+        app.draw()
+        x, y = int(110 * 2 * 0.2) // 2 + 3, app.top + w.h - 2
+        self.assertFalse(w.chest(x + 20, w.h - 2))
+        for picked in (None, "someone"):
+            app.selected, w.bubbles, w.food = picked, [], []
+            app.key(("click", x, y))
+            self.assertTrue(w.open and len(w.bubbles) == 3 and not w.food)        # Food isn't dropped, and the selection stays
+            self.assertEqual(app.selected, picked)
+            app.selected = None
+            app.draw()
+            for _ in range(15):
+                app.tick(0.1)
+            self.assertGreater(len(w.bubbles), 3)         # More follow the first three
+            for _ in range(40):
+                app.tick(0.1)
+            self.assertEqual(w.open, 0)
+        w.season = "나무"
+        self.assertFalse(w.chest(x, w.h - 2))
 
     def test_drawn_where_it_fits(self):
         from src.season import THINGS
@@ -2715,7 +2869,7 @@ class Season(unittest.TestCase):
             app.draw()
             self.assertEqual({g[0] for g in app.world.gifts}, {app.world.h - 1})
         from src.season import SHELLS, ink
-        clam, pearl = ink("C48A80"), ink("F4EFE6")
+        clam, rib = ink("C48A80"), ink("DDB8AB")
         for name, there in (("", True), ("호박", True), ("나무", False)):               # Without a tree, shells instead of gifts
             for cols, rows in ((110, 34), (46, 14), (30, 6)):
                 world = World(cols, rows, 501, seed=1)
@@ -2728,7 +2882,124 @@ class Season(unittest.TestCase):
                 styles = " ".join(cell[1] for row in canvas.cells for cell in row)
                 self.assertEqual((len(world.gifts), clam in styles, SHELLS[1] in styles), (5, there, there), (name, cols))
                 if there and rows > 6:
-                    self.assertIn(pearl[3:], styles)                            # Goes in as the background of the shell's cells
+                    self.assertIn(rib[3:], styles)                            # Goes in as the background of the shell's cells
+
+    def test_a_shell_says_what_it_is(self):
+        with mock.patch("src.world.season", return_value="보물상자"):
+            app = App(DemoSource(), 120, 30, demo=True, seed=4)
+            app.receive(app.source.sample())
+        app.world.creatures.clear()
+        app.key(("click", app.world.beach(0) + 3, app.top + app.world.h - 1))
+        self.assertIn("오래 걸린 작업", app.message)
+        self.assertEqual((app.world.food, app.selected), ([], None))
+
+    def test_comes_in_from_the_near_side(self):
+        """After "show only this" everyone is home within seconds, however wide the window."""
+        for cols, rows in ((180, 48), (120, 30)):
+            source = DemoSource()
+            app = App(source, cols, rows, demo=True, seed=3)
+            app.receive(source.sample())
+            app.narrow([Want("vim")])
+            for _ in range(80):
+                app.tick(0.1)
+            app.narrow([])
+            coming = [c for c in app.world.creatures.values() if c.state == "enter"]
+            self.assertGreater(len(coming), 10)
+            for c in coming:
+                self.assertEqual(c.x < 0, sum(c.span) / 2 < 0.5 if abs(sum(c.span) / 2 - 0.5) > 0.01 else c.way > 0, c.proc.title)
+            for _ in range(130):
+                app.tick(0.1)
+            self.assertEqual([c.proc.title for c in app.world.creatures.values() if c.state == "enter"], [])
+
+    def test_crab_settles_in_a_narrow_place(self):
+        world = World(40, 24, 501, seed=1)
+        crab = Creature(replace(proc(7, "web"), ports=(80,)), "crab", 3, 20, 1, size=1, seed=0.3)
+        crab.state, crab.span, crab.reach = "enter", (0.0, 0.3), (8.0, 8.0)
+        world.creatures = {crab.key: crab}
+        for _ in range(60):
+            world._move(crab, 0.1)
+        self.assertEqual(crab.state, "swim")
+
+    def test_light_background(self):
+        """Warnings and names can be read on white, faint things stay fainter than the rest, and a dark background changes nothing."""
+        from src.draw import bright, drawn, ink, plain, sunlit
+        def stands(style, art):
+            code = [int(n) for n in sunlit.__wrapped__(style, art).split(";")]
+            return 1.05 / (bright(plain(code[1:])) + 0.05)
+        for many in (True, False):                                                  # With 256 colors too, as in the Mac's own Terminal
+            with mock.patch("src.draw.TRUECOLOR", many):
+                gray, faint, busy, care, ice, net, disk, gpu = map(ink, ("8E979F", "59626B", "E07A55", "F2D48F", "A9CBD6", "5F8199", "B09A76", "B3A2D6"))
+                for color in (gray, busy, care, ice, net, disk, gpu):
+                    self.assertGreaterEqual(stands(color, False), 4.2, (color, many))
+                self.assertLess(stands(faint, False), stands(gray, False))
+                self.assertEqual(len({sunlit.__wrapped__(c, False) for c in (gray, faint, busy, care, ice, net, disk, gpu)}), 8)       # Each still means its own thing
+                self.assertGreater(stands(care, True), 1.8)                          # A lantern isn't lost in the white
+        self.assertEqual(sunlit("1", False), "1")
+        self.assertRegex(sunlit(f"{LAMP};{ICE.replace('38', '48', 1)}", True), r"^38;.*;48;")
+        self.assertEqual([drawn(c) for c in "▟█─⣿a가°"], [True] * 4 + [False] * 3)
+        app = App(DemoSource(), 80, 24, demo=True, seed=1)
+        app.receive(app.source.sample())
+        canvas, night, day = app.draw(), Painter(), Painter()
+        dark = night.frame(canvas)
+        self.assertEqual(day.frame(canvas), dark)
+        day.tint(False)
+        self.assertEqual(day.frame(canvas), "")
+        day.tint(True)
+        self.assertNotEqual(day.frame(canvas), dark)                               # Everything is painted again
+        day.tint(False)
+        self.assertEqual(day.frame(canvas), dark)
+
+    def test_way_back_stays_in_narrow_windows(self):
+        for cols in (40, 50, 60, 80):
+            app = App(DemoSource(), cols, 20, demo=True, seed=2)
+            app.receive(app.source.sample())
+            app.tick(0.1)
+            app.key("down")
+            app.key("o")
+            app.tick(0.1)
+            foot = "".join(c for c, _ in app.draw().cells[-1])
+            self.assertIn("모두 보기", foot, cols)
+            self.assertIn("나가기", foot, cols)
+
+    def test_few_colors(self):
+        """With 256 colors gray stays gray and what means something keeps its hue."""
+        from src.draw import ink, plain
+        with mock.patch("src.draw.TRUECOLOR", False):
+            tell = lambda hexa: plain([int(n) for n in ink(hexa).split(";")][1:])
+            for gray in ("8E979F", "59626B"):
+                self.assertLess(max(tell(gray)) - min(tell(gray)), 12)
+            r, g, b = tell("5F8199")                                                # Network
+            self.assertTrue(r < g < b)
+            r, g, b = tell("9A6B48")                                                # The wood of the chest
+            self.assertTrue(r > g > b)
+
+    def test_background_answer_is_not_typing(self):
+        white, black = "\x1b]11;rgb:ffff/fefe/fdfd", "\x1b]11;rgb:28/2c/34"
+        self.assertEqual(parse_keys(f"a{white}\x07b{black}\x1b\\c"), (["a", "light", "b", "dark", "c"], ""))
+        for cut in range(2, len(white) + 1):                                      # However it is split, no letter of it becomes a key
+            events, waiting = parse_keys(white[:cut])
+            self.assertEqual((events, waiting), ([], white[:cut]))
+            self.assertEqual(parse_keys(waiting + white[cut:] + "\x07"), (["light"], ""))
+        self.assertEqual(parse_keys("\x1b]10;rgb:0/0/0\x07x"), (["x"], ""))
+        self.assertEqual(parse_keys("\x1b]1q")[0][-1], "q")                       # Only what can still become an answer is held back
+        self.assertEqual(parse_keys("\x1b", final=True), (["esc"], ""))
+
+    def test_names_stay_with_their_owners(self):
+        """A crab's name sits right above it, so it must not get between somebody swimming low and that one's own name."""
+        self.addCleanup(dots.use, dots.GLYPHS)
+        for kind in (dots.QUARTER, dots.SOLID):
+            dots.use(kind)
+            for cols, rows in ((80, 24), (120, 30)):
+                app = App(DemoSource(), cols, rows, demo=True, seed=1)
+                app.receive(app.source.sample())
+                for i in range(200):
+                    app.tick(0.1)
+                    app.draw()
+                    named = [c for c in app.world.creatures.values() if c.named and c.state == "swim"]
+                    for crab in (c for c in named if c.floor):
+                        for c in (c for c in named if not c.floor):
+                            (a, row, wide), (b, low, size) = crab.named, c.named
+                            self.assertFalse(a < b + size and b < a + wide and row <= low, (cols, i, crab.proc.title, c.proc.title))
 
     def test_cells_hold_two_colors(self):
         from src.season import THINGS
@@ -3382,7 +3653,7 @@ class Why(unittest.TestCase):
 
     def test_chores_are_known(self):
         p = self.sample(("mdworker_shared", 1, 1, {}), ("node", 1, 1, {})).procs
-        self.assertIn("스포트라이트", why.chore(p[0]))
+        self.assertIn("Spotlight", why.chore(p[0]))
         self.assertEqual(why.chore(p[1]), "")
 
     def test_mood(self):

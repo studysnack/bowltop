@@ -377,7 +377,7 @@ final class Bar: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 sub.addItem(s)
             }
             if a.mine {
-                more(slowed.contains(a.name) ? tr("제 속도로 돌리기", "Back to full speed") : tr("느리게 돌리기", "Slow down"), #selector(slow(_:)))
+                more(slowed.contains(a.name) ? tr("원래 속도로", "Back to full speed") : tr("느리게 돌리기", "Slow down"), #selector(slow(_:)))
                 if NSWorkspace.shared.runningApplications.contains(where: { a.pids.contains($0.processIdentifier) && $0.activationPolicy == .regular }) { more(tr("끝내기", "Quit"), #selector(quit(_:))) }
             } else { more(tr("macOS가 쓰는 것이라 손대지 않아요", "macOS needs this one, so it's left alone"), nil) }
             i.submenu = sub

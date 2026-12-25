@@ -16,6 +16,7 @@ from .lang import MAC, WINDOWS, tr
 EVERY = 10            # Read again only once in this long (seconds)
 TAIL = 1 << 19        # Look only at this much from the end of a session file
 FIRST = 1 << 20       # A first line longer than this is not read
+OLD = 300             # Status lines are drawn again every 2 seconds, so numbers older than this were left behind when --line was taken out (seconds)
 BASE = 12000          # What Codex always uses. The context left on its own screen leaves this out as well
 
 
@@ -25,7 +26,7 @@ class Usage:
     limits: tuple[tuple[float, int], ...] = ()     # (% used, how many minutes the limit covers, 0 if unknown)
 
     def facts(self) -> list[str]:
-        return ([tr(f"문맥 {self.left:.0f}% 남음", f"{self.left:.0f}% context left")] if self.left is not None else []) + [
+        return ([tr(f"context {self.left:.0f}% 남음", f"{self.left:.0f}% context left")] if self.left is not None else []) + [
             tr(f"{span(minutes)}한도 {used:.0f}% 씀", f"{used:.0f}% of {span(minutes)}limit used") for used, minutes in self.limits]
 
 
@@ -63,14 +64,14 @@ def shelf() -> Path:
     return mine if mine.is_dir() and mine.stat().st_uid == os.getuid() else Path.home() / ".cache" / "bowltop"
 
 
-def noted(pid: int, born: float, now: float) -> Usage | None:
+def noted(pid: int, born: float, now: float, old: float = OLD) -> Usage | None:
     """What the status line aquarium wrote. First line: when written, when born, three for position, context left, limit used, minutes it covers, when it resets."""
     if WINDOWS:                                                 # No status line aquarium there yet
         return None
     try:
         words = (shelf() / f"bowltop-line-{pid}").read_text("utf-8", "replace").partition("\n")[0].split()
         left, used, minutes, resets = map(float, words[5:9])
-        if abs(float(words[1]) - born) > 2:                     # Another process that only shares the number
+        if abs(float(words[1]) - born) > 2 or now - float(words[0]) > old:        # Another process that only shares the number, or numbers from long ago
             return None
     except (OSError, ValueError, IndexError, RuntimeError):     # RuntimeError: no home folder
         return None
@@ -188,7 +189,7 @@ class Gauges:
             return self.known
         now, out = time.time(), {}
         for p in agents:
-            it = noted(p.pid, p.start, now)
+            it = noted(p.pid, p.start, now, float("inf") if p.task.startswith("agy") else OLD)        # agy draws only when something changes
             if it:
                 out[p.pid] = it
         mine = {p.pid for p in agents}

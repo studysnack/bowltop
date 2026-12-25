@@ -17,7 +17,7 @@ A terminal aquarium where running processes swim as fish. How to use it and what
 - **Use color only when it means something.** Orange is busy or selected, blue is network, sand is disk, purple is GPU, yellow is caution.
 - **It must be possible to cut down when things get complicated.** `o` (show only this) does that.
 - No gradients, no line drawings made of letters (ASCII art), no blobs of pastel.
-- Korean on screen is short and easy, in the polite 해요 style. **Say plainly what happens, without metaphors.** Use "끄기" and "꺼도 될 만한 것" instead of "낚기", "그물", "건질 것"; "잠깐 멈추기" instead of "얼리기"; "끄지 않기" instead of "놓아주기"; "끝난 프로그램" instead of "일지"; "지난 시간" instead of "되감기". Names inside the code (`net`, `iced`, `diary`) keep the old words.
+- Korean on screen is short and easy, in the polite 해요 style. **Say plainly what happens, without metaphors.** Use "끄기" and "꺼도 될 만한 것" instead of "낚기", "그물", "건질 것"; "잠깐 멈추기" instead of "얼리기"; "끄지 않기" instead of "놓아주기"; "끝난 프로그램" instead of "일지"; "지난 시간" instead of "되감기". Names inside the code (`net`, `iced`, `diary`) keep the old words. Keep words developers already use as they are (context, GPU, Spotlight, 프로세스 트리); don't translate them by force.
 - **Many features, but never cluttered.** The hints at the bottom hold only about six common keys, and the rest go into `?` by group. To add a new key to the hints, take one out.
 
 ## Terminals and dots
@@ -38,15 +38,17 @@ Terminals differ in which dots they can draw. When fixing something on screen, f
 - Don't use SGR 7, which swaps colors. On terminals with a see-through background, only the swapped cells may look stained (a guess, not verified).
 - In `quad.py`, `+` marks the light parts (belly, stripes). Patterns made of holes make the body look broken. Put the eye where the rows right above and below are filled.
 - A new character or shape has to be drawn in both `fish.py` and `quad.py`. `test_quarter_art` compares their sizes.
+- The status line aquarium has only two kinds: Ghostty's dots, and quarter blocks everywhere else (`BIG4`, `SMALL4`, `CRAB4` in `line.c`). Its water uses `▂▄▆`.
 - Never write the number 4 for the dots in a cell's height; use `dots.TALL`. If `lru_cache` keeps a picture that depends on the kind of dot, add `@dots.redraw` too.
 - One cell holds at most two colors, text and background.
+- Colors are chosen for a dark background. For a light one, `sunlit` in `draw.py` changes them just before sending, so drawing code never asks which it is. The terminal is asked for its background (`ASK`), and the answer arrives among the keys: `parse_keys` must swallow all of it, because it holds letters such as `f`. Not asked on Windows. No real light terminal has been seen yet, only pictures.
 
 ## Two languages
 
 - Everything shown on screen is written as `tr("한국어", "English")` (`lang.py`). It is decided once at startup and doesn't change while running. The order is `--lang`, `BOWLTOP_LANG`, then the system language. On a Mac the system settings win even when `LANG` is English.
 - State names (`ORPHAN` and so on) are constants in the current language, so compare with the constants. Never compare with the words written out. Search understands both languages (`STATES`, `says`).
 - `src/bar/bar.swift` and `src/line/line.c` have a `tr` too.
-- English is longer. Always look at 80×24 with `BOWLTOP_LANG=en`. Captions in the guide fit up to 15 cells and help up to 18. At 60 columns a help entry of 18 cells touches the next one, so keep it to 17.
+- English is longer. Always look at 80×24 with `BOWLTOP_LANG=en`. Captions in the guide fit up to 15 cells, the second line shown in roomy windows up to 22, and help up to 18. At 60 columns a help entry of 18 cells touches the next one, so keep it to 17.
 - The `English` tests open every screen in English and check that no Korean is left.
 
 ## Operating systems
@@ -56,7 +58,7 @@ Calling `RealSource()` gives the right one of `mac.py`, `linux.py` and `windows.
 - **Linux**: runs no other program and reads only `/proc`. Orphans may be adopted by `systemd --user` rather than PID 1, and healthy apps live under it too, so they are told apart by cgroup name (`cared`). Slowing down (nice) can't be undone without admin rights, so it asks first (`sticky`).
 - **Windows**: asks system functions through `ctypes`. When a parent ends, its number stays on the child and another process may take that number, so birth times are compared. There is no signal that asks a program to quit, so it sends `WM_CLOSE` if there is a window and otherwise kills at once. Healthy apps often have no parent, so only shells and scripts without a window count as orphans.
 - If the window closes, a signal ends it, or it dies from an error, there is nowhere to explain how to undo things. So it puts back what it paused or slowed by itself (`App.restore`).
-- What `--bar` and `--line` build goes into `~/Library/Application Support/bowltop`, on Linux `~/.local/share/bowltop`. Nothing is written to the install folder. With brew, that folder disappears on upgrade.
+- What `--bar` and `--line` build goes into `~/Library/Application Support/bowltop`, on Linux `~/.local/share/bowltop`. Nothing is written to the install folder. With brew, that folder disappears on upgrade. After an upgrade bowltop builds the status line aquarium again by itself (`renew`), but not when run from a git checkout, so testing never replaces the one in use.
 
 ## Must keep
 
@@ -100,7 +102,7 @@ The code is in `src/` and the tests are in `tests/`. `bowltop.py` at the root is
 | `usage.py` | An AI's remaining context and limits. Reads only numbers, from the file the status line aquarium writes and from Codex session files |
 | `only.py` | Show only this, the family tree, waiting for something to start |
 | `tape.py` | Looking back. Written only to memory, every 5 seconds (about 13 MB for 6 hours) |
-| `why.py`, `diary.py`, `guide.py`, `season.py` | Why slow, ended programs, the picture guide, seasonal things on the floor (the tree is there 12/15 to 12/27) |
+| `why.py`, `diary.py`, `guide.py`, `season.py` | Why slow, ended programs, the picture guide, what sits on the floor (a treasure chest that lets out bubbles when clicked, the tree 12/15 to 12/25) |
 | `packaging/` | Packages. See "Release" below |
 | `tools/` | Screens as pictures (`shot.py`, `render.py`), README pictures (`readme.py`), key mashing (`shake.py`), measuring (`measure.py`) |
 | `src/bar/`, `src/line/` | The menu bar aquarium (Swift) and the aquarium for AI status lines (C, `--line claude`, `agy`, `copilot`, `qwen`). Compiled on first use. What `line.c` asks the system is in `os_mac.h` and `os_linux.h` |
@@ -110,7 +112,7 @@ No history is saved to files. The list of ended programs and the past are gone o
 ## Checking a change
 
 ```bash
-python3 -m unittest                  # 220 tests, a minute or two. Running two at once makes test_real_children fail, because each counts the other's processes
+python3 -m unittest                  # 241 tests, a minute or two. Running two at once makes test_real_children fail, because each counts the other's processes
 /usr/bin/python3 -m unittest         # also on the 3.9 that comes with the Mac
 uv run tools/shot.py out.png 120x30 --quarter --seconds 9 --keys "x down space"    # as seen in the Mac's own Terminal
 uv run tools/sheet.py sheet.png 2 a.png b.gif@0.5                                  # several pictures in one
@@ -123,7 +125,7 @@ python3 tools/measure.py cost        # CPU and memory
 - Look at 80×24, 120×30 and 180×48, and at `?` (guide), `r` (look back), `t` (family tree) and `x` (kill list) as well.
 - Reference for `noise` (real processes, 110×32): about 500 cells changing per second, 11 flickering, 28 text cells. Before movement was reduced it was 2239, 78 and 301. Real processes vary from moment to moment, so leave out `--real` when comparing before and after a change.
 - `crowd` is 0 pairs in `solid` and `quarter`. In `sixth`, 4 pairs overlap by one row at 80×24.
-- `cost` is about 7% of one core and 40 MB at 120×36.
+- `cost` is about 7% of one core and 50 MB at 120×36.
 - Check Linux with Docker: `docker run --rm --init -v "$PWD":/app:ro -w /app -e PYTHONDONTWRITEBYTECODE=1 python:3.13-alpine python3 -m unittest`
 - The Windows screen was checked with Wine in a container: Wine 12 on `debian:sid-slim`, with Python for Windows ARM (the embed zip from python.org, with `python312._pth` deleted), run with `LANG=C.UTF-8`. For building packages, `pythonarm64` from nuget is easier because it includes pip. Wine 10 in Debian 13 hangs while starting on an M5. Wine has no command line lookup, thread states or disk amounts, so it can differ from real Windows.
 - `.github/workflows/test.yml` runs the tests on all three systems for pushes to main and for PRs, with Python 3.9 and 3.15. All of them passed on 2026-12-25. Its computers differ from a real one: Linux runs everything inside a systemd service, macOS is a virtual machine without power readings, and both can be slow, so don't measure time only once.
@@ -186,7 +188,6 @@ The version is written in one place, `VERSION` in `src/__init__.py`, and `CHANGE
 
 ## Worth trying next
 
-- The status line aquarium (`line/line.c`) still uses braille outside Ghostty. Bring `quarter` there too.
 - The smallest fish in `quarter` (two rows high) is still clumsy.
 - Painting a water background. After seeing a sample with a blue background, it was decided to **ship the first release without one**. Don't add it without asking.
 - Not done yet: new processes hatching from eggs, recording to a file and replaying, changing colors with a settings file, `NO_COLOR`.
