@@ -993,8 +993,9 @@ class App:
         if not q:
             return []
         port = number(q)
-        found, porter = [], self.world.porter()
-        boxed = porter and len(q) > 1 and any(q in name.casefold() for name, _ in self.world.boxes)       # A whale can also be found by container name
+        found, porter = [], None
+        if len(q) > 1 and any(q in name.casefold() for name, _ in self.world.boxes):       # A whale can also be found by container name, even if a small window has no room for one now
+            porter = self.world.porter() or next((p.key for p in sorted(self.everyone(), key=lambda p: -p.rss) if p.virtual), None)
         for p in self.everyone():
             name, app = p.title.casefold(), p.app.casefold()
             rank = (0 if port in p.ports else 1 if q == str(p.pid) else 2 if p.trouble and says(q, *(word for word, state in STATES.items() if state == p.trouble)) or name.startswith(q)
@@ -1002,7 +1003,7 @@ class App:
             how, much = self.measure(p, q)
             if how or any(q in HOLDS[hold][1] for hold in p.holds):
                 rank = 2
-            if boxed and p.key == porter and rank is None:
+            if p.key == porter and rank is None:
                 rank = 2
             if q == "ai" and p.agent:                            # Only running AIs, busiest first
                 found.append((-1, -p.cpu, -p.rss, p.pid, p))

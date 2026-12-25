@@ -114,7 +114,7 @@ No history is saved to files. The list of ended programs and the past are gone o
 ## Checking a change
 
 ```bash
-python3 -m unittest                  # 259 tests, a minute or two. Running two at once makes test_real_children fail, because each counts the other's processes
+python3 -m unittest                  # 260 tests, a minute or two. Running two at once makes test_real_children fail, because each counts the other's processes
 /usr/bin/python3 -m unittest         # also on the 3.9 that comes with the Mac
 uv run tools/shot.py out.png 120x30 --quarter --seconds 9 --keys "x down space"    # as seen in the Mac's own Terminal
 uv run tools/sheet.py sheet.png 2 a.png b.gif@0.5                                  # several pictures in one
@@ -129,7 +129,7 @@ python3 tools/measure.py cost        # CPU and memory
 - `crowd` is 0 pairs in `solid` and `quarter`. In `sixth`, 4 pairs overlap by one row at 80×24.
 - `cost` is about 7% of one core and 50 MB at 120×36.
 - Check Linux with Docker: `docker run --rm --init -v "$PWD":/app:ro -w /app -e PYTHONDONTWRITEBYTECODE=1 python:3.13-alpine python3 -m unittest`
-- Windows was tried on a Windows 11 PC on 2026-12-26, in Windows Terminal and in the old console with a Korean font: real processes, clicks, resizing, pausing, slowing, closing the window, notifications, and disk, network, GPU, sound and microphone use against known amounts.
+- Windows was tried on a Windows 11 PC on 2026-12-26, in Windows Terminal and in the old console with a Korean font: real processes, clicks, resizing, pausing, slowing, closing the window, notifications, and disk, network, GPU, sound and microphone use against known amounts, and Docker Desktop being on, off and starting.
 - The Windows screen can also be checked with Wine in a container: Wine 12 on `debian:sid-slim`, with Python for Windows ARM (the embed zip from python.org, with `python312._pth` deleted), run with `LANG=C.UTF-8`. For building packages, `pythonarm64` from nuget is easier because it includes pip. Wine 10 in Debian 13 hangs while starting on an M5. Wine has no command line lookup, thread states or disk amounts, so it can differ from real Windows.
 - `.github/workflows/test.yml` runs the tests on all three systems for pushes to main and for PRs, with Python 3.9 and 3.15. All of them passed on 2026-12-25. Its computers differ from a real one: Linux runs everything inside a systemd service, macOS is a virtual machine without power readings, and both can be slow, so don't measure time only once.
 - Leftover `__pycache__` can mix in old art. If something looks odd, delete it and look again.

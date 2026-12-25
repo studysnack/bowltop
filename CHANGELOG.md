@@ -21,7 +21,7 @@
 - Showing only one helper of a browser no longer brings the whole browser back after two seconds
 - `--line` works on Linux too. It needs `gcc`, because the small aquarium is built on your computer the first time
 - Killing, picking and leaving go on while the view is paused with Space. Before, a kill never finished there
-- Find (`/`) lists servers by port, and databases. `port` lists everything that listens on one
+- Find (`/`) finds a container by name even when no whale is in view. It also lists servers by port, and databases. `port` lists everything that listens on one
 - The kill list names what may go along with a program
 - With two AI sessions in one folder, both swim and the context of each is shown
 - Context left by a status line that was taken out is no longer shown

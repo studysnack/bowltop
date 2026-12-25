@@ -807,6 +807,24 @@ class Living(unittest.TestCase):
             homes.append(whale - late)
         self.assertGreater(homes[1], homes[0])
 
+    def test_container_found_without_a_whale_in_view(self):
+        """A small window may have no room for the whale. Finding its container brings it in."""
+        app = App(DemoSource(), 60, 24, demo=True, seed=3)
+        crowd = [proc(5, "Docker Desktop", mb=90), proc(6, "com.docker.backend", mb=150), proc(7, "web-thing", mb=5)]
+        app.receive(Sample(crowd, 0, 0, boxes=(("bt-web", ""), ("bt-db", ""))))
+        for gone in [c.key for c in app.world.creatures.values() if c.look[0] == "whale"]:
+            del app.world.creatures[gone]
+        self.assertIsNone(app.world.porter())
+        self.assertEqual([p.pid for p in app.search("bt-db")], [6])
+        self.assertEqual(app.search("nothing-like-it"), [])
+        app.key("/")
+        for key in "bt-db":
+            app.key(key)
+        app.key("enter")
+        for _ in range(30):
+            app.tick(0.1)
+        self.assertEqual((app.selected, app.world.porter()), (crowd[1].key, crowd[1].key))
+
     def test_container_that_keeps_restarting(self):
         self.assertEqual(why.reasons(Sample([proc(6, "Docker")], 0, 0, boxes=(("db", ""), ("web", "비정상"))), {}, 10), [])
         found = why.reasons(Sample([proc(6, "Docker")], 0, 0, boxes=(("db", ""), ("web", "재시작 반복"))), {}, 10)
