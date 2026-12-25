@@ -1,6 +1,7 @@
-"""Submits to winget: python3 packaging/winget.py [--send]
+"""Submits to winget: python3 packaging/winget.py [--replace] [--send]
 
 Run it after the release is published and the winget workflow on GitHub Actions has passed. It takes the manifest tested there and sends it to microsoft/winget-pkgs as a PR.
+If an older version is still waiting for review, --replace puts this one in the same PR. All checks then start over, so do it only when the new version is needed.
 Without --send it only shows what would be sent. Works on a Mac too. gh must be logged in."""
 import hashlib
 import json
@@ -41,9 +42,27 @@ for url, mark in re.findall(r"InstallerUrl: (\S+)\n\s+InstallerSha256: (\S+)", t
     if hashlib.sha256(got.stdout).hexdigest().upper() != mark:
         sys.exit(f"지문이 달라요. 문서를 다시 만들어 주세요: {url}")
 
-open_ones = json.loads(gh("pr", "list", "--repo", HOME, "--search", f"{ID} in:title", "--json", "url"))
+ours = re.search(r'^VERSION = "([^"]+)"', Path("src/__init__.py").read_text("utf-8"), re.M).group(1)
+if version != ours:
+    sys.exit(f"마지막 윈도우 시험은 {version}이고 여기 코드는 {ours}이에요. 릴리스를 공개해서 시험이 도는지 봐 주세요")
+open_ones = json.loads(gh("pr", "list", "--repo", HOME, "--author", "@me", "--search", f"{ID} in:title", "--json", "number,url,title,body,headRefName,headRefOid"))
 if open_ones:
-    sys.exit(f"이미 열려 있는 신청이 있어요: {open_ones[0]['url']}")
+    pr = open_ones[0]
+    old = pr["title"].rpartition(" ")[2]
+    if old == version or "--replace" not in sys.argv:
+        sys.exit(f"이미 열려 있는 신청이 있어요: {pr['url']}" + ("" if old == version else f"\n{old}을 {version}으로 바꾸려면 --replace를 붙이세요. 검사를 처음부터 다시 받아요"))
+    fork = f"repos/{gh('api', 'user', '--jq', '.login')}/winget-pkgs"
+    gone = [p for p in gh("api", f"{fork}/contents/{place.rpartition('/')[0]}/{old}?ref={pr['headRefName']}", "--jq", ".[].path").splitlines() if p]
+    print(f"{pr['url']}의 {old}을 {version}으로 바꿔요", *(f"  - {p}" for p in gone), *(f"  + {place}/{p.name}" for p in pages), sep="\n")
+    if "--send" not in sys.argv:
+        sys.exit("보내지 않았어요. 보내려면 --send를 붙이세요")
+    title = pr["title"].replace(old, version)
+    tree = gh("api", f"{fork}/git/trees", "--jq", ".sha", body={"base_tree": gh("api", f"{fork}/git/commits/{pr['headRefOid']}", "--jq", ".tree.sha"), "tree": [
+        {"path": f"{place}/{p.name}", "mode": "100644", "type": "blob", "content": p.read_text("utf-8")} for p in pages] + [{"path": p, "mode": "100644", "type": "blob", "sha": None} for p in gone]})
+    commit = gh("api", f"{fork}/git/commits", "--jq", ".sha", body={"message": title, "tree": tree, "parents": [pr["headRefOid"]]})
+    gh("api", "-X", "PATCH", f"{fork}/git/refs/heads/{pr['headRefName']}", body={"sha": commit, "force": False})
+    print(gh("api", "-X", "PATCH", f"repos/{HOME}/pulls/{pr['number']}", "--jq", ".html_url", body={"title": title, "body": pr["body"].replace(old, version)}))
+    sys.exit()
 known = subprocess.run(["gh", "api", f"repos/{HOME}/contents/{place.rpartition('/')[0]}"], capture_output=True).returncode == 0
 title = f"Update: {ID} to {version}" if known else f"New package: {ID} version {version}"
 note = f"""## Description

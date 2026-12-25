@@ -26,7 +26,7 @@ text = re.sub(r'(?m)^  sha256 ".*"$', f'  sha256 "{mark(source)}"', text)
 
 # winget: goes into manifests/s/studysnack/bowltop/<version>/ in microsoft/winget-pkgs
 zips = sorted(Path("dist").glob(f"bowltop-{version}-windows-*.zip"))
-assert zips, "윈도우 zip이 없다"
+assert zips, "No Windows zip in dist/"
 folder, name, form = out / "winget", "studysnack.bowltop", "1.28.0"    # form is the winget manifest schema version. See doc/manifest in winget-pkgs for the latest
 folder.mkdir(exist_ok=True)
 last = f"ManifestVersion: {form}\n"

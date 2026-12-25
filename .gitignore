@@ -13,6 +13,9 @@
 /src/line/bowltop-line
 /src/bar/bowltop-bar
 
+# Runs the release. Only the owner uses it
+/packaging/release.py
+
 # Python
 __pycache__/
 *.py[cod]
