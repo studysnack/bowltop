@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.1.1
+
+- `--line qwen` puts the small aquarium in the status line of Qwen Code
+- Qwen Code, Grok, Droid, Kimi and the Cursor CLI are recognized as AI tools
+- Packaged for PyPI
+- Fixed a crash when picking a closed shell again from the ones seen before
+- Programs closed together are listed as killed, not as ended by themselves
+- Full speed puts back the priority a program had before it was slowed (Linux)
+- The family tree closes when its program ends, and lists stay on the row you chose when the order changes
+- The folder of the selected program follows it when it moves
+- The screen saver no longer shows text after the window was very small
+- Commands with options, such as `python3 -W ignore job.py`, get the right name
+
 ## 0.1.0
 
 The first release.
