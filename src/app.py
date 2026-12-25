@@ -1595,7 +1595,7 @@ def run(app: App, sampler: Sampler, fps: float, mouse: bool = True, theme: str =
         app.cut = True
         raise KeyboardInterrupt
 
-    guard(stop)
+    guard(stop, lambda: None if app.demo else app.restore())
     painter = Painter(lit(theme))
     asks = theme == "auto" and not WINDOWS and os.environ.get("TERM") not in ("linux", "dumb")
     app.resample = sampler.wake.set

@@ -1211,6 +1211,9 @@ class Fishing(unittest.TestCase):
 
     def test_numbers_are_never_cut(self):
         """162% cut to 16… reads as another number."""
+        fixed = mock.patch.object(os, "cpu_count", return_value=8)                 # With many cores the same load is no reason to be slow
+        fixed.start()
+        self.addCleanup(fixed.stop)
         app = self.app()
         app.key("w")
         for cols in range(40, 130):
@@ -2685,6 +2688,44 @@ class Windows(unittest.TestCase):
         self.assertEqual(self.src.kill(impostor, False), "이미 사라졌어요")
         self.assertIsNone(self.src.kill(p, False))
         self.assertEqual(busy.wait(10), 1)
+
+    def test_closing_the_window_puts_things_back(self):
+        """Windows ends us as soon as the handler returns, so what was paused has to go on before that."""
+        done = self.place / "done"
+        code = ("import ctypes, sys, time; from pathlib import Path; from src.term import guard\n"
+                f"guard(lambda *_: None, lambda: (time.sleep(0.5), Path({str(done)!r}).write_text('ok')))\n"
+                "k, u = ctypes.WinDLL('kernel32'), ctypes.WinDLL('user32')\nk.GetConsoleWindow.restype = ctypes.c_void_p\n"
+                "u.PostMessageW(ctypes.c_void_p(k.GetConsoleWindow()), 0x10, 0, 0)\ntime.sleep(20)\nPath(sys.argv[1]).write_text('still here')\n")
+        hidden = subprocess.STARTUPINFO(dwFlags=subprocess.STARTF_USESHOWWINDOW, wShowWindow=0)
+        child = subprocess.Popen([sys.executable, "-c", code, str(self.place / "late")], cwd=HERE, creationflags=subprocess.CREATE_NEW_CONSOLE, startupinfo=hidden)
+        self.addCleanup(child.kill)
+        child.wait(15)
+        self.assertTrue(done.exists())
+        self.assertFalse((self.place / "late").exists())
+
+    def test_notification_says_what_ended(self):
+        """Everything but showing it. Putting in the title used to lose the place for the text."""
+        from src.term import TOAST
+        look = TOAST.rpartition("\n")[0] + "\n$x.GetXml()"
+        said = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", look], capture_output=True, text=True, timeout=60, env={**os.environ, "BOWLTOP_TITLE": "bowltop", "BOWLTOP_TEXT": "job.py ended"})
+        self.assertRegex(said.stdout, r"(?s)>bowltop</text>.*>job\.py ended</text>", said.stderr)
+
+    def test_a_new_window_sees_what_was_left_paused(self):
+        """What to do is told as words, since no command undoes all of it. Another bowltop has to recognize them."""
+        busy = self.start("busy.py", "while True: pass\n")
+        p = self.find(busy)
+        self.assertFalse(self.src.faces[p.key][2])
+        self.assertIsNone(self.src.slow(p, True))
+        self.assertIsNone(self.src.freeze(p, True))
+        other = RealSource()
+        other.me = -1
+        other.sample()
+        time.sleep(1)
+        seen = next(q for q in other.sample().procs if q.pid == busy.pid)
+        self.assertEqual((seen.stopped, seen.slow), (True, True))
+        self.assertIn(f"{busy.pid}", self.src.undo(p, "slow"))
+        self.assertIsNone(other.freeze(seen, False))
+        self.assertIsNone(other.slow(seen, False))
 
     def test_orphans(self):
         """Only a script whose parent ended first is an orphan. This test isn't."""

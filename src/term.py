@@ -147,18 +147,30 @@ def prepare() -> None:
         os.system("")                                           # This one line turns on the console's control sequences
 
 
-def guard(stop) -> None:
-    """On a signal to quit, restore the screen before leaving."""
+def guard(stop, last=lambda: None) -> None:
+    """On a signal to quit, restore the screen before leaving. last is for Windows, which ends us the moment its window closes."""
     for name in ("SIGTERM", "SIGHUP", "SIGINT", "SIGBREAK"):     # Started in the background, Ctrl+C is inherited as ignored, so set them all
         if hasattr(signal, name):
             signal.signal(getattr(signal, name), stop)
     if hasattr(signal, "SIGTSTP"):
         signal.signal(signal.SIGTSTP, signal.SIG_IGN)            # So Ctrl+Z doesn't stop it with a broken screen
+    if sys.platform == "win32":
+        import ctypes
+        from ctypes import wintypes as w
+
+        def closing(event: int) -> bool:
+            """Runs in a thread of its own. Python only notes SIGBREAK for later, and there is no later: Windows ends the process as soon as this returns."""
+            if event not in (2, 5, 6):                           # Window closed, logging off, shutting down. The rest are signals as usual
+                return False
+            last()
+            return True
+        guard.kept = ctypes.WINFUNCTYPE(w.BOOL, w.DWORD)(closing)         # Windows calls it later, so it must not be thrown away
+        ctypes.WinDLL("kernel32").SetConsoleCtrlHandler(guard.kept, True)
 
 
 TOAST = """$null = [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]
 $x = [Windows.UI.Notifications.ToastNotificationManager]::GetTemplateContent(1)
-$t = $x.GetElementsByTagName('text')
+$t = @($x.GetElementsByTagName('text'))
 $null = $t[0].AppendChild($x.CreateTextNode($env:BOWLTOP_TITLE)); $null = $t[1].AppendChild($x.CreateTextNode($env:BOWLTOP_TEXT))
 $id = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\WindowsPowerShell\\v1.0\\powershell.exe'
 [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($id).Show([Windows.UI.Notifications.ToastNotification]::new($x))"""

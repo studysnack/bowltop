@@ -139,6 +139,15 @@ def owner_of(handle: int) -> bytes:
         kernel.CloseHandle(token)
 
 
+def boxed(handle: int) -> bool:
+    """Whether it runs in an app container. Windows itself freezes only such Store apps. Others from the Store, such as Notepad, are ordinary programs. True if unknown."""
+    token, answer, need = w.HANDLE(), w.DWORD(1), w.DWORD()
+    if advapi.OpenProcessToken(handle, 8, ctypes.byref(token)):
+        advapi.GetTokenInformation(token, 29, ctypes.byref(answer), 4, ctypes.byref(need))        # TokenIsAppContainer
+        kernel.CloseHandle(token)
+    return bool(answer.value)
+
+
 def command_of(handle: int) -> str:
     size = w.ULONG(0)
     nt.NtQueryInformationProcess(handle, 60, None, 0, ctypes.byref(size))
@@ -215,18 +224,19 @@ class WindowsSource(RealSource):
     def __init__(self) -> None:
         super().__init__()
         self.pace = Pace()
-        self.faces: dict[tuple, tuple[bool, str]] = {}         # For each process (whether it is the user's, path)
+        self.faces: dict[tuple, tuple[bool, str, bool]] = {}   # For each process (whether it is the user's, path, whether Windows may freeze it)
         self.widowed: set[tuple] = set()                       # Its parent ended first
         self.held: set[tuple] = set()                          # What was paused here
         self.classes: dict[tuple, int] = {}                    # The original priority of what was slowed here
         self.mine = owner_of(kernel.GetCurrentProcess())
 
-    def face(self, pid: int) -> tuple[bool, str]:
+    def face(self, pid: int) -> tuple[bool, str, bool]:
         try:
             with Door(pid, 0) as handle:
-                return owner_of(handle) == self.mine, clean(path_of(handle))
+                path = clean(path_of(handle))
+                return owner_of(handle) == self.mine, path, "/systemapps/" in path.lower() or "/windowsapps/" in path.lower() and boxed(handle)
         except OSError:
-            return False, ""
+            return False, "", False
 
     def idle(self, pid: int) -> bool:
         try:
@@ -251,7 +261,7 @@ class WindowsSource(RealSource):
             if not p.pid:                                      # PID 0 is idle time
                 continue
             key = p.pid, when(p.born)
-            own, path = faces[key] = self.faces.get(key) or self.face(p.pid)
+            own, path, naps = faces[key] = self.faces.get(key) or self.face(p.pid)
             name = clean(re.sub(r"\.exe$", "", name, flags=re.I)) or "?"
             low = path.lower()
             core = name.lower() in CORE or low.startswith(WINDIR) and name.lower() not in OURS
@@ -260,7 +270,7 @@ class WindowsSource(RealSource):
                 if parent:
                     self.widowed.add(key)
                 parent = 0
-            frozen = frozen and "/windowsapps/" not in low and "/systemapps/" not in low      # Windows itself freezes Store apps that aren't in view
+            frozen = frozen and not naps                       # Windows itself freezes some Store apps that aren't in view
             out.append(Proc(p.pid, parent, self.uid if own else 0, (p.private or p.pagefile) // 1024, 0.0, "T" if frozen or key in self.held else "S", key[1], path or name, name, name,
                             slow=own and 0 < p.priority <= 4 and self.idle(p.pid), tty="con" if p.pid in consoles else "", disk=(p.read, p.wrote), used=(p.user + p.system) / 1e7, core=core))
         self.faces, self.held, self.widowed = faces, self.held & faces.keys(), self.widowed & faces.keys()
@@ -372,6 +382,5 @@ class WindowsSource(RealSource):
         return (f"cd '{there}'; " if place else "") + ("& " if command.startswith('"') else "") + command
 
     def undo(self, proc: Proc, what: str) -> str:
-        if what == "freeze":                                       # Windows has no command that thaws
-            return tr(f"bowltop을 다시 켜고 PID {proc.pid}을 찾아 f", f"open bowltop again, find PID {proc.pid} and press f")
-        return f"Get-Process -Id {','.join(str(p.pid) for p in self.slowed_kin(proc))} | ForEach-Object {{ $_.PriorityClass = 'Normal' }}"
+        key = "f" if what == "freeze" else "s"                     # Windows has no command that thaws, or that turns efficiency mode off
+        return tr(f"bowltop을 다시 켜고 PID {proc.pid}을 찾아 {key}", f"open bowltop again, find PID {proc.pid} and press {key}")

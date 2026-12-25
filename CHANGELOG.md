@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.4
+
+- On Windows, closing the window puts back what was paused or slowed. Before, those programs stayed that way
+- Windows notifications say what ended. Only the title was shown
+- On Windows, a program left slowed is brought back whole: the command shown on leaving left efficiency mode on
+- On Windows, a paused Notepad or another ordinary app from the Store is seen as paused after bowltop is opened again
+
 ## 0.1.3
 
 - AI tools swim as an octopus and databases as a seahorse

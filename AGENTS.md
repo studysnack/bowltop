@@ -56,7 +56,7 @@ Terminals differ in which dots they can draw. When fixing something on screen, f
 Calling `RealSource()` gives the right one of `mac.py`, `linux.py` and `windows.py`. Screen code doesn't mention `sys.platform`; whatever differs goes into those three. `term.py` takes care of the terminal.
 
 - **Linux**: runs no other program and reads only `/proc`. Orphans may be adopted by `systemd --user` rather than PID 1, and healthy apps live under it too, so they are told apart by cgroup name (`cared`). Slowing down (nice) can't be undone without admin rights, so it asks first (`sticky`).
-- **Windows**: asks system functions through `ctypes`. When a parent ends, its number stays on the child and another process may take that number, so birth times are compared. There is no signal that asks a program to quit, so it sends `WM_CLOSE` if there is a window and otherwise kills at once. Healthy apps often have no parent, so only shells and scripts without a window count as orphans.
+- **Windows**: asks system functions through `ctypes`. When a parent ends, its number stays on the child and another process may take that number, so birth times are compared. There is no signal that asks a program to quit, so it sends `WM_CLOSE` if there is a window and otherwise kills at once. Healthy apps often have no parent, so only shells and scripts without a window count as orphans. When its window closes, Windows ends the process as soon as the handler returns, so `guard` in `term.py` puts things back inside the handler. Windows freezes Store apps by itself, but only those in an app container (`boxed`).
 - If the window closes, a signal ends it, or it dies from an error, there is nowhere to explain how to undo things. So it puts back what it paused or slowed by itself (`App.restore`).
 - What `--bar` and `--line` build goes into `~/Library/Application Support/bowltop`, on Linux `~/.local/share/bowltop`. Nothing is written to the install folder. With brew, that folder disappears on upgrade. After an upgrade bowltop builds the status line aquarium again by itself (`renew`), but not when run from a git checkout, so testing never replaces the one in use.
 
@@ -112,7 +112,7 @@ No history is saved to files. The list of ended programs and the past are gone o
 ## Checking a change
 
 ```bash
-python3 -m unittest                  # 241 tests, a minute or two. Running two at once makes test_real_children fail, because each counts the other's processes
+python3 -m unittest                  # 244 tests, a minute or two. Running two at once makes test_real_children fail, because each counts the other's processes
 /usr/bin/python3 -m unittest         # also on the 3.9 that comes with the Mac
 uv run tools/shot.py out.png 120x30 --quarter --seconds 9 --keys "x down space"    # as seen in the Mac's own Terminal
 uv run tools/sheet.py sheet.png 2 a.png b.gif@0.5                                  # several pictures in one
@@ -183,8 +183,7 @@ The version is written in one place, `VERSION` in `src/__init__.py`, and `CHANGE
 - How `quarter` looks in the Mac's own Terminal. Only checked, under the same conditions, that no braille comes out.
 - How `sixth` looks in iTerm.
 - The opened menu of the menu bar aquarium. Only seen as an image file.
-- The screen on a real Windows computer and on a Linux desktop. Only the tests ran on real Windows. Notifications (`notify`) haven't been shown on either.
-- Killing on Windows by asking a window to close (`WM_CLOSE`). Only programs without a window have been killed.
+- The screen on a real Windows computer and on a Linux desktop. On Windows 11 everything but the look was tried: pausing, slowing, closing Notepad (it asks about unsaved text) and disk speed. Notifications (`notify`) haven't been seen on a Linux desktop.
 
 ## Worth trying next
 
