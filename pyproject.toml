@@ -1,0 +1,43 @@
+# For uvx, pipx and pip. Inside the package, src is called bowltop
+[build-system]
+requires = ["setuptools>=77.0.3"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "bowltop"
+description = "A terminal aquarium where your running programs swim as fish. Find what is slowing you down and close it"
+readme = "README.md"
+requires-python = ">=3.9"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "studysnack" }]
+keywords = ["top", "htop", "process", "monitor", "tui", "terminal", "aquarium"]
+classifiers = [
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Natural Language :: English",
+    "Natural Language :: Korean",
+    "Operating System :: MacOS",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Topic :: System :: Monitoring",
+]
+dynamic = ["version"]
+
+[project.urls]
+Homepage = "https://github.com/studysnack/bowltop"
+Changelog = "https://github.com/studysnack/bowltop/blob/main/CHANGELOG.md"
+Issues = "https://github.com/studysnack/bowltop/issues"
+
+[project.scripts]
+bowltop = "bowltop.app:main"
+bowl = "bowltop.app:main"
+
+[tool.setuptools]
+packages = ["bowltop"]
+package-dir = { bowltop = "src" }
+package-data = { bowltop = ["bar/*.swift", "line/*.c", "line/*.h"] }
+
+[tool.setuptools.dynamic]
+version = { attr = "bowltop.VERSION" }

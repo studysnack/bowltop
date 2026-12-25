@@ -21,6 +21,7 @@ __pycache__/
 /build/
 /dist/
 *.egg-info/
+/uv.lock
 
 # Everything at the top that starts with a dot stays on this computer: .claude, .agents, .codex, .cursor, .mcp.json, .env ...
 /.*

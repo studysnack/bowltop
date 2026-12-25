@@ -85,7 +85,7 @@ The code is in `src/` and the tests are in `tests/`. `bowltop.py` at the root is
 
 - Inside, import with a dot, as in `from .procs import Proc`. Tests and `tools/` use `from src.procs import Proc`. `mock.patch` also takes `"src.procs.…"`.
 - Installed from a package, the layout is the same (`/usr/share/bowltop/bowltop.py` and `src/`).
-- To install with pip or uvx later, have `pyproject.toml` map the `src` folder to a package named `bowltop`. Imports inside use dots, so the code stays the same.
+- For pip and uvx, `pyproject.toml` maps the `src` folder to a package named `bowltop`. Imports inside use dots, so the code stays the same.
 
 | File | What it does |
 |---|---|
@@ -110,7 +110,7 @@ No history is saved to files. The list of ended programs and the past are gone o
 ## Checking a change
 
 ```bash
-python3 -m unittest                  # 204 tests, about a minute and a half. Running two at once makes test_real_children fail, because each counts the other's processes
+python3 -m unittest                  # 212 tests, about two minutes. Running two at once makes test_real_children fail, because each counts the other's processes
 /usr/bin/python3 -m unittest         # also on the 3.9 that comes with the Mac
 uv run tools/shot.py out.png 120x30 --quarter --seconds 9 --keys "x down space"    # as seen in the Mac's own Terminal
 uv run tools/sheet.py sheet.png 2 a.png b.gif@0.5                                  # several pictures in one
@@ -129,7 +129,7 @@ python3 tools/measure.py cost        # CPU and memory
 - `.github/workflows/test.yml` runs the tests on all three systems for pushes to main and for PRs, with Python 3.9 and 3.15. All of them passed on 2026-12-25. Its computers differ from a real one: Linux runs everything inside a systemd service, macOS is a virtual machine without power readings, and both can be slow, so don't measure time only once.
 - Leftover `__pycache__` can mix in old art. If something looks odd, delete it and look again.
 
-The README pictures are in `pictures/`, and all but the menu bar one (`bar.png`) are made again with this command. Run it when the look of the screen changes. It takes about a minute and a half.
+The README pictures are in `pictures/`, and all but the menu bar one (`bar.png`) are made again with this command. Run it when the look of the screen changes. It takes a few minutes.
 
 ```bash
 uv run tools/readme.py               # all of them
@@ -151,7 +151,9 @@ The version is written in one place, `VERSION` in `src/__init__.py`, and `CHANGE
 | `packaging/windows.py` | A zip that runs without Python, made with PyInstaller. `bowltop.exe` and `bowl.exe` share `_internal` |
 | `packaging/bowltop.rb` | Template for the brew formula. `publish.py` below fills in the address and checksum |
 | `packaging/debian/`, `ppa.sh` | Source packages for the Ubuntu PPA |
+| `packaging/ppa.py` | Signs those packages (`--sign`, run it in your own terminal) and uploads them (`--send`). So far only tried with a test key and a fake server |
 | `packaging/bowltop.spec`, `.copr/` | What Fedora Copr uses to build the rpm |
+| `pyproject.toml`, `packaging/pypi.sh`, `.github/workflows/pypi.yml` | The PyPI package. Built, tried on three systems and uploaded when a release is published. Not uploaded for real yet |
 | `packaging/publish.py` | The filled-in formula and winget manifest into `dist/publish/` |
 | `packaging/winget.py`, `.github/workflows/winget.yml` | Tests the winget manifest on real Windows, then submits it |
 
@@ -159,7 +161,7 @@ The version is written in one place, `VERSION` in `src/__init__.py`, and `CHANGE
 - v0.1.0 was published on 2026-12-25. The release workflow passed, both Windows zips started on real Windows there, and `brew install studysnack/tap/bowltop` works on an Apple chip Mac. The PPA was installed on Ubuntu 22.04, 24.04, 26.04 and 26.10, and Copr on Fedora 45 and Rocky 9, all in ARM containers. winget is submitted and still in review.
 - The PPA has version `0.1.0+ds1`. Launchpad never accepts a source file with the same name and different contents, so changed sources need a new version. Upload the `.changes` of one series and all its files in a single FTP connection. With one connection per file it doesn't accept them.
 - The Debian commands in both READMEs name the version. Change them after each release, once the new files can be downloaded.
-- A new module in `src/` goes into the packages by itself. If you add another folder inside it, change `nfpm.yaml`, `bowltop.spec` and `debian/rules`. If a file that isn't `.py` is needed at run time, change all of `build.sh`, `nfpm.yaml`, `bowltop.rb` and `windows.py`.
+- A new module in `src/` goes into the packages by itself. If you add another folder inside it, change `nfpm.yaml`, `bowltop.spec` and `debian/rules`. If a file that isn't `.py` is needed at run time, change all of `build.sh`, `nfpm.yaml`, `bowltop.rb`, `windows.py` and `pyproject.toml`.
 
 ## Traps already stepped on
 
