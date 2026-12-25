@@ -1,7 +1,7 @@
 """An AI's remaining context and usage limits.
 
 Processes alone don't tell, so numbers are read from two places.
-- What the status line aquarium (--line) was given. It keeps them in its own file in the temp folder.
+- What the status line aquarium (--line) was given. It keeps them in a small file of its own (shelf).
 - Codex session files. Only token_count lines are looked for, from the end, and the conversation is not read."""
 from __future__ import annotations
 
@@ -55,16 +55,24 @@ def percent(x: float) -> float:
     return max(0.0, min(100.0, x))
 
 
+def shelf() -> Path:
+    """Where the status line aquarium keeps its files. The same choice as keep in src/line/os_mac.h and os_linux.h."""
+    if MAC:                                                     # 65537 is _CS_DARWIN_USER_TEMP_DIR. TMPDIR may have been changed, so ask exactly as line.c does
+        return Path(os.confstr(65537) or "/tmp")
+    mine = Path(f"/run/user/{os.getuid()}")
+    return mine if mine.is_dir() and mine.stat().st_uid == os.getuid() else Path.home() / ".cache" / "bowltop"
+
+
 def noted(pid: int, born: float, now: float) -> Usage | None:
     """What the status line aquarium wrote. First line: when written, when born, three for position, context left, limit used, minutes it covers, when it resets."""
-    if not MAC:                                                 # The status line aquarium is only on macOS so far
+    if WINDOWS:                                                 # No status line aquarium there yet
         return None
-    try:                                                        # 65537 is _CS_DARWIN_USER_TEMP_DIR. TMPDIR may have been changed, so ask exactly as line.c does
-        words = Path(os.confstr(65537) or "/tmp", f"bowltop-line-{pid}").read_text("utf-8", "replace").partition("\n")[0].split()
+    try:
+        words = (shelf() / f"bowltop-line-{pid}").read_text("utf-8", "replace").partition("\n")[0].split()
         left, used, minutes, resets = map(float, words[5:9])
         if abs(float(words[1]) - born) > 2:                     # Another process that only shares the number
             return None
-    except (OSError, ValueError, IndexError):
+    except (OSError, ValueError, IndexError, RuntimeError):     # RuntimeError: no home folder
         return None
     fresh = used >= 0 and not 0 < resets <= now
     return Usage(percent(left) if left >= 0 else None, ((percent(used), int(minutes)),) if fresh else ())
@@ -74,7 +82,7 @@ class Codex:
     """The session files Codex leaves in ~/.codex/sessions."""
 
     def __init__(self, home: Path | None = None) -> None:
-        self.home = home or Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
+        self.home = home or Path(os.environ.get("CODEX_HOME") or os.path.expanduser("~/.codex"))      # Path.home() stops with an error for a user without a home
         self.places: dict[str, str] = {}                        # session file -> folder it started in. Empty if not started from a terminal
         self.counts: dict[str, tuple[tuple, dict]] = {}         # session file -> (size and time, last numbers)
 

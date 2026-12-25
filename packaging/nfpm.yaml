@@ -20,6 +20,10 @@ contents:
     dst: /usr/share/bowltop/bowltop.py
   - src: ./dist/files/src/*.py
     dst: /usr/share/bowltop/src/
+  - dst: /usr/share/bowltop/src/line
+    type: dir
+  - src: ./dist/files/src/line/*
+    dst: /usr/share/bowltop/src/line/
   - src: ./packaging/bowltop.sh
     dst: /usr/bin/bowltop
     file_info:
@@ -35,5 +39,7 @@ scripts:
 overrides:
   deb:
     depends: ["python3 (>= 3.9)"]
+    suggests: ["gcc"]                             # Only --line needs it, so it isn't installed along with bowltop
   rpm:
     depends: ["python3 >= 3.9"]
+    suggests: ["gcc"]

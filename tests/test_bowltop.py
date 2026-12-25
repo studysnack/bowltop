@@ -290,6 +290,21 @@ class Drawing(unittest.TestCase):
             self.assertIn(word, plain)
         self.assertNotIn("Tab", plain)
 
+    def test_prints_anywhere(self):
+        """An older encoding, closed input or output, or a user without a home folder doesn't end in an error."""
+        run = [sys.executable, str(HERE / "bowltop.py"), "--demo"]
+        for encoding in ("ascii", "euc-kr"):
+            done = subprocess.run([*run, "--photo", "--lang", "ko"], capture_output=True, env={**os.environ, "PYTHONIOENCODING": encoding}, timeout=60)
+            self.assertEqual((done.returncode, done.stderr), (0, b""), encoding)
+            self.assertIn(b"Browser", done.stdout)
+        if os.name == "posix":
+            for closed in ("--photo >&-", "<&-", ">&-", "--why <&- >&- 2>&-"):
+                done = subprocess.run(["sh", "-c", f'"$@" {closed}', "sh", *run], capture_output=True, timeout=60)
+                self.assertNotIn(b"Traceback", done.stderr, closed)
+        from src.usage import Codex
+        with mock.patch.dict(os.environ, {"CODEX_HOME": ""}), mock.patch("os.path.expanduser", side_effect=lambda p: p), mock.patch.object(Path, "home", side_effect=RuntimeError):
+            self.assertEqual(Codex().read([(1, "/x", 0.0)], 1.0), {})
+
     def test_wide_text(self):
         self.assertEqual(width("가a"), 3)
         self.assertEqual({char_width(c) for c in dots.SOLID + dots.BRAILLE}, {1})
@@ -520,6 +535,31 @@ Kernel Assertions: 0x104=USB,MAGICWAKE
         self.assertTrue(app.due(101.3, True))
         app.key("?")                                      # Help has fish of its own that keep moving
         self.assertTrue(app.due(101.4, False) and app.due(101.5, False))
+
+    def test_coming_and_going_while_held_still(self):
+        """A kill finishes, a new pick swims in and the dead float away, while the rest stays put."""
+        app = App(DemoSource(), 80, 24, demo=True, seed=3)
+        app.receive(app.source.sample())
+        app.key(" ")
+        world, spot = app.world, lambda: {k: (c.x, c.y) for k, c in app.world.creatures.items()}
+        game, still = next(c for c in world.creatures.values() if c.proc.title == "Game"), spot()
+
+        def wait(seconds):
+            for _ in range(seconds * 5):
+                app.tick(0.2)
+
+        world._set(game, "hooked")
+        self.assertTrue(app.due(0.0, False) and app.due(0.1, False))
+        wait(8)
+        self.assertEqual((game.state, game.key in app.escaped, world.time), ("swim", True, 0.0))
+        self.assertEqual({k: v for k, v in spot().items() if k != game.key}, {k: v for k, v in still.items() if k != game.key})
+        app.show(next(p for p in app.everyone() if p.key not in world.creatures and not p.system))
+        wait(12)
+        self.assertTrue(world.creatures[app.selected].state == "swim" and 0 < world.creatures[app.selected].x < 80)
+        world.update(replace(world.sample, procs=[p for p in app.everyone() if p.key != game.key]))
+        wait(8)
+        self.assertNotIn(game.key, world.creatures)
+        self.assertFalse(world.moving)
 
 
 class Living(unittest.TestCase):
@@ -1097,6 +1137,20 @@ class Fishing(unittest.TestCase):
                     self.assertNotRegex(row, r"\d[\d.]*…|\d$", cols)
         app.resize(100, 24)
         self.assertRegex("".join(c[0] for row in app.draw().cells for c in row), r"Game \d+%   train\.py \d+%   \w+ \d+%")
+
+    def test_what_matters_is_not_cut_when_narrow(self):
+        """Being at work and the column names stay whole. Age and the note make way."""
+        app = self.app()
+        for cols in range(66, 100):
+            app.resize(cols, 24)
+            app.key("g")
+            rows = ["".join(c[0] for c in row).rstrip() for row in app.draw().cells[app.edge + 2:app.edge + 6]]
+            self.assertFalse([row for row in rows if row.endswith("…")], cols)
+            app.key("esc")
+            self.pick(app, "Browser")
+            app.key("t")
+            self.assertTrue("".join(c[0] for c in app.draw().cells[app.edge + 1]).rstrip().endswith("PID" if cols >= 72 else ("memory", "메모리")), cols)
+            app.key("esc")
 
     def test_search_with_nothing_found_stays_open(self):
         app = self.app()
@@ -2058,20 +2112,24 @@ class MenuBar(unittest.TestCase):
             self.assertTrue(shot.read_bytes().startswith(b"\x89PNG"))
 
 
-@unittest.skipUnless(sys.platform == "darwin" and shutil.which("clang"), "macOS와 clang이 있어야 한다")
+CC = shutil.which("clang") or shutil.which("gcc")
+SHELL = "/bin/zsh" if Path("/bin/zsh").exists() else "/bin/bash"
+
+
+@unittest.skipIf(WINDOWS or not CC, "C 컴파일러가 있어야 한다")
 class StatusLine(unittest.TestCase):
     """The two-line aquarium in Claude Code's status line. Real settings are never touched."""
 
     @classmethod
     def setUpClass(cls):
         cls.folder = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.folder.cleanup)
+        home = mock.patch.dict(os.environ, {"HOME": cls.folder.name})        # Without /run/user it writes at home
+        home.start()
+        cls.addClassCleanup(home.stop)
         cls.made = Path(cls.folder.name) / "bowltop-line"
-        done = subprocess.run(["clang", "-g", "-Wall", "-Wextra", "-Werror", "-fsanitize=address,undefined", "-fno-sanitize-recover=all", str(CODE / "line" / "line.c"), "-o", str(cls.made)], capture_output=True, text=True)
+        done = subprocess.run([CC, "-g", "-Wall", "-Wextra", "-Werror", "-fsanitize=address,undefined", "-fno-sanitize-recover=all", str(CODE / "line" / "line.c"), "-o", str(cls.made), "-lm"], capture_output=True, text=True)
         assert not done.returncode, done.stderr[-1500:]
-
-    @classmethod
-    def tearDownClass(cls):
-        cls.folder.cleanup()
 
     def draw(self, text='{"context_window": {"remaining_percentage": 63}}', cols=116, pid=None, **env):
         env = {**os.environ, "COLUMNS": str(cols), "TERM_PROGRAM": "ghostty", "TERM_PROGRAM_VERSION": "1.2.0", "BOWLTOP_LINE_PID": str(pid or 999999), **env}
@@ -2110,6 +2168,23 @@ class StatusLine(unittest.TestCase):
         self.draw("", pid=os.getpid())
         self.assertEqual(noted(os.getpid(), born, now), Usage())
 
+    @unittest.skipIf(sys.platform == "darwin", "맥에는 임시 폴더가 늘 있다")
+    def test_where_it_writes_without_a_login_folder(self):
+        """In a container or over some SSH setups there is no /run/user. Both sides must then agree on the folder at home, never /tmp."""
+        from src.usage import shelf
+        if Path(f"/run/user/{os.getuid()}").is_dir():
+            self.assertEqual(shelf(), Path(f"/run/user/{os.getuid()}"))
+            return
+        old = Path(self.folder.name, ".cache", "bowltop", "bowltop-line-3")
+        self.draw()
+        old.write_text("x")
+        os.utime(old, (1, 1))
+        self.draw()
+        self.assertEqual(shelf(), old.parent)
+        self.assertTrue((shelf() / "bowltop-line-999999").exists())
+        self.assertFalse(old.exists())                          # Nobody empties this folder, so old ones are cleared out
+        self.assertEqual(old.parent.stat().st_mode & 0o777, 0o700)
+
     def test_full_dots_only_where_ghostty_has_them(self):
         full = lambda version: not re.search("[\u2801-\u28ff]", self.draw(TERM_PROGRAM_VERSION=version))
         self.assertEqual([full(v) for v in ("1.1.3", "1.2.0", "1.10.0", "2.0", "이상함")], [False, True, True, True, False])
@@ -2136,9 +2211,9 @@ class StatusLine(unittest.TestCase):
         (room / "shell-snapshots" / "x.sh").write_text("")
         (room / "아주바쁜시험.py").write_text("while True: pass\n")
         (room / "서버.py").write_text("import http.server\nh = http.server.HTTPServer(('127.0.0.1', 0), None)\nprint(h.server_port, flush=True)\nh.serve_forever()\n")
-        start = lambda *c: ["/bin/zsh", "-c", f"source {room}/shell-snapshots/x.sh; {shlex.join(c)}; true"]
+        start = lambda *c: [SHELL, "-c", f"source {room}/shell-snapshots/x.sh; {shlex.join(c)}; true"]
         me = os.getpid()
-        other = subprocess.Popen(["/bin/zsh", "-c", "sleep 60; true"], start_new_session=True, stdout=subprocess.DEVNULL)       # Not something Claude ran
+        other = subprocess.Popen([SHELL, "-c", "sleep 60; true"], start_new_session=True, stdout=subprocess.DEVNULL)       # Not something Claude ran
         server = subprocess.Popen(start(sys.executable, str(room / "서버.py")), stdout=subprocess.PIPE, start_new_session=True, text=True)
         busy = None
         try:
@@ -2170,7 +2245,7 @@ class StatusLine(unittest.TestCase):
         (room / "shell-snapshots" / "x.sh").write_text("")
         (room / "job.py").write_text("import time; time.sleep(60)")
         for options in (["-W", "ignore"], ["-X", "dev", "-u"]):
-            kid = subprocess.Popen(["/bin/zsh", "-c", f"source {room}/shell-snapshots/x.sh; {shlex.join([sys.executable, *options, str(room / 'job.py')])}; true"], start_new_session=True)
+            kid = subprocess.Popen([SHELL, "-c", f"source {room}/shell-snapshots/x.sh; {shlex.join([sys.executable, *options, str(room / 'job.py')])}; true"], start_new_session=True)
             try:
                 time.sleep(1)
                 self.assertRegex(self.words(pid=os.getpid())[1], r"^job\.py \d초$", options)
@@ -2189,11 +2264,11 @@ class StatusLine(unittest.TestCase):
                 if text:
                     source.write_text(text)
                     os.utime(source, (1, 1))
-                self.assertTrue(bowltop.build(source, made, "clang"))
+                self.assertTrue(bowltop.build(source, made, CC))
                 self.assertEqual(subprocess.run([str(made)]).returncode, code)
             self.assertTrue(bowltop.build(source, made, "없는도구"))              # Doesn't build again if it is the same
             source.write_text("망가짐")
-            self.assertFalse(bowltop.build(source, made, "clang"))
+            self.assertFalse(bowltop.build(source, made, CC))
             self.assertEqual((subprocess.run([str(made)]).returncode, [p.name for p in source.parent.iterdir()]), (4, ["a.c"]))
 
     def test_settings(self):
@@ -2282,7 +2357,6 @@ class HowMuchIsLeft(unittest.TestCase):
         app.query = "ai"
         self.assertRegex(app.why(ai), r"^(일하는|쉬는) 중 · 문맥 63%$")
 
-    @unittest.skipUnless(sys.platform == "darwin", "상태 줄 어항은 맥에만 있다")
     def test_other_status_lines(self):
         from src import app as bowltop
         with tempfile.TemporaryDirectory() as home, mock.patch.dict(os.environ, {"COPILOT_HOME": home + "/copilot", "QWEN_HOME": ""}), mock.patch.object(bowltop.Path, "home", return_value=Path(home)), \
@@ -2307,6 +2381,8 @@ class HowMuchIsLeft(unittest.TestCase):
             for text in ('{"ui": {"statusLine": {"type": "preset"}}}', '{"ui": 3}', "// 메모\n{}"):
                 page.write_text(text)
                 self.assertEqual((bowltop.line("qwen", "on"), page.read_text()), (1, text))
+            if os.getuid() == 0:                                 # Nothing is read-only to root
+                return
             page.write_text("{}")
             page.parent.chmod(0o555)                             # Kept in a read-only folder, as Nix does
             try:
@@ -2349,15 +2425,19 @@ from dataclasses import replace
 from src.app import App
 from src.procs import DemoSource
 from src.only import parse
+from src.tape import Tape
 def look(app, what):
     text = "\\n".join("".join(c for c, _ in row) for row in app.draw().cells)
     print("##", what, "\\n" + text)
+past = Tape.rehearse                                             # Making up the past is slow, and most screens don't show it
+Tape.rehearse = lambda *a: None
 for cols, rows in ((80, 24), (130, 40), (44, 14)):
     for demo in (True, False):
         for keys in ("", "tab", "tab x", "tab f", "tab t", "tab b", "tab s", "tab c", "tab p", "tab o", "x", "x space enter", "x a enter", "x a enter y", "w", "?", "d", "/", "/ b u s y", "/ d i s k", "/ m e m o r y", "/ z q z q", "o", "o z q z", "o z q z enter", "r", "r left left", "-", "- - - -", "+ + + + +", "space", "g"):
             app = App(DemoSource(), cols, rows, demo=demo, seed=3)
             app.receive(app.source.sample())
-            app.tape.rehearse(app.world.sample, time.time())
+            if keys[:1] in ("", "r"):
+                past(app.tape, app.world.sample, time.time())
             for _ in range(12):
                 app.tick(0.1)
             app.receive(app.source.sample())

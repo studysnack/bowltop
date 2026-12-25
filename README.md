@@ -32,8 +32,8 @@ sudo apt install bowltop
 **Debian**
 
 ```bash
-curl -fLO https://github.com/studysnack/bowltop/releases/download/v0.1.1/bowltop_0.1.1_all.deb
-sudo apt install ./bowltop_0.1.1_all.deb
+curl -fLO https://github.com/studysnack/bowltop/releases/download/v0.1.2/bowltop_0.1.2_all.deb
+sudo apt install ./bowltop_0.1.2_all.deb
 ```
 
 **Fedora, Rocky**
@@ -153,7 +153,7 @@ Leave bowltop open, and `r` shows the tank as it was, up to six hours back. `Tab
 
 ## Privacy
 
-Nothing leaves your computer. bowltop makes no network requests, has no telemetry, and keeps what it sees in memory until you quit. The one thing it asks another program about is your local Docker, for container names. For Codex it reads the token and limit numbers from the end of the session files Codex keeps in `~/.codex/sessions`, and skips the conversation. The status line aquarium also keeps one small file in your temp folder, with where the fish were and the context and limit numbers it was given.
+Nothing leaves your computer. bowltop makes no network requests, has no telemetry, and keeps what it sees in memory until you quit. The one thing it asks another program about is your local Docker, for container names. For Codex it reads the token and limit numbers from the end of the session files Codex keeps in `~/.codex/sessions`, and skips the conversation. The status line aquarium also keeps one small file, in your temp folder on a Mac and in `/run/user` or `~/.cache/bowltop` on Linux, with where the fish were and the context and limit numbers it was given.
 
 ## Keys
 
@@ -193,7 +193,7 @@ The mouse works too: click a fish, a line in a list, or a hint at the bottom. Pr
 
 ## Little ones for Mac
 
-`--line claude` adds a two-line aquarium to the status line of Claude Code. The water level is how much context is left, and commands it runs swim by. Take it out with `--line claude off`.
+`--line claude` adds a two-line aquarium to the status line of Claude Code. The water level is how much context is left, and commands it runs swim by. Take it out with `--line claude off`. It works on macOS and Linux. It is built on your computer the first time, so Linux needs `gcc`.
 
 `--line agy`, `--line copilot` and `--line qwen` do the same for Antigravity CLI, Copilot CLI and Qwen Code, without the swimming commands. These follow what each tool documents. The picture was seen in a real Qwen Code on Linux, but none of the three has been tried on a Mac yet.
 
@@ -216,7 +216,8 @@ Both are built on first use and need the Xcode command line tools.
 | Docker containers | ✓ | ✓ | – |
 | Disk use | ✓ | ✓ | not checked yet |
 | Network, GPU, power, sound and microphone | ✓ | – | – |
-| Menu bar, AI status line | ✓ | – | – |
+| AI status line | ✓ | ✓ | – |
+| Menu bar | ✓ | – | – |
 
 **How far it was tested**
 

@@ -124,13 +124,14 @@ def typed(records: bytes) -> bytes:
 
 
 def prepare() -> None:
-    """For Windows only. Makes colors work, and keeps Korean and blocks intact when output goes elsewhere."""
-    if sys.platform != "win32":
-        return
+    """Makes sure text can always be printed. On Windows it also makes colors work, and keeps Korean and blocks intact when output goes elsewhere."""
+    for name, mode in (("stdin", "r"), ("stdout", "w"), ("stderr", "w")):
+        if getattr(sys, name) is None:                          # Started with it closed, as some schedulers do
+            setattr(sys, name, open(os.devnull, mode, encoding="utf-8"))
     for stream in (sys.stdout, sys.stderr):
-        if hasattr(stream, "reconfigure"):
-            stream.reconfigure(encoding="utf-8", errors="replace")
-    if sys.stdout.isatty():
+        if hasattr(stream, "reconfigure"):                      # Other systems may be set to an older encoding without our characters. Those become ?
+            stream.reconfigure(errors="replace", **({"encoding": "utf-8"} if sys.platform == "win32" else {}))
+    if sys.platform == "win32" and sys.stdout.isatty():
         os.system("")                                           # This one line turns on the console's control sequences
 
 

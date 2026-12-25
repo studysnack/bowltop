@@ -638,9 +638,17 @@ class World:
         if len(self.gifts) < 5:
             self.gifts.append([float(self.h - 1 if sunk else self.surface + 1), big])
 
-    def step(self, dt: float) -> None:
-        self.time += dt
+    @property
+    def moving(self) -> bool:
+        """Whether something is coming, going or being killed. That goes on even while the view is held still."""
+        return self.net is not None or any(c.state != "swim" for c in self.creatures.values())
+
+    def step(self, dt: float, held: bool = False) -> None:
+        """Moves everything one step. While held, only what is coming, going or being killed, or a kill would never finish."""
+        self.time += 0 if held else dt
         for key, c in list(self.creatures.items()):
+            if held and c.state == "swim" and key not in self.netted:
+                continue
             c.since += dt
             y = c.y
             gone, above = self._move(c, dt), c.y < self.surface
@@ -652,6 +660,8 @@ class World:
         for s in self.splashes:
             s[1] += dt
         self.splashes = [s for s in self.splashes if s[1] < 0.7]
+        if held:
+            return self.net_step(dt)
         for b in self.bubbles:
             b[1] -= dt * (1.2 + b[2])
         self.bubbles = [b for b in self.bubbles if b[1] >= self.surface][-80:]

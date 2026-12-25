@@ -457,8 +457,7 @@ class App:
             self.query, self.cursor = self.query + event, 0
 
     def tick(self, dt: float) -> None:
-        if not self.paused:
-            self.world.step(dt)
+        self.world.step(dt, self.paused)
         if self.guide and self.mode == "help":
             self.guide.step(dt)
         if self.past:
@@ -477,8 +476,8 @@ class App:
                 self.say(tr(f"{c.proc.title}: 안 꺼졌어요. 다시 x를 누르면 강제로 꺼요", f"{c.proc.title}: didn't quit. Press x again to force it"), 8)
 
     def due(self, now: float, news: bool) -> bool:
-        """Whether to draw this frame. Nothing moves while the view is held still, so once a second is enough for clocks and messages."""
-        held = self.paused and not (self.past or self.haul or self.mode == "help")
+        """Whether to draw this frame. Little moves while the view is held still, so once a second is enough for clocks and messages."""
+        held = self.paused and not (self.past or self.haul or self.mode == "help" or self.world.moving)
         if held and not news and now < self.drawn + 1:
             return False
         self.drawn = now
@@ -1296,11 +1295,14 @@ class App:
             many = tr(f" {len(ps)}마리", f" ×{len(ps)}") if len(ps) > 1 else ""
             text = fit(name, wide - width(many)) + many
             busy, (heavy, cpu) = self.work(ps), self.weigh(ps)
+            facts, age = why or (f"CPU {cpu:.0f}%" if cpu >= 1 else tr("쉬는 중", "idle")), ago(time.time() - min(p.start for p in ps)) + tr("째", "")
+            doing = " · " + (tr("일하는 중", "working") if busy == name else tr(f"{fit(busy, 16)} 돌리는 중", f"running {fit(busy, 16)}")) if busy and why else ""
+            if not doing or width(self.facts(facts, age) + doing) <= self.cols - wide - 19:      # When narrow, being at work matters more than age
+                facts = self.facts(facts, age)
             lines.append([self.pointer(on, i), ("● " if full else "○ ", ACCENT if full else FAINT),
                           (text + " " * (wide - width(text) + 2), ACCENT if on else INK),
                           (f"{size(heavy):>7}  ", GRAY),
-                          (self.facts(*[why or (f"CPU {cpu:.0f}%" if cpu >= 1 else tr("쉬는 중", "idle"))], *[ago(time.time() - min(p.start for p in ps)) + tr("째", "")] * (self.cols >= 66 or not (busy and why))), GRAY),      # When narrow, being at work matters more than age
-                          ((" · " + (tr("일하는 중", "working") if busy == name else tr(f"{fit(busy, 16)} 돌리는 중", f"running {fit(busy, 16)}"))) if busy and why else "", LAMP)])
+                          (facts, GRAY), (doing, LAMP)])
         if not groups:
             lines.append([(tr("  끌 수 있는 것이 없어요", "  Nothing here can be killed"), GRAY)])
         lines += [[]] * (show + 3 - len(lines))
@@ -1504,7 +1506,8 @@ class App:
         wide = self.cols >= 72
         room, now = min(self.cols - 6, 92), time.time()
         heads = tr(" CPU   메모리", " CPU   memory") + (tr("       켠 지     PID", "         age     PID") if wide else "")
-        title = tr(f"  {sum(len(ps) for _, ps in rows)}마리", f"  {sum(len(ps) for _, ps in rows)} fish") + (tr(". 안쪽이 자식이에요", ". Children are indented") if wide else "")
+        title, note = tr(f"  {sum(len(ps) for _, ps in rows)}마리", f"  {sum(len(ps) for _, ps in rows)} fish"), tr(". 안쪽이 자식이에요", ". Children are indented")
+        title += note if width(tr("가계도", "Family tree") + title + note + heads) <= room else ""
         lines: list = [[(tr("가계도", "Family tree"), HOT), (title + " " * (room + 2 - width(tr("가계도", "Family tree") + title + heads)), GRAY), (heads, FAINT)]]
         for i, (depth, ps) in enumerate(rows[first:first + show], first):
             on, p, cpu = i == self.cursor, ps[0], sum(p.cpu for p in ps)
@@ -1642,7 +1645,10 @@ def tell(make) -> int:
 
 def kept(name: str) -> Path:
     """Where compiled programs go. The install folder may be read-only or vanish on upgrade (brew), so they go in the user's folder."""
-    return Path.home() / "Library" / "Application Support" / "bowltop" / name
+    if MAC:
+        return Path.home() / "Library" / "Application Support" / "bowltop" / name
+    data = os.environ.get("XDG_DATA_HOME") or ""
+    return (Path(data) if os.path.isabs(data) else Path.home() / ".local" / "share") / "bowltop" / name
 
 
 def build(source: Path, made: Path, *tool: str) -> bool:
@@ -1652,12 +1658,13 @@ def build(source: Path, made: Path, *tool: str) -> bool:
     if made.exists() and mark.exists() and mark.read_text("utf-8") == now:
         return True
     if not shutil.which(tool[0]):
-        print(tr("만들 도구가 없어요. xcode-select --install 뒤에 다시 해 주세요", "The build tools are missing. Run xcode-select --install and try again"), file=sys.stderr)
+        print(tr("만들 도구가 없어요. xcode-select --install 뒤에 다시 해 주세요", "The build tools are missing. Run xcode-select --install and try again") if MAC else
+              tr("C 컴파일러가 없어요. gcc를 설치하고 다시 해 주세요 (우분투는 sudo apt install gcc, 페도라는 sudo dnf install gcc)", "There's no C compiler. Install gcc and try again (sudo apt install gcc on Ubuntu, sudo dnf install gcc on Fedora)"), file=sys.stderr)
         return False
     print(tr("작은 어항을 만드는 중…", "Building the little aquarium…"))
     made.parent.mkdir(parents=True, exist_ok=True)
     rough = made.with_name(made.name + ".new")                # Swapped in only once it is finished, so a running one isn't overwritten
-    done = subprocess.run([*tool, str(source), "-o", str(rough)], capture_output=True, text=True)
+    done = subprocess.run([*tool, str(source), "-o", str(rough), *(["-lm"] if source.suffix == ".c" else [])], capture_output=True, text=True)
     if done.returncode:
         print(tr("만들지 못했어요\n", "The build failed\n") + done.stderr[-600:], file=sys.stderr)
         return False
@@ -1678,10 +1685,13 @@ def homes() -> dict[str, tuple[str, Path, dict]]:
 def line(who: str, how: str) -> int:
     """Puts a two-line aquarium in an AI's status line (on) or takes it out (off). Another status line already there is left alone."""
     folder = Path(__file__).resolve().parent / "line"
+    if os.path.expanduser("~") == "~":
+        print(tr("집 폴더를 알 수 없어요. HOME을 정하고 다시 해 주세요", "Can't tell where your home folder is. Set HOME and try again"), file=sys.stderr)
+        return 1
     name, page, more = homes()[who]
     made = kept("bowltop-line")
-    if not MAC:
-        print(tr("상태 줄 어항은 macOS에서만 돼요", "The status line aquarium only works on macOS"), file=sys.stderr)
+    if WINDOWS:
+        print(tr("상태 줄 어항은 아직 윈도우에서 안 돼요", "The status line aquarium doesn't work on Windows yet"), file=sys.stderr)
         return 1
     if who != "claude" and not page.parent.is_dir():
         print(tr(f"{name}를 쓴 흔적이 없어요: {page.parent}", f"{name} doesn't seem to be set up: {page.parent}"), file=sys.stderr)
@@ -1705,7 +1715,7 @@ def line(who: str, how: str) -> int:
         if not place and place is not settings:
             del settings["ui"]
     else:
-        if not build(folder / "line.c", made, "clang", "-O2"):
+        if not build(folder / "line.c", made, "clang" if MAC else next(filter(shutil.which, ("cc", "gcc", "clang")), "cc"), "-O2"):
             return 1
         place["statusLine"] = {"type": "command", "command": shlex.quote(str(made)) + ("" if KOREAN else " en"), **more}
     page = page.resolve()                                   # Even if the settings file is a link to somewhere else, the link stays
@@ -1758,7 +1768,7 @@ def main() -> int:
     ap.add_argument("--saver", action="store_true", help=tr("화면 보호기. 글자 없이 물고기만 보이고, 무엇이든 누르면 끝난다", "screen saver. Fish only, no text. Any key ends it"))
     ap.add_argument("--no-mouse", action="store_true", help=tr("마우스를 쓰지 않는다. 터미널의 글자를 끌어서 고를 때", "leave the mouse alone, so you can select text in the terminal"))
     ap.add_argument("--bar", action="store_true", help=tr("메뉴 막대에 작은 어항을 띄운다 (macOS)", "put a little aquarium in the menu bar (macOS)"))
-    ap.add_argument("--line", nargs="+", metavar="AI", help=tr("AI의 상태 줄에 두 줄짜리 어항을 넣는다. claude, agy, copilot, qwen 가운데 하나. 뒤에 off를 붙이면 뺀다 (macOS)", "put a two-line aquarium in the status line of claude, agy, copilot or qwen. Add off to take it out (macOS)"))
+    ap.add_argument("--line", nargs="+", metavar="AI", help=tr("AI의 상태 줄에 두 줄짜리 어항을 넣는다. claude, agy, copilot, qwen 가운데 하나. 뒤에 off를 붙이면 뺀다 (macOS, 리눅스)", "put a two-line aquarium in the status line of claude, agy, copilot or qwen. Add off to take it out (macOS, Linux)"))
     ap.add_argument("--claude", nargs="?", const="on", choices=("on", "off"), help=argparse.SUPPRESS)        # The old name. The same as --line claude
     ap.add_argument("--why", action="store_true", help=tr("왜 느린지 글로만 알려 주고 끝낸다", "just say in words why things are slow, then exit"))
     ap.add_argument("--photo", action="store_true", help=tr("헤엄치는 대신 지금 모습 한 장만 찍고 끝낸다", "print one still picture and exit"))
@@ -1773,7 +1783,7 @@ def main() -> int:
         args.line = ["claude", args.claude]
     if args.line:
         who, how = args.line[0], args.line[1:] or ["on"]
-        if who not in homes() or how not in (["on"], ["off"]):
+        if who not in ("claude", "agy", "copilot", "qwen") or how not in (["on"], ["off"]):
             ap.error(tr("--line 뒤에는 claude, agy, copilot, qwen 가운데 하나를 적으세요. 빼려면 그 뒤에 off", "--line takes claude, agy, copilot or qwen, then off to take it out"))
         return line(who, how[0])
     source = DemoSource() if args.demo else RealSource()
@@ -1797,7 +1807,7 @@ def main() -> int:
     if not args.demo:
         source.watch_net()
     try:
-        run(app, Sampler(source, max(0.5, args.every)), max(1, min(60, args.fps)), not args.no_mouse)
+        run(app, Sampler(source, max(0.5, min(args.every, 3600))), max(1, min(60, args.fps)), not args.no_mouse)
     except KeyboardInterrupt:
         pass
     except BaseException:                                        # Even if the aquarium crashes, don't leave other programs paused

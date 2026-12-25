@@ -56,7 +56,7 @@ Calling `RealSource()` gives the right one of `mac.py`, `linux.py` and `windows.
 - **Linux**: runs no other program and reads only `/proc`. Orphans may be adopted by `systemd --user` rather than PID 1, and healthy apps live under it too, so they are told apart by cgroup name (`cared`). Slowing down (nice) can't be undone without admin rights, so it asks first (`sticky`).
 - **Windows**: asks system functions through `ctypes`. When a parent ends, its number stays on the child and another process may take that number, so birth times are compared. There is no signal that asks a program to quit, so it sends `WM_CLOSE` if there is a window and otherwise kills at once. Healthy apps often have no parent, so only shells and scripts without a window count as orphans.
 - If the window closes, a signal ends it, or it dies from an error, there is nowhere to explain how to undo things. So it puts back what it paused or slowed by itself (`App.restore`).
-- What `--bar` and `--line` build goes into `~/Library/Application Support/bowltop`. Nothing is written to the install folder. With brew, that folder disappears on upgrade.
+- What `--bar` and `--line` build goes into `~/Library/Application Support/bowltop`, on Linux `~/.local/share/bowltop`. Nothing is written to the install folder. With brew, that folder disappears on upgrade.
 
 ## Must keep
 
@@ -103,14 +103,14 @@ The code is in `src/` and the tests are in `tests/`. `bowltop.py` at the root is
 | `why.py`, `diary.py`, `guide.py`, `season.py` | Why slow, ended programs, the picture guide, seasonal things on the floor (the tree is there 12/15 to 12/27) |
 | `packaging/` | Packages. See "Release" below |
 | `tools/` | Screens as pictures (`shot.py`, `render.py`), README pictures (`readme.py`), key mashing (`shake.py`), measuring (`measure.py`) |
-| `src/bar/`, `src/line/` | The menu bar aquarium (Swift) and the aquarium for AI status lines (C, `--line claude`, `agy`, `copilot`, `qwen`). Compiled on first use |
+| `src/bar/`, `src/line/` | The menu bar aquarium (Swift) and the aquarium for AI status lines (C, `--line claude`, `agy`, `copilot`, `qwen`). Compiled on first use. What `line.c` asks the system is in `os_mac.h` and `os_linux.h` |
 
 No history is saved to files. The list of ended programs and the past are gone once it quits.
 
 ## Checking a change
 
 ```bash
-python3 -m unittest                  # 220 tests, about two minutes. Running two at once makes test_real_children fail, because each counts the other's processes
+python3 -m unittest                  # 220 tests, a minute or two. Running two at once makes test_real_children fail, because each counts the other's processes
 /usr/bin/python3 -m unittest         # also on the 3.9 that comes with the Mac
 uv run tools/shot.py out.png 120x30 --quarter --seconds 9 --keys "x down space"    # as seen in the Mac's own Terminal
 uv run tools/sheet.py sheet.png 2 a.png b.gif@0.5                                  # several pictures in one
@@ -142,7 +142,7 @@ uv run tools/readme.py demo why      # only some: banner social fish demo guide 
 
 ## Release
 
-The version is written in one place, `VERSION` in `src/__init__.py`, and `CHANGELOG.md` gets a section with the same number (`## 0.1.0`). That section becomes the release notes. Pushing a `v<version>` tag makes `.github/workflows/release.yml` test on three systems, build the packages and upload them as a **draft**. A person publishes it.
+The version is written in one place, `VERSION` in `src/__init__.py`, and `CHANGELOG.md` gets a section with the same number (`## 0.1.0`). That section becomes the release notes. Pushing a `v<version>` tag makes `.github/workflows/release.yml` test on three systems, build the packages and upload them as a **draft**. The owner publishes it. How the owner gets it to each place is not in this repository.
 
 | File | What it does |
 |---|---|
@@ -151,18 +151,13 @@ The version is written in one place, `VERSION` in `src/__init__.py`, and `CHANGE
 | `packaging/windows.py` | A zip that runs without Python, made with PyInstaller. `bowltop.exe` and `bowl.exe` share `_internal` |
 | `packaging/bowltop.rb` | Template for the brew formula. `publish.py` below fills in the address and checksum |
 | `packaging/debian/`, `ppa.sh` | Source packages for the Ubuntu PPA |
-| `packaging/ppa.py` | Signs those packages (`--sign`, run it in your own terminal) and uploads them (`--send`). So far only tried with a test key and a fake server |
+| `packaging/ppa.py` | Signs those packages (`--sign`, run it in your own terminal) and uploads them (`--send`) |
 | `packaging/bowltop.spec`, `.copr/` | What Fedora Copr uses to build the rpm |
 | `pyproject.toml`, `packaging/pypi.sh`, `.github/workflows/pypi.yml` | The PyPI package. Built, tried on three systems and uploaded when a release is published. PyPI never takes the same version twice |
 | `packaging/publish.py` | The filled-in formula and winget manifest into `dist/publish/` |
 | `packaging/winget.py`, `.github/workflows/winget.yml` | Tests the winget manifest on real Windows, then submits it |
 
-- Installed, run and removed in ARM containers on 2026-12-25: the deb on Debian 12 and Ubuntu 22.04, 24.04 and 26.04, the rpm on Fedora 45 and Rocky 9, brew with Homebrew on Linux. The Windows zip was built and run under Wine. The winget manifest was only checked against its schema.
-- v0.1.0 was published on 2026-12-25. The release workflow passed, both Windows zips started on real Windows there, and `brew install studysnack/tap/bowltop` works on an Apple chip Mac. The PPA was installed on Ubuntu 22.04, 24.04, 26.04 and 26.10, and Copr on Fedora 45 and Rocky 9, all in ARM containers. winget is submitted and still in review.
-- v0.1.1 was published on 2026-12-25, and PyPI got it from the workflow. `uvx` was tried on a Mac and in a Linux container, `pipx` and Homebrew in Linux containers, the PPA on Ubuntu 22.04, 24.04, 26.04 and 26.10, and Copr on Fedora 45 and Rocky 9.
-- Copr has the tag name in its settings. For each release, change it with `copr-cli edit-package-scm --commit v<version>` and then build.
-- The PPA had version `0.1.0+ds1` for 0.1.0. Launchpad never accepts a source file with the same name and different contents, so changed sources need a new version. Upload the `.changes` of one series and all its files in a single FTP connection. With one connection per file it doesn't accept them.
-- The Debian commands in both READMEs name the version. Change them after each release, once the new files can be downloaded.
+- winget starts each program with no terminal and no options, and takes any exit code but 0 for a broken one. That is why bowltop prints its help then.
 - A new module in `src/` goes into the packages by itself. If you add another folder inside it, change `nfpm.yaml`, `bowltop.spec` and `debian/rules`. If a file that isn't `.py` is needed at run time, change all of `build.sh`, `nfpm.yaml`, `bowltop.rb`, `windows.py` and `pyproject.toml`.
 
 ## Traps already stepped on
@@ -181,6 +176,7 @@ The version is written in one place, `VERSION` in `src/__init__.py`, and `CHANGE
 
 ## Not yet seen with our own eyes
 
+- `--line` in the real Claude Code on Linux. Only the program itself and turning it on and off were tried there.
 - `--line` in the real Antigravity CLI and Copilot CLI, and in Qwen Code on a Mac. Recorded output showed both rows and all colors in Qwen Code 0.31.1 on Linux. Left out on purpose: Cursor's CLI, where a status line of your own hides the one that shows what it may do without asking, and Grok, which has room for one row only.
 - How `quarter` looks in the Mac's own Terminal. Only checked, under the same conditions, that no braille comes out.
 - How `sixth` looks in iTerm.

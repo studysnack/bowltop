@@ -10,6 +10,7 @@ Homepage: https://github.com/studysnack/bowltop
 Package: bowltop
 Architecture: all
 Depends: ${python3:Depends}, ${misc:Depends}
+Suggests: gcc
 Description: terminal aquarium where your running programs swim as fish
  Each running program is a fish: size is memory, color and speed are CPU.
  Find the ones that were left behind or are eating your CPU, and close them.

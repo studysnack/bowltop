@@ -1,22 +1,24 @@
-// A two-line aquarium for the status line of Claude Code, Antigravity CLI (agy), Copilot CLI and Qwen Code. For macOS.
+// A two-line aquarium for the status line of Claude Code, Antigravity CLI (agy), Copilot CLI and Qwen Code. For macOS and Linux.
 // The water level is the context left, the big fish is the AI, small fish are commands Claude is running now (those of other AIs can't be told apart yet), and crabs are servers with an open port.
-// It is run afresh every second or two, so it is kept light. Where the fish were is kept in a small file in the temp folder.
-// To build: clang -O2 -o bowltop-line line.c      (python3 bowltop.py --line claude does it for you)
+// It is run afresh every second or two, so it is kept light. Where the fish were is kept in a small file (see keep in os_*.h).
+// To build: cc -O2 -o bowltop-line line.c -lm      (python3 bowltop.py --line claude does it for you)
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE
+#endif
 #include <ctype.h>
 #include <fcntl.h>
-#include <libproc.h>
-#include <mach/mach_time.h>
 #include <math.h>
 #include <poll.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/sysctl.h>
+#include <strings.h>
 #include <sys/time.h>
 #include <time.h>
 #include <unistd.h>
 #include "glyphs.h"
+#include "os.h"
 
 #define TALL 8
 #define WIDEST 120
@@ -115,40 +117,7 @@ static char *read_input(void) {
 }
 
 // Processes ------------------------------------------------------------------
-typedef struct { int pid, parent; double start; } Proc;
-static Proc *all;
-static int count;
-
-static void look(void) {
-    int name[] = {CTL_KERN, KERN_PROC, KERN_PROC_UID, getuid()};
-    size_t size = 0;
-    if (sysctl(name, 4, NULL, &size, NULL, 0)) return;
-    size += 64 * sizeof(struct kinfo_proc);
-    struct kinfo_proc *some = malloc(size);
-    if (sysctl(name, 4, some, &size, NULL, 0)) return;
-    count = (int)(size / sizeof *some);
-    all = malloc(sizeof *all * (count + 1));
-    for (int i = 0; i < count; i++)
-        all[i] = (Proc){some[i].kp_proc.p_pid, some[i].kp_eproc.e_ppid, some[i].kp_proc.p_starttime.tv_sec + some[i].kp_proc.p_starttime.tv_usec / 1e6};
-    free(some);
-}
-
 static const Proc *find(int pid) { for (int i = 0; i < count; i++) if (all[i].pid == pid) return &all[i]; return NULL; }
-
-/// The command line split into words with NULs. Returns the number of words
-static int words(int pid, char *buf, size_t room, char **out, int most) {
-    int name[] = {CTL_KERN, KERN_PROCARGS2, pid};
-    size_t size = room - 1;
-    if (sysctl(name, 3, buf, &size, NULL, 0) || size <= sizeof(int)) return 0;
-    buf[size] = 0;
-    int total, n = 0;
-    memcpy(&total, buf, sizeof total);
-    char *s = buf + sizeof total, *end = buf + size;
-    s += strlen(s) / 8 * 8 + 8;                     // The executable's place. Skip only the padding to 8 bytes, or environment variables get read too
-    for (; n < total && n < most && s < end; s += strlen(s) + 1) out[n++] = s;
-    if (n < most) out[n] = NULL;                    // The reader stops here
-    return n;
-}
 
 static const char *base(const char *s) { const char *a = strrchr(s, '/'); s = a && a[1] ? a + 1 : s; return *s == '-' ? s + 1 : s; }
 
@@ -182,26 +151,6 @@ static void title(int pid, char *out, size_t room) {
     for (; *out; out++) if ((unsigned char)*out < 32 || *out == 127) *out = ' ';
 }
 
-static double spent(int pid) {                      // CPU used so far, in seconds
-    static mach_timebase_info_data_t t;
-    struct proc_taskinfo info;
-    if (!t.denom) mach_timebase_info(&t);
-    if (proc_pidinfo(pid, PROC_PIDTASKINFO, 0, &info, sizeof info) != sizeof info) return 0;
-    return (double)(info.pti_total_user + info.pti_total_system) * t.numer / t.denom / 1e9;
-}
-
-static int port_of(int pid) {                       // The port it is listening on. 0 if none
-    struct proc_fdinfo fds[1024];
-    int n = proc_pidinfo(pid, PROC_PIDLISTFDS, 0, fds, sizeof fds) / (int)sizeof *fds;
-    for (int i = 0; i < n; i++) {
-        struct socket_fdinfo s;
-        if (fds[i].proc_fdtype != PROX_FDTYPE_SOCKET || proc_pidfdinfo(pid, fds[i].proc_fd, PROC_PIDFDSOCKETINFO, &s, sizeof s) < (int)sizeof s) continue;
-        if (s.psi.soi_kind == SOCKINFO_TCP && s.psi.soi_proto.pri_tcp.tcpsi_state == TSI_S_LISTEN)
-            return ntohs((unsigned short)s.psi.soi_proto.pri_tcp.tcpsi_ini.insi_lport);
-    }
-    return 0;
-}
-
 // Fish -----------------------------------------------------------------------
 typedef struct { int pid; double start, x, cpu, used; int way, port; char name[64]; bool seen; } Fish;
 
@@ -209,8 +158,8 @@ typedef struct { double at; Fish self, some[64]; int many; double ended, lasted;
 
 static void tank_path(char *out, size_t room, int pid) {
     char folder[512];
-    if (!confstr(_CS_DARWIN_USER_TEMP_DIR, folder, sizeof folder)) snprintf(folder, sizeof folder, "/tmp/");
-    snprintf(out, room, "%sbowltop-line-%d", folder, pid);
+    keep(folder, sizeof folder);
+    snprintf(out, room, "%s/bowltop-line-%d", folder, pid);
 }
 
 static void load(Tank *t, int pid, double born) {
@@ -497,5 +446,6 @@ int main(int argc, char **argv) {
         if (used >= 60 && resets > now) { span(resets - now, took, sizeof took); snprintf(text, sizeof text, tr(", %s 뒤 다시", ", back in %s"), took); say(FAINT, text, rest); }
     }
     fputs("\n", stdout);
+    free(in);
     return 0;
 }

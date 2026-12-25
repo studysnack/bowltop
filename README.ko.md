@@ -32,8 +32,8 @@ sudo apt install bowltop
 **데비안**
 
 ```bash
-curl -fLO https://github.com/studysnack/bowltop/releases/download/v0.1.1/bowltop_0.1.1_all.deb
-sudo apt install ./bowltop_0.1.1_all.deb
+curl -fLO https://github.com/studysnack/bowltop/releases/download/v0.1.2/bowltop_0.1.2_all.deb
+sudo apt install ./bowltop_0.1.2_all.deb
 ```
 
 **페도라, 로키**
@@ -153,7 +153,7 @@ python3 bowltop.py --demo
 
 ## 사생활
 
-아무것도 컴퓨터 밖으로 나가지 않습니다. 인터넷에 접속하지 않고, 사용 기록을 모으지 않으며, 본 것은 끌 때까지 메모리에만 둡니다. 다른 프로그램에 묻는 것은 이 컴퓨터의 Docker에게 컨테이너 이름을 묻는 것뿐입니다. Codex는 `~/.codex/sessions`에 남기는 세션 기록의 끝에서 토큰과 한도 숫자만 읽고 대화는 읽지 않습니다. 상태 줄 어항은 임시 폴더에 작은 파일 하나를 두고, 물고기 자리와 받은 문맥·한도 숫자를 적어 둡니다.
+아무것도 컴퓨터 밖으로 나가지 않습니다. 인터넷에 접속하지 않고, 사용 기록을 모으지 않으며, 본 것은 끌 때까지 메모리에만 둡니다. 다른 프로그램에 묻는 것은 이 컴퓨터의 Docker에게 컨테이너 이름을 묻는 것뿐입니다. Codex는 `~/.codex/sessions`에 남기는 세션 기록의 끝에서 토큰과 한도 숫자만 읽고 대화는 읽지 않습니다. 상태 줄 어항은 작은 파일 하나를 두고(맥은 임시 폴더, 리눅스는 `/run/user`나 `~/.cache/bowltop`), 물고기 자리와 받은 문맥·한도 숫자를 적어 둡니다.
 
 ## 조작
 
@@ -193,7 +193,7 @@ python3 bowltop.py --demo
 
 ## 맥에서만 되는 작은 어항
 
-`--line claude`는 Claude Code 상태 줄에 두 줄짜리 어항을 넣습니다. 물 높이는 남은 문맥이고, 클로드가 돌리는 명령이 물고기로 지나갑니다. 빼려면 `--line claude off`입니다.
+`--line claude`는 Claude Code 상태 줄에 두 줄짜리 어항을 넣습니다. 물 높이는 남은 문맥이고, 클로드가 돌리는 명령이 물고기로 지나갑니다. 빼려면 `--line claude off`입니다. macOS와 리눅스에서 됩니다. 처음 켤 때 그 컴퓨터에서 만들기 때문에 리눅스에는 `gcc`가 있어야 합니다.
 
 `--line agy`, `--line copilot`, `--line qwen`은 Antigravity CLI, Copilot CLI, Qwen Code에 같은 어항을 넣습니다. 돌리는 명령은 아직 안 보입니다. 각 도구의 설명대로 만들었습니다. 리눅스의 진짜 Qwen Code에서 그림이 나오는 것은 봤지만, 셋 다 맥에서는 아직 켜 보지 않았습니다.
 
@@ -216,7 +216,8 @@ python3 bowltop.py --demo
 | Docker 컨테이너 | ✓ | ✓ | – |
 | 디스크 사용 | ✓ | ✓ | 아직 확인 못 함 |
 | 인터넷, GPU, 전력, 소리와 마이크 | ✓ | – | – |
-| 메뉴 막대, AI 상태 줄 | ✓ | – | – |
+| AI 상태 줄 | ✓ | ✓ | – |
+| 메뉴 막대 | ✓ | – | – |
 
 **어디까지 돌려 봤나**
 

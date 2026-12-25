@@ -8,8 +8,9 @@ override_dh_auto_test:
 	PYTHONDONTWRITEBYTECODE=1 python3 bowltop.py --demo --photo --lang en > /dev/null
 
 override_dh_auto_install:
-	install -d debian/bowltop/usr/share/bowltop/src debian/bowltop/usr/bin
+	install -d debian/bowltop/usr/share/bowltop/src/line debian/bowltop/usr/bin
 	install -m 755 bowltop.py debian/bowltop/usr/share/bowltop/
 	install -m 644 src/*.py debian/bowltop/usr/share/bowltop/src/
+	install -m 644 src/line/* debian/bowltop/usr/share/bowltop/src/line/
 	install -m 755 debian/bowltop.sh debian/bowltop/usr/bin/bowltop
 	ln -s bowltop debian/bowltop/usr/bin/bowl

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.3
+
+- `--line` works on Linux too. It needs `gcc`, because the small aquarium is built on your computer the first time
+- No crash for a user without a home folder, as in some containers
+- `--photo`, `--why` and `--help` work where the terminal can't show every character, and when input or output is closed
+- `--every` with a very large number no longer stops the reading
+- Killing, picking and leaving go on while the view is paused with Space. Before, a kill never finished there
+- In a narrow window the kill list keeps "working" and the family tree keeps its column names
+
 ## 0.1.2
 
 - Started with no terminal and no options, it prints the help and exits normally instead of failing
