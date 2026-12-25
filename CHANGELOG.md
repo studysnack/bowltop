@@ -1,20 +1,14 @@
 # Changelog
 
-## 0.1.5
-
-- Linux shows which programs use the network (TCP only), play sound and listen to the microphone. Sound needs `pactl`, which most desktops have
-
 ## 0.1.4
 
+- AI tools swim as an octopus and databases as a seahorse
+- A treasure chest on the floor, where the tree was. Click it and bubbles rise
+- Linux shows which programs use the network (TCP only), play sound and listen to the microphone. Sound needs `pactl`, which most desktops have
 - On Windows, closing the window puts back what was paused or slowed. Before, those programs stayed that way
 - Windows notifications say what ended. Only the title was shown
 - On Windows, a program left slowed is brought back whole: the command shown on leaving left efficiency mode on
 - On Windows, a paused Notepad or another ordinary app from the Store is seen as paused after bowltop is opened again
-
-## 0.1.3
-
-- AI tools swim as an octopus and databases as a seahorse
-- A treasure chest on the floor, where the tree was. Click it and bubbles rise
 - Colors suit a light background too. bowltop asks the terminal, and `--theme light` or `--theme dark` sets it by hand. Warnings in the AI status line can be read on both
 - Terminals with only 256 colors, as is usual over ssh, show gray as gray instead of purple
 - Databases are no longer among the programs you may want to kill, and killing one warns you first
