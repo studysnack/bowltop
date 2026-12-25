@@ -29,7 +29,7 @@ from src import fish as art
 from src import world
 from src.draw import Canvas
 from src.guide import Guide
-from src.procs import Proc
+from src.procs import AWAKE, Proc
 from src.world import Creature
 
 OUT, SCALE, FPS = HERE / "pictures", 2, 12
@@ -144,7 +144,7 @@ class Banner(Guide):
         self.season, self.surface, self.cast = None, 3, []
         for pid, (kind, size, x, y, far, start, state) in enumerate(cast, 1):
             state = {"cpu": 2.0, "path": "fish", **state}
-            p = Proc(pid, 1, 0, 0, state["cpu"], state.get("stat", "S"), 0.0, state["path"], "", state["path"], orphan=state.get("orphan", False), slow=state.get("slow", False))
+            p = Proc(pid, 1, 0, 0, state["cpu"], state.get("stat", "S"), 0.0, state["path"], state.get("name", ""), state["path"], orphan=state.get("orphan", False), slow=state.get("slow", False), task=state.get("task", ""), holds=state.get("holds", ()))
             c = Creature(p, kind, x, y, 1, size=size, facing=1, seed=0.5)
             if c.floor:
                 c.y = self.ground(c)
@@ -215,9 +215,10 @@ def banner() -> None:
     dots.use(dots.SOLID)
     cols, rows, dot, s = 100, 16, 3, SCALE
     tank = Banner(cols, rows, [
-        ("fish", 3, 12, 7, 5, 0.0, {"cpu": 100}), ("fish", 0, 14, 11, 7, 0.05, {"cpu": 45}), ("fish", 1, 88, 6.5, 6, 0.4, {"path": "nine"}), ("fish", 0, 87, 9, 6, 0.36, {"path": "nine"}),
-        ("fish", 0, 91, 4.6, 5, 0.37, {"path": "nine"}), ("fish", 1, 46, 12.4, 14, 0.7, {"orphan": True, "path": "game"}), ("fish", 1, 84, 11.6, 7, 0.15, {"slow": True}),
-        ("crab", 1, 32, 0, 6, 0.2, {"cpu": 5}), ("snail", 0, 68, 0, 3, 0.6, {})])
+        ("fish", 3, 12, 7, 5, 0.0, {"cpu": 100}), ("fish", 0, 11, 11, 5, 0.05, {"cpu": 45}), ("fish", 1, 88, 6.5, 6, 0.4, {"path": "nine"}), ("fish", 0, 87, 9, 6, 0.36, {"path": "nine"}),
+        ("fish", 0, 91, 4.6, 5, 0.37, {"path": "nine"}), ("fish", 1, 50, 12.6, 8, 0.7, {"orphan": True, "path": "game"}), ("fish", 1, 90, 11.8, 4, 0.15, {"slow": True}),
+        ("fish", 2, 28, 11.6, 3, 0.55, {"task": "claude"}), ("fish", 1, 77, 12.2, 2, 0.3, {"name": "postgres"}),
+        ("crab", 1, 38, 0, 4, 0.2, {"cpu": 5}), ("snail", 0, 61, 0, 2, 0.6, {})])
     back = wordmark(Image.new("RGB", (cols * W * s, rows * H * s), BACK), 18, dot)
     frames = []
     for _ in range(LOOP * FPS):
@@ -230,25 +231,29 @@ def banner() -> None:
 
 # One fish per state. Goes into the table in the README
 
-FISH = {"fish": ("fish", 1, {}), "busy": ("fish", 1, {"cpu": 100.0}), "crab": ("crab", 1, {}), "whale": ("fish", 1, {"path": "docker"}), "snail": ("snail", 0, {}), "jelly": ("jelly", 0, {}),
+FISH = {"fish": ("fish", 1, {}), "octopus": ("fish", 2, {"task": "claude"}), "seahorse": ("fish", 1, {"name": "postgres"}), "awake": ("fish", 1, {"holds": (AWAKE,)}), "shell": ("", 0, {}), "busy": ("fish", 1, {"cpu": 100.0}), "crab": ("crab", 1, {}), "whale": ("fish", 1, {"path": "docker"}), "snail": ("snail", 0, {}), "jelly": ("jelly", 0, {}),
         "orphan": ("fish", 1, {"orphan": True}), "stopped": ("fish", 1, {"stat": "T", "path": "f"}), "nonstop": ("fish", 1, {"cpu": 100.0, "toil": 1}),
         "slow": ("fish", 1, {"slow": True}), "waiting": ("fish", 1, {"stat": "U"}), "zombie": ("bone", 0, {})}
 
 
 def fish() -> None:
-    dots.use(dots.QUARTER)
-    cols, rows = 12, 5
+    dots.use(dots.SOLID)
+    cols, rows = 14, 6
     for name, (kind, size, state) in FISH.items():
-        tank = Banner(cols, rows, [(kind, size, cols / 2, rows / 2, 0, 0, state)])
+        tank = Banner(cols, rows, [(kind, size, cols / 2 + 2 * ("orphan" in state) - 2 * ("holds" in state), rows / 2 - 0.5, 0, 0, state)] * bool(kind))
         tank.water = tank.plants = lambda: []
-        tank.sand, tank.surface = lambda: (), 0
-        c = next(iter(tank.creatures.values()))
-        c.y, c.held = rows / 2, 9 if c.proc.waiting else 0
+        tank.surface, tank.dune = 0, (0.6, 1.2, 0)
+        tank.gifts, tank.beach = [[rows - 1, True]] * (not kind), lambda k: (cols - 7) // 2          # What a long job leaves
+        c = next(iter(tank.creatures.values()), None)
+        if c:
+            c.held, c.holds = 9 if c.proc.waiting else 0, c.proc.holds
         if "toil" in state:
             tank.toiled[c.proc.key] = 1
         frames = []
-        for i in range(2 * FPS):
-            tank.time, c.phase = i / FPS, 0 if c.proc.stopped or kind == "bone" else i / FPS * art.FRAMES * (2 if c.proc.cpu > 50 else 1)
+        for i in range(2 * FPS if c else 1):
+            tank.time = i / FPS
+            if c:
+                c.phase = 0 if c.proc.stopped or kind == "bone" else i / FPS * art.FRAMES * (2 if c.proc.cpu > 50 else 1)
             canvas = Canvas(cols, rows)
             tank.draw(canvas, None, False)
             frames.append(rounded(picture(canvas, SCALE), 8 * SCALE))
@@ -303,7 +308,7 @@ SCREENS = {
     "why": ("why.png", "100x30", 9, 0.3, "w", "", False),
     "only": ("only.gif", "100x28", 5, 17, "", ". o . b u i l d . enter . . . . . . . . . . . . . . .", True),
     "rewind": ("rewind.gif", "100x30", 5, 14, "r", ". . tab . . . left . left . . . tab . . . . . esc . .", False),
-    "guide": ("guide.png", "100x33", 5, 0.3, "?", "", False),
+    "guide": ("guide.png", "120x33", 5, 0.3, "?", "", False),
 }
 
 

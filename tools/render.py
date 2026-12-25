@@ -51,14 +51,16 @@ def picture(canvas, scale: int = 1, back: tuple = BACK, base: Image.Image | None
         for x, (c, style) in enumerate(line):
             if not c.strip() and "48;" not in style:
                 continue
-            codes = [int(v) for v in style.split(";") if v]
+            left, codes, inks = [int(v) for v in style.split(";") if v], [], {}
+            while left:                                           # In order, since a part of a color can be 38 or 48 too
+                if left[0] in (38, 48):
+                    inks[left[0]], left = tuple(left[2:5]), left[5:]
+                else:
+                    codes.append(left.pop(0))
             X, Y = x * w, y * h
-            if 48 in codes:                                       # A cell using two colors
-                pen.rectangle((X, Y, X + w - 1, Y + h - 1), fill=tuple(codes[codes.index(48) + 2:]))
-                codes = codes[:codes.index(48)]
-            at = codes.index(38) if 38 in codes else len(codes)
-            color = tuple(codes[at + 2:at + 5]) or FORE
-            codes = codes[:at]
+            if 48 in inks:                                        # A cell using two colors
+                pen.rectangle((X, Y, X + w - 1, Y + h - 1), fill=inks[48])
+            color = inks.get(38, FORE)
             if 2 in codes:
                 color = tuple((a + b) // 2 for a, b in zip(color, back))
             if c == " ":

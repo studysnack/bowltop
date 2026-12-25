@@ -5,8 +5,11 @@ Find the ones that were left behind or are eating your CPU, and close them.</p>
 
 <p align="center"><b>English</b> · <a href="README.ko.md">한국어</a></p>
 
+<p align="center"><a href="#install">Install</a> · <a href="#who-lives-in-the-tank">Who lives in the tank</a> · <a href="#keys">Keys</a> · <a href="#little-ones-for-the-status-line-and-menu-bar">Status line</a> · <a href="#what-works-where">What works where</a> · <a href="#questions">Questions</a></p>
+
 <p align="center">
 <a href="https://github.com/studysnack/bowltop/actions/workflows/test.yml"><img src="https://img.shields.io/github/actions/workflow/status/studysnack/bowltop/test.yml?branch=main&style=flat-square&label=tests&labelColor=282c34" alt="Tests"></a>
+<a href="https://github.com/studysnack/bowltop/releases/latest"><img src="https://img.shields.io/github/v/release/studysnack/bowltop?style=flat-square&color=8799ab&labelColor=282c34" alt="Latest release"></a>
 <img src="https://img.shields.io/badge/python-3.9%2B-8799ab?style=flat-square&labelColor=282c34" alt="Python 3.9 or newer">
 <img src="https://img.shields.io/badge/macOS%20·%20Linux%20·%20Windows-8799ab?style=flat-square" alt="macOS, Linux and Windows">
 <img src="https://img.shields.io/badge/license-MIT-8799ab?style=flat-square&labelColor=282c34" alt="MIT license">
@@ -16,41 +19,9 @@ Find the ones that were left behind or are eating your CPU, and close them.</p>
 
 ## Install
 
-**macOS**
-
 ```bash
-brew install studysnack/tap/bowltop
-```
-
-**Ubuntu**
-
-```bash
-sudo add-apt-repository ppa:studysnack/bowltop
-sudo apt install bowltop
-```
-
-**Debian**
-
-```bash
-curl -fLO https://github.com/studysnack/bowltop/releases/download/v0.1.2/bowltop_0.1.2_all.deb
-sudo apt install ./bowltop_0.1.2_all.deb
-```
-
-**Fedora, Rocky**
-
-```bash
-sudo dnf copr enable studysnack/bowltop
-sudo dnf install bowltop
-```
-
-If `copr` is an unknown command, run `sudo dnf install 'dnf-command(copr)'` first.
-
-**Windows**: download the zip from [Releases](https://github.com/studysnack/bowltop/releases/latest), unpack it and run `bowltop.exe` in a terminal. It doesn't need Python.
-
-**uv or pipx**, on any of the three systems. It needs Python 3.9 or newer, and uv downloads one if you don't have it.
-
-```bash
-uv tool install bowltop    # or: pipx install bowltop
+brew install studysnack/tap/bowltop    # macOS
+uv tool install bowltop                # macOS, Linux and Windows. pipx works too
 ```
 
 Then start it. `bowl` is the same command, only shorter.
@@ -61,7 +32,40 @@ bowltop           # your real programs
 ```
 
 <details>
-<summary>Run it without installing</summary>
+<summary><b>Ubuntu, Debian, Fedora, Rocky</b></summary>
+
+Ubuntu:
+
+```bash
+sudo add-apt-repository ppa:studysnack/bowltop
+sudo apt install bowltop
+```
+
+Debian:
+
+```bash
+curl -fLO https://github.com/studysnack/bowltop/releases/download/v0.1.2/bowltop_0.1.2_all.deb
+sudo apt install ./bowltop_0.1.2_all.deb
+```
+
+Fedora and Rocky. If `copr` is an unknown command, run `sudo dnf install 'dnf-command(copr)'` first.
+
+```bash
+sudo dnf copr enable studysnack/bowltop
+sudo dnf install bowltop
+```
+
+</details>
+
+<details>
+<summary><b>Windows, without Python</b></summary>
+
+Download the zip from [Releases](https://github.com/studysnack/bowltop/releases/latest), unpack it and run `bowltop.exe` in a terminal.
+
+</details>
+
+<details>
+<summary><b>Just try it, without installing</b></summary>
 
 With [uv](https://docs.astral.sh/uv/), one line is enough.
 
@@ -82,42 +86,46 @@ python3 bowltop.py --demo
 
 | You want to know | Do this |
 |---|---|
-| Why is my computer slow? | `w` names the reason and the program |
-| What is holding port 3000? | `/`, then type `3000` |
-| What did I leave running? | `x` lists orphans, forgotten servers and nonstop programs first |
-| What kept the fan on a minute ago? | `r` goes back in time |
-| Is my build done? | pick it and press `b` to be notified |
-| Too many fish? | `o` shows one program and what runs under it |
+| Why is my computer slow? | <kbd>w</kbd> names the reason and the program |
+| What is holding port 3000? | <kbd>/</kbd>, then type `3000` |
+| What did I leave running? | <kbd>x</kbd> lists orphans, forgotten servers and nonstop programs first |
+| What kept the fan on a minute ago? | <kbd>r</kbd> goes back in time |
+| Is my build done? | pick it and press <kbd>b</kbd> to be notified |
+| Too many fish? | <kbd>o</kbd> shows one program and what runs under it |
 
-## Reading the tank
-
-Bigger fish use more memory, and orange ones are busy with the CPU. Fish of one app swim together. The surface is a graph of recent CPU use, and the height of the sand is how full your disk is.
+## Who lives in the tank
 
 <table>
 <tr>
-<td align="center" width="33%"><img src="pictures/fish/fish.gif" width="96" alt="fish"><br><b>Fish</b><br>An ordinary program</td>
-<td align="center" width="33%"><img src="pictures/fish/crab.gif" width="96" alt="crab"><br><b>Crab</b><br>A server with an open port</td>
-<td align="center" width="33%"><img src="pictures/fish/whale.gif" width="96" alt="whale"><br><b>Whale</b><br>Docker or a virtual machine</td>
+<td align="center" width="25%"><img src="pictures/fish/fish.gif" width="130" alt="fish"><br><b>Fish</b><br>An ordinary program</td>
+<td align="center" width="25%"><img src="pictures/fish/octopus.gif" width="130" alt="octopus"><br><b>Octopus</b><br>An AI such as Claude Code</td>
+<td align="center" width="25%"><img src="pictures/fish/crab.gif" width="130" alt="crab"><br><b>Crab</b><br>A server with an open port</td>
+<td align="center" width="25%"><img src="pictures/fish/seahorse.gif" width="130" alt="seahorse"><br><b>Seahorse</b><br>A database</td>
 </tr>
 <tr>
-<td align="center" width="33%"><img src="pictures/fish/snail.gif" width="96" alt="snail"><br><b>Snail</b><br>A shell</td>
-<td align="center" width="33%"><img src="pictures/fish/jelly.gif" width="96" alt="jellyfish"><br><b>Jellyfish</b><br>Part of the system</td>
-<td align="center" width="33%"><img src="pictures/fish/busy.gif" width="96" alt="orange fish"><br><b>Orange</b><br>Using a lot of CPU</td>
+<td align="center" width="25%"><img src="pictures/fish/whale.gif" width="130" alt="whale"><br><b>Whale</b><br>Docker or a virtual machine</td>
+<td align="center" width="25%"><img src="pictures/fish/snail.gif" width="130" alt="snail"><br><b>Snail</b><br>A shell</td>
+<td align="center" width="25%"><img src="pictures/fish/jelly.gif" width="130" alt="jellyfish"><br><b>Jellyfish</b><br>Part of the system</td>
+<td align="center" width="25%"><img src="pictures/fish/shell.gif" width="130" alt="shell"><br><b>Shell</b><br>Left when a long job ends</td>
 </tr>
 </table>
 
-Trouble shows on the fish itself.
+**Bigger** means more memory, and **orange** means a busy CPU. Fish of one app swim together. The surface is a graph of recent CPU use, and the height of the sand is how full your disk is.
+
+### How they are doing
 
 <table>
 <tr>
-<td align="center" width="33%"><img src="pictures/fish/orphan.gif" width="96" alt="fish with a lantern"><br><b>Orphan</b><br>Its parent program is gone</td>
-<td align="center" width="33%"><img src="pictures/fish/stopped.gif" width="96" alt="fish in ice"><br><b>Stopped</b><br>With <code>f</code> or <code>Ctrl+Z</code></td>
-<td align="center" width="33%"><img src="pictures/fish/nonstop.gif" width="96" alt="sweating fish"><br><b>Nonstop</b><br>Busy for over 5 minutes</td>
+<td align="center" width="25%"><img src="pictures/fish/busy.gif" width="130" alt="orange fish"><br><b>Busy</b><br>Using a lot of CPU</td>
+<td align="center" width="25%"><img src="pictures/fish/nonstop.gif" width="130" alt="sweating fish"><br><b>Nonstop</b><br>Busy for over 5 minutes</td>
+<td align="center" width="25%"><img src="pictures/fish/orphan.gif" width="130" alt="fish with a lantern"><br><b>Orphan</b><br>Its parent program is gone</td>
+<td align="center" width="25%"><img src="pictures/fish/stopped.gif" width="130" alt="fish in ice"><br><b>Stopped</b><br>With <kbd>f</kbd> or <kbd>Ctrl+Z</kbd></td>
 </tr>
 <tr>
-<td align="center" width="33%"><img src="pictures/fish/slow.gif" width="96" alt="turtle"><br><b>Slowed down</b><br>Runs in the background</td>
-<td align="center" width="33%"><img src="pictures/fish/waiting.gif" width="96" alt="puffer fish"><br><b>Waiting</b><br>Most likely on the disk</td>
-<td align="center" width="33%"><img src="pictures/fish/zombie.gif" width="96" alt="fish bones"><br><b>Zombie</b><br>Ended, but not cleaned up</td>
+<td align="center" width="25%"><img src="pictures/fish/slow.gif" width="130" alt="turtle"><br><b>Slowed down</b><br>Runs in the background</td>
+<td align="center" width="25%"><img src="pictures/fish/waiting.gif" width="130" alt="puffer fish"><br><b>Waiting</b><br>Most likely on the disk</td>
+<td align="center" width="25%"><img src="pictures/fish/zombie.gif" width="130" alt="fish bones"><br><b>Zombie</b><br>Ended, but not cleaned up</td>
+<td align="center" width="25%"><img src="pictures/fish/awake.gif" width="130" alt="fish with a cup of coffee"><br><b>Awake</b><br>Keeps your Mac from sleeping</td>
 </tr>
 </table>
 
@@ -125,13 +133,13 @@ A yellow `+1.2GB` next to a name means its memory grew that much in a minute and
 
 ## Why is it slow?
 
-Press `w`. bowltop says what is short, who is using it and what you can do about it.
+Press <kbd>w</kbd>. bowltop says what is short, who is using it and what you can do about it.
 
 ![The reason, and the programs behind it](pictures/en/why.png)
 
 ## Show only this
 
-Pick a fish and press `o`, or press `o` first and type a name, a port or a folder. You can also start that way: `bowltop --only claude,node`, or `--only .` for this folder.
+Pick a fish and press <kbd>o</kbd>, or press <kbd>o</kbd> first and type a name, a port or a folder. You can also start that way: `bowltop --only claude,node`, or `--only .` for this folder.
 
 A name that isn't running yet is fine. bowltop waits and shows it when it starts. When it's done, you see how long it took and whether that was faster than last time.
 
@@ -139,35 +147,39 @@ A name that isn't running yet is fine. bowltop waits and shows it when it starts
 
 ## Look back in time
 
-Leave bowltop open, and `r` shows the tank as it was, up to six hours back. `Tab` jumps to the last busy moment. Nothing is written to disk, so the history is gone when you quit.
+Leave bowltop open, and <kbd>r</kbd> shows the tank as it was, up to six hours back. <kbd>Tab</kbd> jumps to the last busy moment. Nothing is written to disk, so the history is gone when you quit.
 
 ![Going back to a busy moment](pictures/en/rewind.gif)
 
 ## Killing is real
 
 - It always asks first, and the default answer is **Don't kill**.
-- A program first gets a polite request to quit. Only if it stays and you press `x` again is it forced. On Windows a program without a window can't be asked, so it closes right away.
+- A program first gets a polite request to quit. Only if it stays and you press <kbd>x</kbd> again is it forced. On Windows a program without a window can't be asked, so it closes right away.
 - System programs, other people's programs and the terminal bowltop runs in can't be touched.
 - Right before acting, it checks again that the PID still belongs to the same program.
 - If the window closes while something is paused or slowed down, bowltop puts it back to normal.
 
 ## Privacy
 
-Nothing leaves your computer. bowltop makes no network requests, has no telemetry, and keeps what it sees in memory until you quit. The one thing it asks another program about is your local Docker, for container names. For Codex it reads the token and limit numbers from the end of the session files Codex keeps in `~/.codex/sessions`, and skips the conversation. The status line aquarium also keeps one small file, in your temp folder on a Mac and in `/run/user` or `~/.cache/bowltop` on Linux, with where the fish were and the context and limit numbers it was given.
+**Nothing leaves your computer.** bowltop makes no network requests, has no telemetry, and keeps what it sees in memory until you quit. Three things it does besides reading processes:
+
+- It asks your local Docker for container names.
+- For Codex it reads the token and limit numbers from the end of the session files in `~/.codex/sessions`, and skips the conversation.
+- The status line aquarium keeps one small file with where the fish were and the context and limit numbers it was given. It is in your temp folder on a Mac, and in `/run/user` or `~/.cache/bowltop` on Linux.
 
 ## Keys
 
-The mouse works too: click a fish, a line in a list, or a hint at the bottom. Press `?` for the full list.
+The mouse works too: click a fish, a line in a list, or a hint at the bottom. Press <kbd>?</kbd> for the full list.
 
 | Key | |
 |---|---|
-| arrows, `Tab`, click | pick a fish |
-| `/` | find by name, port, PID, folder, or words like `orphan`, `network`, `disk`, `battery` |
-| `w` `o` `t` | why is it slow, show only this, family tree |
-| `r` `d` | look back in time, programs that ended |
-| `x` `s` `f` | kill, slow down, pause (press `s` or `f` again to undo) |
-| `b` `c` | notify when done, copy its folder and command |
-| `+` `-` `n` `v` | more or fewer fish, hide names, hide all text |
+| arrows, <kbd>Tab</kbd>, click | pick a fish |
+| <kbd>/</kbd> | find by name, port, PID, folder, or words like `orphan`, `server`, `db`, `network`, `battery` |
+| <kbd>w</kbd> <kbd>o</kbd> <kbd>t</kbd> | why is it slow, show only this, family tree |
+| <kbd>r</kbd> <kbd>d</kbd> | look back in time, programs that ended |
+| <kbd>x</kbd> <kbd>s</kbd> <kbd>f</kbd> | kill, slow down, pause (press <kbd>s</kbd> or <kbd>f</kbd> again to undo) |
+| <kbd>b</kbd> <kbd>c</kbd> | notify when done, copy its folder and command |
+| <kbd>+</kbd> <kbd>-</kbd> <kbd>n</kbd> <kbd>v</kbd> | more or fewer fish, hide names, hide all text |
 
 <details>
 <summary>The help screen</summary>
@@ -186,18 +198,19 @@ The mouse works too: click a fish, a line in a list, or a hint at the bottom. Pr
 | `--saver` | screen saver: fish only, any key ends it |
 | `--lang en` | language, `en` or `ko`. Follows your system by default |
 | `--dots braille` | if the fish look like broken boxes |
+| `--theme light` | if the text is hard to read. `light` or `dark`. By default bowltop asks the terminal |
 | `--no-mouse` | leave the mouse to the terminal, for selecting text |
-| `--every 5`, `--fps 8` | update less often. By default it used about 7% of one core on an Apple M5, not counting system tools it calls such as `ps` |
+| `--every 5`, `--fps 8` | update less often. |
 
 </details>
 
-## Little ones for Mac
+## Little ones for the status line and menu bar
 
-`--line claude` adds a two-line aquarium to the status line of Claude Code. The water level is how much context is left, and commands it runs swim by. Take it out with `--line claude off`. It works on macOS and Linux. It is built on your computer the first time, so Linux needs `gcc`.
+`--line claude` adds a two-line aquarium to the status line of Claude Code. The big fish is Claude, and it turns orange when busy. The water level is how much context is left. Commands it runs are small fish, and servers with an open port are crabs. Take it out with `--line claude off`. It works on macOS and Linux. It is built on your computer the first time, so Linux needs `gcc`.
 
 `--line agy`, `--line copilot` and `--line qwen` do the same for Antigravity CLI, Copilot CLI and Qwen Code, without the swimming commands. These follow what each tool documents. The picture was seen in a real Qwen Code on Linux, but none of the three has been tried on a Mac yet.
 
-The big aquarium shows the numbers too. Pick an AI, or type `ai` after `/`, to see how much context is left and how much of the limit is used. Codex started in a terminal works right away. The others need the status line above.
+The big aquarium shows the numbers too. Pick an AI, or type `ai` after <kbd>/</kbd>, to see how much context is left and how much of the limit is used. Codex started in a terminal works right away. The others need the status line above.
 
 ![Status line aquarium, five times faster than real](pictures/en/line.gif)
 
@@ -205,7 +218,7 @@ The big aquarium shows the numbers too. Pick an AI, or type `ai` after `/`, to s
 
 <img src="pictures/bar.png" width="560" alt="Menu bar aquarium, in dark and light">
 
-Both are built on first use and need the Xcode command line tools.
+Both are built on first use. On a Mac that needs the Xcode command line tools.
 
 ## What works where
 
@@ -227,7 +240,19 @@ Both are built on first use and need the Xcode command line tools.
 
 On Linux, undoing "slow down" usually needs admin rights, so bowltop asks before slowing something down.
 
-Ghostty 1.2 or newer draws the finest fish, then iTerm 3.7 or newer. Other terminals get larger pixels, as in the screenshots here.
+Ghostty 1.2 or newer draws the finest fish, then iTerm 3.7 or newer. Other terminals get larger pixels, as in the screenshots here. The banner and the small pictures of each animal show the finest ones.
+
+## Questions
+
+**Does bowltop itself slow things down?** On an Apple M5 it uses about 7% of one core, not counting system tools it calls such as `ps`. `--every 5 --fps 8` makes it lighter.
+
+**The fish look like broken boxes.** Your terminal's font is missing those characters. Start it with `--dots quarter`, or with `--dots braille` if that doesn't help.
+
+**Can I use it instead of a task manager?** For finding what is slow, forgotten or stuck, yes. If you want a table with every number of every process, a process viewer does that better.
+
+**Why isn't everything in the tank?** Only the ones worth seeing swim, as many as fit in your window. <kbd>/</kbd> finds the others too, and <kbd>+</kbd> lets more in.
+
+**How do I remove it?** If you turned on the status line, run `bowltop --line claude off` first. Then `brew uninstall bowltop`, `uv tool uninstall bowltop` or the same with your package manager. What `--line` and `--bar` built is in `~/Library/Application Support/bowltop` on a Mac and `~/.local/share/bowltop` on Linux, and you can delete that folder.
 
 ## Developing
 

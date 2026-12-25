@@ -5,8 +5,11 @@
 
 <p align="center"><a href="README.md">English</a> · <b>한국어</b></p>
 
+<p align="center"><a href="#설치">설치</a> · <a href="#어항에-사는-것들">어항에 사는 것들</a> · <a href="#조작">조작</a> · <a href="#상태-줄과-메뉴-막대의-작은-어항">상태 줄</a> · <a href="#어디서-무엇이-되나">어디서 무엇이 되나</a> · <a href="#자주-묻는-것">자주 묻는 것</a></p>
+
 <p align="center">
 <a href="https://github.com/studysnack/bowltop/actions/workflows/test.yml"><img src="https://img.shields.io/github/actions/workflow/status/studysnack/bowltop/test.yml?branch=main&style=flat-square&label=tests&labelColor=282c34" alt="테스트"></a>
+<a href="https://github.com/studysnack/bowltop/releases/latest"><img src="https://img.shields.io/github/v/release/studysnack/bowltop?style=flat-square&color=8799ab&labelColor=282c34" alt="최신 버전"></a>
 <img src="https://img.shields.io/badge/python-3.9%2B-8799ab?style=flat-square&labelColor=282c34" alt="파이썬 3.9 이상">
 <img src="https://img.shields.io/badge/macOS%20·%20Linux%20·%20Windows-8799ab?style=flat-square" alt="macOS, 리눅스, 윈도우">
 <img src="https://img.shields.io/badge/license-MIT-8799ab?style=flat-square&labelColor=282c34" alt="MIT 라이선스">
@@ -16,41 +19,9 @@
 
 ## 설치
 
-**macOS**
-
 ```bash
-brew install studysnack/tap/bowltop
-```
-
-**우분투**
-
-```bash
-sudo add-apt-repository ppa:studysnack/bowltop
-sudo apt install bowltop
-```
-
-**데비안**
-
-```bash
-curl -fLO https://github.com/studysnack/bowltop/releases/download/v0.1.2/bowltop_0.1.2_all.deb
-sudo apt install ./bowltop_0.1.2_all.deb
-```
-
-**페도라, 로키**
-
-```bash
-sudo dnf copr enable studysnack/bowltop
-sudo dnf install bowltop
-```
-
-`copr`를 모르는 명령이라고 하면 먼저 `sudo dnf install 'dnf-command(copr)'`을 치세요.
-
-**윈도우**: [Releases](https://github.com/studysnack/bowltop/releases/latest)에서 zip을 받아 풀고, 터미널에서 `bowltop.exe`를 켭니다. 파이썬이 없어도 됩니다.
-
-**uv나 pipx**: 세 운영체제에서 모두 됩니다. 파이썬 3.9 이상이 필요하고, 없으면 uv가 알아서 받습니다.
-
-```bash
-uv tool install bowltop    # 또는 pipx install bowltop
+brew install studysnack/tap/bowltop    # macOS
+uv tool install bowltop                # macOS, 리눅스, 윈도우. pipx도 됩니다
 ```
 
 이제 켜면 됩니다. `bowl`이라고 짧게 쳐도 같습니다.
@@ -61,7 +32,40 @@ bowltop           # 진짜 프로그램
 ```
 
 <details>
-<summary>설치하지 않고 써 보기</summary>
+<summary><b>우분투, 데비안, 페도라, 로키</b></summary>
+
+우분투:
+
+```bash
+sudo add-apt-repository ppa:studysnack/bowltop
+sudo apt install bowltop
+```
+
+데비안:
+
+```bash
+curl -fLO https://github.com/studysnack/bowltop/releases/download/v0.1.2/bowltop_0.1.2_all.deb
+sudo apt install ./bowltop_0.1.2_all.deb
+```
+
+페도라와 로키. `copr`를 모르는 명령이라고 하면 먼저 `sudo dnf install 'dnf-command(copr)'`을 치세요.
+
+```bash
+sudo dnf copr enable studysnack/bowltop
+sudo dnf install bowltop
+```
+
+</details>
+
+<details>
+<summary><b>윈도우에서 파이썬 없이</b></summary>
+
+[Releases](https://github.com/studysnack/bowltop/releases/latest)에서 zip을 받아 풀고, 터미널에서 `bowltop.exe`를 켭니다.
+
+</details>
+
+<details>
+<summary><b>설치하지 않고 써 보기</b></summary>
 
 [uv](https://docs.astral.sh/uv/)가 있으면 한 줄이면 됩니다.
 
@@ -82,42 +86,46 @@ python3 bowltop.py --demo
 
 | 궁금한 것 | 이렇게 |
 |---|---|
-| 컴퓨터가 왜 느리지? | `w`가 이유와 프로그램을 짚어 줍니다 |
-| 3000번 포트를 누가 쓰지? | `/`를 누르고 `3000` |
-| 켜 두고 잊은 것이 있나? | `x`를 누르면 고아, 잊은 서버, 계속 바쁜 것이 맨 위에 나옵니다 |
-| 아까 팬을 돌린 범인은? | `r`로 지난 시간을 봅니다 |
-| 빌드가 끝났나? | 골라서 `b`를 누르면 끝날 때 알려 줍니다 |
-| 물고기가 너무 많다면? | `o`로 한 프로그램과 그 아래만 봅니다 |
+| 컴퓨터가 왜 느리지? | <kbd>w</kbd>가 이유와 프로그램을 짚어 줍니다 |
+| 3000번 포트를 누가 쓰지? | <kbd>/</kbd>를 누르고 `3000` |
+| 켜 두고 잊은 것이 있나? | <kbd>x</kbd>를 누르면 고아, 잊은 서버, 계속 바쁜 것이 맨 위에 나옵니다 |
+| 아까 팬을 돌린 범인은? | <kbd>r</kbd>로 지난 시간을 봅니다 |
+| 빌드가 끝났나? | 골라서 <kbd>b</kbd>를 누르면 끝날 때 알려 줍니다 |
+| 물고기가 너무 많다면? | <kbd>o</kbd>로 한 프로그램과 그 아래만 봅니다 |
 
-## 읽는 법
-
-클수록 메모리를 많이 쓰고, 주황색일수록 CPU를 많이 씁니다. 같은 앱은 떼로 다닙니다. 수면은 최근 CPU 그래프이고, 모래의 높이는 디스크가 찬 정도입니다.
+## 어항에 사는 것들
 
 <table>
 <tr>
-<td align="center" width="33%"><img src="pictures/fish/fish.gif" width="96" alt="물고기"><br><b>물고기</b><br>보통 프로그램</td>
-<td align="center" width="33%"><img src="pictures/fish/crab.gif" width="96" alt="게"><br><b>게</b><br>포트를 연 서버</td>
-<td align="center" width="33%"><img src="pictures/fish/whale.gif" width="96" alt="고래"><br><b>고래</b><br>Docker나 가상 머신</td>
+<td align="center" width="25%"><img src="pictures/fish/fish.gif" width="130" alt="물고기"><br><b>물고기</b><br>보통 프로그램</td>
+<td align="center" width="25%"><img src="pictures/fish/octopus.gif" width="130" alt="문어"><br><b>문어</b><br>Claude Code 같은 AI</td>
+<td align="center" width="25%"><img src="pictures/fish/crab.gif" width="130" alt="게"><br><b>게</b><br>포트를 연 서버</td>
+<td align="center" width="25%"><img src="pictures/fish/seahorse.gif" width="130" alt="해마"><br><b>해마</b><br>데이터베이스</td>
 </tr>
 <tr>
-<td align="center" width="33%"><img src="pictures/fish/snail.gif" width="96" alt="달팽이"><br><b>달팽이</b><br>셸</td>
-<td align="center" width="33%"><img src="pictures/fish/jelly.gif" width="96" alt="해파리"><br><b>해파리</b><br>시스템의 것</td>
-<td align="center" width="33%"><img src="pictures/fish/busy.gif" width="96" alt="주황색 물고기"><br><b>주황색</b><br>CPU를 많이 쓰는 중</td>
+<td align="center" width="25%"><img src="pictures/fish/whale.gif" width="130" alt="고래"><br><b>고래</b><br>Docker나 가상 머신</td>
+<td align="center" width="25%"><img src="pictures/fish/snail.gif" width="130" alt="달팽이"><br><b>달팽이</b><br>셸</td>
+<td align="center" width="25%"><img src="pictures/fish/jelly.gif" width="130" alt="해파리"><br><b>해파리</b><br>시스템의 것</td>
+<td align="center" width="25%"><img src="pictures/fish/shell.gif" width="130" alt="조개"><br><b>조개</b><br>오래 걸린 작업이 끝난 자리</td>
 </tr>
 </table>
 
-문제는 물고기의 생김새로 나타납니다.
+**클수록** 메모리를 많이 쓰고, **주황색일수록** CPU를 많이 씁니다. 같은 앱은 떼로 다닙니다. 수면은 최근 CPU 그래프이고, 모래의 높이는 디스크가 찬 정도입니다.
+
+### 지금 어떤 상태인지
 
 <table>
 <tr>
-<td align="center" width="33%"><img src="pictures/fish/orphan.gif" width="96" alt="등불을 든 물고기"><br><b>고아</b><br>띄운 프로그램이 먼저 꺼져서 혼자 남음</td>
-<td align="center" width="33%"><img src="pictures/fish/stopped.gif" width="96" alt="얼음에 갇힌 물고기"><br><b>멈춤</b><br><code>f</code>나 <code>Ctrl+Z</code>로 멈춘 것</td>
-<td align="center" width="33%"><img src="pictures/fish/nonstop.gif" width="96" alt="땀 흘리는 물고기"><br><b>계속 바쁨</b><br>5분 넘게 쉬지 않음</td>
+<td align="center" width="25%"><img src="pictures/fish/busy.gif" width="130" alt="주황색 물고기"><br><b>바쁨</b><br>CPU를 많이 쓰는 중</td>
+<td align="center" width="25%"><img src="pictures/fish/nonstop.gif" width="130" alt="땀 흘리는 물고기"><br><b>계속 바쁨</b><br>5분 넘게 쉬지 않음</td>
+<td align="center" width="25%"><img src="pictures/fish/orphan.gif" width="130" alt="등불을 든 물고기"><br><b>고아</b><br>띄운 프로그램이 먼저 꺼짐</td>
+<td align="center" width="25%"><img src="pictures/fish/stopped.gif" width="130" alt="얼음에 갇힌 물고기"><br><b>멈춤</b><br><kbd>f</kbd>나 <kbd>Ctrl+Z</kbd>로 멈춘 것</td>
 </tr>
 <tr>
-<td align="center" width="33%"><img src="pictures/fish/slow.gif" width="96" alt="거북이"><br><b>느리게</b><br>뒤로 밀려나 도는 중</td>
-<td align="center" width="33%"><img src="pictures/fish/waiting.gif" width="96" alt="복어"><br><b>기다림</b><br>대개 디스크</td>
-<td align="center" width="33%"><img src="pictures/fish/zombie.gif" width="96" alt="물고기 뼈"><br><b>좀비</b><br>끝났는데 부모가 치우지 않음</td>
+<td align="center" width="25%"><img src="pictures/fish/slow.gif" width="130" alt="거북이"><br><b>느리게</b><br>우선순위를 낮춰 도는 중</td>
+<td align="center" width="25%"><img src="pictures/fish/waiting.gif" width="130" alt="복어"><br><b>기다림</b><br>대개 디스크</td>
+<td align="center" width="25%"><img src="pictures/fish/zombie.gif" width="130" alt="물고기 뼈"><br><b>좀비</b><br>끝났는데 치워지지 않음</td>
+<td align="center" width="25%"><img src="pictures/fish/awake.gif" width="130" alt="커피잔을 둔 물고기"><br><b>절전 막는 중</b><br>맥이 잠들지 않게 함</td>
 </tr>
 </table>
 
@@ -125,13 +133,13 @@ python3 bowltop.py --demo
 
 ## 왜 느릴까
 
-`w`를 누르면 무엇이 모자라는지, 누가 쓰는지, 어떻게 하면 되는지 알려 줍니다.
+<kbd>w</kbd>를 누르면 무엇이 모자라는지, 누가 쓰는지, 어떻게 하면 되는지 알려 줍니다.
 
 ![느린 이유와 그 프로그램](pictures/ko/why.png)
 
 ## 이것만 보기
 
-물고기를 고르고 `o`를 누르거나, `o`를 먼저 누르고 이름, 포트, 폴더를 적습니다. 켤 때부터 정할 수도 있습니다. `bowltop --only claude,node`, 지금 폴더만 보려면 `--only .`입니다.
+물고기를 고르고 <kbd>o</kbd>를 누르거나, <kbd>o</kbd>를 먼저 누르고 이름, 포트, 폴더를 적습니다. 켤 때부터 정할 수도 있습니다. `bowltop --only claude,node`, 지금 폴더만 보려면 `--only .`입니다.
 
 아직 안 켠 이름도 됩니다. 기다렸다가 켜지면 보여 주고, 끝나면 얼마나 걸렸는지와 지난번보다 빨라졌는지 알려 줍니다.
 
@@ -139,35 +147,39 @@ python3 bowltop.py --demo
 
 ## 지난 시간 보기
 
-어항을 켜 두었다면 `r`로 여섯 시간 전까지의 어항을 다시 볼 수 있습니다. `Tab`은 바빴던 때로 바로 갑니다. 파일로 남기지 않아서 어항을 끄면 사라집니다.
+어항을 켜 두었다면 <kbd>r</kbd>로 여섯 시간 전까지의 어항을 다시 볼 수 있습니다. <kbd>Tab</kbd>은 바빴던 때로 바로 갑니다. 파일로 남기지 않아서 어항을 끄면 사라집니다.
 
 ![바빴던 때로 돌아가기](pictures/ko/rewind.gif)
 
 ## 끄면 진짜로 꺼집니다
 
 - 늘 먼저 묻고, 기본 선택은 **끄지 않기**입니다.
-- 처음에는 종료를 부탁합니다. 안 꺼져서 `x`를 다시 눌렀을 때만 강제로 끕니다. 윈도우에서 창이 없는 프로그램은 부탁할 방법이 없어서 바로 꺼집니다.
+- 처음에는 종료를 부탁합니다. 안 꺼져서 <kbd>x</kbd>를 다시 눌렀을 때만 강제로 끕니다. 윈도우에서 창이 없는 프로그램은 부탁할 방법이 없어서 바로 꺼집니다.
 - 시스템, 다른 사용자, 어항이 떠 있는 터미널은 건드릴 수 없습니다.
 - 끄기 직전에 PID가 아직 같은 프로그램의 것인지 다시 확인합니다.
 - 멈추거나 느리게 해 둔 채로 창이 닫히면 어항이 원래대로 되돌립니다.
 
-## 사생활
+## 개인정보
 
-아무것도 컴퓨터 밖으로 나가지 않습니다. 인터넷에 접속하지 않고, 사용 기록을 모으지 않으며, 본 것은 끌 때까지 메모리에만 둡니다. 다른 프로그램에 묻는 것은 이 컴퓨터의 Docker에게 컨테이너 이름을 묻는 것뿐입니다. Codex는 `~/.codex/sessions`에 남기는 세션 기록의 끝에서 토큰과 한도 숫자만 읽고 대화는 읽지 않습니다. 상태 줄 어항은 작은 파일 하나를 두고(맥은 임시 폴더, 리눅스는 `/run/user`나 `~/.cache/bowltop`), 물고기 자리와 받은 문맥·한도 숫자를 적어 둡니다.
+**아무것도 컴퓨터 밖으로 나가지 않습니다.** 인터넷에 접속하지 않고, 사용 기록을 모으지 않으며, 본 것은 끌 때까지 메모리에만 둡니다. 프로세스를 읽는 것 말고 하는 일은 셋입니다.
+
+- 이 컴퓨터의 Docker에게 컨테이너 이름을 묻습니다.
+- Codex가 `~/.codex/sessions`에 남기는 세션 기록의 끝에서 토큰과 한도 숫자만 읽습니다. 대화는 읽지 않습니다.
+- 상태 줄 어항은 물고기 자리와 받은 context·한도 숫자를 작은 파일 하나에 적어 둡니다. 맥은 임시 폴더, 리눅스는 `/run/user`나 `~/.cache/bowltop`입니다.
 
 ## 조작
 
-마우스로 물고기, 목록의 줄, 아래쪽 안내를 눌러도 되고, 한글 자판인 채로 눌러도 됩니다. `?`를 누르면 모두 나옵니다.
+마우스로 물고기, 목록의 줄, 아래쪽 안내를 눌러도 되고, 한글 키보드인 채로 눌러도 됩니다. <kbd>?</kbd>를 누르면 모두 나옵니다.
 
 | 키 | |
 |---|---|
-| 방향키, `Tab`, 클릭 | 물고기 고르기 |
-| `/` | 이름, 포트, PID, 폴더로 찾기. `고아`, `인터넷`, `디스크`, `배터리` 같은 말도 됨 |
-| `w` `o` `t` | 왜 느릴까, 이것만 보기, 가계도 |
-| `r` `d` | 지난 시간 보기, 끝난 프로그램 |
-| `x` `s` `f` | 끄기, 느리게, 잠깐 멈추기 (`s`와 `f`는 다시 누르면 되돌아감) |
-| `b` `c` | 끝나면 알림, 폴더와 명령 복사 |
-| `+` `-` `n` `v` | 물고기 많이 적게, 이름 숨기기, 글자 숨기기 |
+| 방향키, <kbd>Tab</kbd>, 클릭 | 물고기 고르기 |
+| <kbd>/</kbd> | 이름, 포트, PID, 폴더로 찾기. `고아`, `서버`, `DB`, `인터넷`, `배터리` 같은 말도 됨 |
+| <kbd>w</kbd> <kbd>o</kbd> <kbd>t</kbd> | 왜 느릴까, 이것만 보기, 프로세스 트리 |
+| <kbd>r</kbd> <kbd>d</kbd> | 지난 시간 보기, 끝난 프로그램 |
+| <kbd>x</kbd> <kbd>s</kbd> <kbd>f</kbd> | 끄기, 느리게, 잠깐 멈추기 (<kbd>s</kbd>와 <kbd>f</kbd>는 다시 누르면 되돌아감) |
+| <kbd>b</kbd> <kbd>c</kbd> | 끝나면 알림, 폴더와 명령 복사 |
+| <kbd>+</kbd> <kbd>-</kbd> <kbd>n</kbd> <kbd>v</kbd> | 물고기 많이 적게, 이름 숨기기, 글자 숨기기 |
 
 <details>
 <summary>도움말 화면</summary>
@@ -184,20 +196,21 @@ python3 bowltop.py --demo
 | `--why` | 왜 느린지 글로만 알려 주고 끝냄 |
 | `--photo` | 지금 모습 한 장만 찍고 끝냄 |
 | `--saver` | 화면 보호기. 물고기만 보이고 아무 키나 누르면 끝남 |
-| `--lang ko` | 화면의 말. `ko`나 `en`. 안 적으면 시스템 언어 |
+| `--lang ko` | 화면 언어. `ko`나 `en`. 안 적으면 시스템 언어 |
 | `--dots braille` | 물고기가 네모로 깨져 보일 때 |
-| `--no-mouse` | 마우스를 터미널에 맡기기. 글자를 끌어서 고를 때 |
-| `--every 5`, `--fps 8` | 덜 자주 그리기. 기본값으로는 애플 M5에서 코어 하나의 7%쯤(`ps`처럼 따로 부르는 것은 뺀 값) |
+| `--theme light` | 글자가 흐려서 안 보일 때. `light`나 `dark`. 안 적으면 터미널에 물어봄 |
+| `--no-mouse` | 마우스를 터미널에 맡기기. 글자를 드래그해서 선택할 때 |
+| `--every 5`, `--fps 8` | 덜 자주 그리기 |
 
 </details>
 
-## 맥에서만 되는 작은 어항
+## 상태 줄과 메뉴 막대의 작은 어항
 
-`--line claude`는 Claude Code 상태 줄에 두 줄짜리 어항을 넣습니다. 물 높이는 남은 문맥이고, 클로드가 돌리는 명령이 물고기로 지나갑니다. 빼려면 `--line claude off`입니다. macOS와 리눅스에서 됩니다. 처음 켤 때 그 컴퓨터에서 만들기 때문에 리눅스에는 `gcc`가 있어야 합니다.
+`--line claude`는 Claude Code 상태 줄에 두 줄짜리 어항을 넣습니다. 큰 물고기가 클로드이고 바쁠수록 주황색이 됩니다. 물 높이는 남은 context입니다. 클로드가 돌리는 명령은 작은 물고기, 포트를 연 서버는 게로 나타납니다. 빼려면 `--line claude off`입니다. macOS와 리눅스에서 됩니다. 처음 켤 때 그 컴퓨터에서 만들기 때문에 리눅스에는 `gcc`가 있어야 합니다.
 
 `--line agy`, `--line copilot`, `--line qwen`은 Antigravity CLI, Copilot CLI, Qwen Code에 같은 어항을 넣습니다. 돌리는 명령은 아직 안 보입니다. 각 도구의 설명대로 만들었습니다. 리눅스의 진짜 Qwen Code에서 그림이 나오는 것은 봤지만, 셋 다 맥에서는 아직 켜 보지 않았습니다.
 
-큰 어항에서도 숫자가 보입니다. AI를 고르거나 `/`를 누르고 `ai`를 치면 남은 문맥과 쓴 한도가 나옵니다. 터미널에서 켠 Codex는 바로 되고, 나머지는 위의 상태 줄 어항을 켜야 합니다.
+큰 어항에서도 숫자가 보입니다. AI를 고르거나 <kbd>/</kbd>를 누르고 `ai`를 치면 남은 context와 쓴 한도가 나옵니다. 터미널에서 켠 Codex는 바로 되고, 나머지는 위의 상태 줄 어항을 켜야 합니다.
 
 ![상태 줄 어항, 다섯 배 빠르게](pictures/ko/line.gif)
 
@@ -205,7 +218,7 @@ python3 bowltop.py --demo
 
 <img src="pictures/bar.png" width="560" alt="메뉴 막대 어항. 어두운 막대와 밝은 막대">
 
-둘 다 처음 쓸 때 만들어지고, Xcode 명령줄 도구가 필요합니다.
+둘 다 처음 쓸 때 만들어지고, 맥에서는 Xcode 명령줄 도구가 필요합니다.
 
 ## 어디서 무엇이 되나
 
@@ -227,7 +240,19 @@ python3 bowltop.py --demo
 
 리눅스에서는 느리게 한 것을 되돌리는 데 대개 관리자 권한이 필요해서, 느리게 하기 전에 먼저 묻습니다.
 
-Ghostty 1.2부터가 가장 곱고, 그다음은 iTerm 3.7부터입니다. 다른 터미널에서는 이 글의 화면 그림처럼 더 큼직한 네모로 나옵니다.
+Ghostty 1.2부터가 가장 곱고, 그다음은 iTerm 3.7부터입니다. 다른 터미널에서는 이 글의 화면 그림처럼 더 큼직한 네모로 나옵니다. 맨 위 그림과 동물마다 있는 작은 그림은 가장 고운 모양입니다.
+
+## 자주 묻는 것
+
+**어항 때문에 느려지지는 않나요?** 애플 M5에서 코어 하나의 7%쯤 씁니다. `ps`처럼 따로 부르는 것은 뺀 값입니다. `--every 5 --fps 8`을 붙이면 더 가벼워집니다.
+
+**물고기가 깨진 네모로 보여요.** 터미널 글꼴에 그 글자가 없어서 그렇습니다. `--dots quarter`로 켜 보고, 그래도 깨지면 `--dots braille`로 켜세요.
+
+**작업 관리자 대신 써도 되나요?** 느린 것, 잊은 것, 멈춘 것을 찾는 데는 됩니다. 모든 프로세스의 숫자를 표로 보고 싶다면 프로세스 목록을 보여 주는 도구가 낫습니다.
+
+**왜 다 안 보이나요?** 볼 만한 것만 창 크기에 맞게 나옵니다. 나머지도 <kbd>/</kbd>로 찾을 수 있고, <kbd>+</kbd>를 누르면 더 나옵니다.
+
+**어떻게 지우나요?** 상태 줄 어항을 켰다면 먼저 `bowltop --line claude off`를 치세요. 그다음 `brew uninstall bowltop`이나 `uv tool uninstall bowltop`처럼 설치한 방법으로 지웁니다. `--line`과 `--bar`가 만든 것은 맥은 `~/Library/Application Support/bowltop`, 리눅스는 `~/.local/share/bowltop`에 있고, 폴더째 지워도 됩니다.
 
 ## 개발
 
