@@ -187,7 +187,7 @@ The mouse works too: click a fish, a line in a list, or a hint at the bottom. Pr
 
 The big aquarium shows the numbers too. Pick an AI, or type `ai` after `/`, to see how much context is left and how much of the limit is used. Codex started in a terminal works right away. The others need the status line above.
 
-![Status line aquarium](pictures/en/line.png)
+![Status line aquarium, five times faster than real](pictures/en/line.gif)
 
 `--bar` puts a tiny one in the menu bar. The water level is memory in use, and the fish are the three apps using the most CPU.
 

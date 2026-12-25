@@ -5,6 +5,7 @@
 macOS only (fonts and clang). Only fake processes appear."""
 from __future__ import annotations
 
+import json
 import math
 import os
 import re
@@ -57,7 +58,7 @@ def window(screen: Image.Image) -> Image.Image:
     return rounded(whole, 10 * s, EDGE)
 
 
-def film(frames: list[Image.Image], path: Path) -> None:
+def film(frames: list[Image.Image], path: Path, fps: int = FPS) -> None:
     """An animated picture. Dots equal to the previous frame are left clear, which makes it several times smaller. The previous frame shows through."""
     path.parent.mkdir(parents=True, exist_ok=True)
     many: Counter = Counter()
@@ -87,7 +88,7 @@ def film(frames: list[Image.Image], path: Path) -> None:
         for i, page in enumerate(out):
             box = Image.frombytes("L", page.size, page.tobytes()).point(lambda v: 255 * (v != empty)).getbbox() if i else (0, 0, wide, high)
             x0, y0, x1, y1 = box or (0, 0, 1, 1)
-            wait = round((i + 1) * 100 / FPS) - round(i * 100 / FPS)
+            wait = round((i + 1) * 100 / fps) - round(i * 100 / fps)
             file.write(b"!\xf9\x04\x05" + struct.pack("<HB", wait, empty) + b"\0,")
             file.write(struct.pack("<HHHHB", x0, y0, x1 - x0, y1 - y0, 0) + b"\x07" + squeeze(page.crop((x0, y0, x1, y1)).tobytes(), 7))
         file.write(b";")
@@ -306,50 +307,67 @@ SCREENS = {
 }
 
 
-# The status line aquarium. The real program is given made-up numbers, and all that runs is an idling script started here
+# The status line aquarium. The real program is given made-up numbers, and all that runs is idling scripts started here
+
+FAST = 5                                          # It draws once a second. The picture shows it this many times faster
+JOBS = {5: ("pytest.py", 21), 24: ("build.py", 39)}      # When each command starts, its name, and when it ends (seconds)
+
 
 def line(lang: str) -> None:
     dots.use(dots.SOLID)
+    frames, jobs, start = [], {}, time.time()
     with tempfile.TemporaryDirectory() as folder:
         made = Path(folder) / "bowltop-line"
         subprocess.run(["clang", "-O2", str(HERE / "src" / "line" / "line.c"), "-o", str(made)], check=True)
-        looks = []
-        for left, job in ((96, ""), (61, "pytest.py"), (27, "build.py")):
-            kid = None
-            if job:                                               # Started through a shell, like a command Claude runs
-                (Path(folder) / job).write_text("while True: pass\n")
-                (Path(folder) / "shell-snapshots").mkdir(exist_ok=True)
-                (Path(folder) / "shell-snapshots" / "x.sh").touch()
-                while not kid or not (kid.pid % 2 and 34 <= kid.pid * 37 % 73 <= 52):       # Place and direction depend on the PID, so try until one doesn't overlap the big fish
-                    if kid:
-                        os.killpg(kid.pid, signal.SIGKILL)
-                        kid.wait()
-                    kid = subprocess.Popen(["/bin/zsh", "-c", f"source {folder}/shell-snapshots/x.sh; {shlex.join([sys.executable, str(Path(folder) / job)])}; true"], start_new_session=True)
-            try:
-                for _ in range(8 if job else 2):                  # The fish settle after a few draws
-                    time.sleep(1 if job else 0.3)
-                    done = subprocess.run([str(made), lang], input=f'{{"context_window": {{"remaining_percentage": {left}}}, "rate_limits": {{"five_hour": {{"used_percentage": 24}}}}}}'.encode(), capture_output=True, check=True,
-                                          env={**os.environ, "COLUMNS": "92", "TERM_PROGRAM": "ghostty", "TERM_PROGRAM_VERSION": "1.2.0", "BOWLTOP_LINE_PID": str(os.getpid())})
-            finally:
-                if kid:
-                    os.killpg(kid.pid, signal.SIGKILL)
-                    kid.wait()
-            looks.append(done.stdout.decode())
-    canvas = Canvas(84, 10)
-    for k, look in enumerate(looks):
-        for j, text in enumerate(look.splitlines()[:2]):
-            x, style, ink = 2, "", {}
-            for code, letters in re.findall(r"(?:\x1b\[([\d;]*)m)|([^\x1b]+)", text):
-                if letters:
-                    canvas.write(x, 1 + k * 3 + j, letters, style)
-                    x += sum(world.width(c) for c in letters)
-                else:
-                    ink = {} if code in ("", "0") else ink
-                    ink.update({part.split(";")[0]: part for part in re.findall(r"[34]8;2;\d+;\d+;\d+", code)})
-                    style = ";".join(ink[k] for k in ("38", "48") if k in ink)
-    path = OUT / lang / "line.png"
-    rounded(picture(canvas, SCALE), 10 * SCALE).save(path, optimize=True)
-    print(path.relative_to(HERE), f"{path.stat().st_size / 1e3:.0f}KB")
+        (Path(folder) / "shell-snapshots").mkdir()
+        (Path(folder) / "shell-snapshots" / "x.sh").touch()
+        try:
+            for tick in range(45):
+                if tick in JOBS:                                  # Started through a shell, like a command Claude runs
+                    name, end = JOBS[tick]
+                    (Path(folder) / name).write_text("while True: pass\n")
+                    kid = None
+                    while not kid or not 30 <= kid.pid * 37 % 73 <= 60:       # The place depends on the PID, so try until one doesn't start on top of the big fish
+                        if kid:
+                            stop(kid)
+                        kid = subprocess.Popen(["/bin/zsh", "-c", f"source {folder}/shell-snapshots/x.sh; {shlex.join([sys.executable, str(Path(folder) / name)])}; true"], start_new_session=True)
+                    jobs[end] = kid
+                if tick in jobs:
+                    stop(jobs.pop(tick))
+                left = 96 - 78 * tick / 44
+                said = {"context_window": {"remaining_percentage": round(left)}, "rate_limits": {"five_hour": {"used_percentage": 24 + tick // 4}}}
+                done = subprocess.run([str(made), lang], input=json.dumps(said).encode(), capture_output=True, check=True,
+                                      env={**os.environ, "COLUMNS": "84", "TERM_PROGRAM": "ghostty", "TERM_PROGRAM_VERSION": "1.2.0", "BOWLTOP_LINE_PID": str(os.getpid())})
+                frames.append(rounded(picture(copied(done.stdout.decode()), SCALE), 10 * SCALE))
+                awake = time.time() + 0.1                         # The big fish is this program. A little work keeps it awake
+                while time.time() < awake:
+                    pass
+                time.sleep(max(0.0, start + (tick + 1) - time.time()))
+        finally:
+            for kid in jobs.values():
+                stop(kid)
+    film(frames, OUT / lang / "line.gif", FAST)
+
+
+def stop(kid: subprocess.Popen) -> None:
+    os.killpg(kid.pid, signal.SIGKILL)
+    kid.wait()
+
+
+def copied(look: str) -> Canvas:
+    """The colored text the program printed, put into character cells."""
+    canvas = Canvas(84, 4)
+    for j, text in enumerate(look.splitlines()[:2]):
+        x, style, ink = 2, "", {}
+        for code, letters in re.findall(r"(?:\x1b\[([\d;]*)m)|([^\x1b]+)", text):
+            if letters:
+                canvas.write(x, 1 + j, letters, style)
+                x += sum(world.width(c) for c in letters)
+            else:
+                ink = {} if code in ("", "0") else ink
+                ink.update({part.split(";")[0]: part for part in re.findall(r"[34]8;2;\d+;\d+;\d+", code)})
+                style = ";".join(ink[k] for k in ("38", "48") if k in ink)
+    return canvas
 
 
 if __name__ == "__main__":
