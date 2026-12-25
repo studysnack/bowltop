@@ -234,7 +234,7 @@ class WindowsSource(RealSource):
         try:
             with Door(pid, 0) as handle:
                 path = clean(path_of(handle))
-                return owner_of(handle) == self.mine, path, "/systemapps/" in path.lower() or "/windowsapps/" in path.lower() and boxed(handle)
+                return owner_of(handle) == self.mine, path, any(place in path.lower() for place in ("/systemapps/", "/immersivecontrolpanel/")) or "/windowsapps/" in path.lower() and boxed(handle)
         except OSError:
             return False, "", False
 

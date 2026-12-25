@@ -227,7 +227,7 @@ Both are built on first use. On a Mac that needs the Xcode command line tools.
 | CPU, memory, ports, folders | ✓ | ✓ | ✓ |
 | Kill, slow down, pause, orphans | ✓ | ✓ | ✓ |
 | Docker containers | ✓ | ✓ | – |
-| Disk use | ✓ | ✓ | not checked yet |
+| Disk use | ✓ | ✓ | ✓ |
 | Network | ✓ | ✓ (TCP) | – |
 | Sound and microphone | ✓ | ✓ | – |
 | GPU, power | ✓ | – | – |
@@ -238,7 +238,7 @@ Both are built on first use. On a Mac that needs the Xcode command line tools.
 
 - **macOS**: used every day.
 - **Linux**: the tests pass on Ubuntu, and the real screen ran in Debian and Alpine containers, but not yet on a desktop.
-- **Windows**: the tests pass on Windows Server 2025, but the real screen was only seen in Wine, **not yet on a real Windows PC**. If you try it, please tell me how it went.
+- **Windows**: tried on a Windows 11 PC, in Windows Terminal and in the old console window. The tests pass on Windows Server 2025 too.
 
 On Linux, undoing "slow down" usually needs admin rights, so bowltop asks before slowing something down.
 

@@ -1602,6 +1602,7 @@ def run(app: App, sampler: Sampler, fps: float, mouse: bool = True, theme: str =
     sampler.start()
     with (Console if WINDOWS else Terminal)(mouse) as term:
         waiting, last, news = "", time.monotonic(), True
+        painter.wide = term.wide
 
         def ask() -> None:                                       # The answer comes among the keys, so nothing waits for it. A terminal that never answered isn't asked again
             if asks and not term.due:

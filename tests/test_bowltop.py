@@ -2704,6 +2704,16 @@ class Windows(unittest.TestCase):
         self.assertTrue(done.exists())
         self.assertFalse((self.place / "late").exists())
 
+    def test_console_tells_how_wide_letters_are(self):
+        done = self.place / "wide"
+        code = ("import sys; from pathlib import Path; from src.term import Console, prepare; from src.draw import STAND_IN\nprepare()\nc = Console()\nc.borrow()\n"
+                f"Path({str(done)!r}).write_text(ascii((c.too_wide('a가'), len(c.wide))))\n")
+        hidden = subprocess.STARTUPINFO(dwFlags=subprocess.STARTF_USESHOWWINDOW, wShowWindow=0)
+        child = subprocess.Popen([sys.executable, "-c", code], cwd=HERE, creationflags=subprocess.CREATE_NEW_CONSOLE, startupinfo=hidden)
+        self.addCleanup(child.kill)
+        child.wait(15)
+        self.assertRegex(done.read_text(), r"^\(frozenset\(\{'\\uac00'\}\), \d+\)$")
+
     def test_notification_says_what_ended(self):
         """Everything but showing it. Putting in the title used to lose the place for the text."""
         from src.term import TOAST
@@ -3070,6 +3080,33 @@ class Season(unittest.TestCase):
             self.assertTrue(r < g < b)
             r, g, b = tell("9A6B48")                                                # The wood of the chest
             self.assertTrue(r > g > b)
+
+    def test_consoles_that_draw_some_letters_wide(self):
+        """What is sent there takes one cell each, so nothing moves. Everything we draw needs a stand-in."""
+        from src.draw import STAND_IN, Canvas, narrow
+        import unicodedata
+        wide, seen = frozenset(STAND_IN), set()
+        self.assertTrue(all(b.isascii() and len(b) == 1 for b in STAND_IN.values()))
+        dots.use(dots.QUARTER)
+        self.addCleanup(dots.use, dots.SOLID)
+        app = App(DemoSource(), 120, 36, demo=True, seed=3)
+        app.receive(app.source.sample())
+        for key in ("", "?", "esc", "x", "esc", "t", "esc", "w", "esc", "r", "esc", "/", "esc", "o", "esc", "down", "k"):
+            if key:
+                app.key(key)
+            for _ in range(40):
+                app.tick(0.1)
+                seen |= {c for row in app.draw().cells for c, _ in row}
+        odd = {c for c in seen if c and not c.isascii() and unicodedata.east_asian_width(c) in "AN" and not "\u2580" <= c <= "\u259f"}
+        self.assertIn("·", odd)
+        self.assertEqual(odd - set(STAND_IN), set())
+        self.assertEqual("".join(narrow(c, wide) for c in "좀비 1 · Я█▂a…"), "좀비 1 - ?█▂a.")
+        self.assertEqual(narrow("·", frozenset()), "·")
+        canvas = Canvas(12, 1)
+        canvas.write(0, 0, "좀비 1 · 끝", "")
+        painter = Painter()
+        painter.wide = wide
+        self.assertIn("\x1b[1;8H-\x1b[1;10H끝", painter.frame(canvas))
 
     def test_background_answer_is_not_typing(self):
         white, black = "\x1b]11;rgb:ffff/fefe/fdfd", "\x1b]11;rgb:28/2c/34"

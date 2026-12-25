@@ -137,6 +137,19 @@ def char_width(c: str) -> int:
     return 2 if unicodedata.east_asian_width(c) in "WF" else 1
 
 
+# What to send instead where a console draws the character two cells wide, as the old Windows one does with a Korean, Japanese or Chinese font.
+# The place it takes on screen stays the same, so nothing has to be laid out again
+STAND_IN = {"·": "-", "…": ".", "°": "o", "•": "*", "●": "*", "○": "o", "♪": "#", "♫": "#", "→": ">", "←": "<", "↑": "^", "↓": "v", "│": "|", "─": "-", "╯": "/", "╰": "\\", "≈": "~", "×": "x", "²": "2", "❯": ">"}
+
+
+@lru_cache(maxsize=1024)
+def narrow(c: str, wide: frozenset) -> str:
+    """The character to send, given which ones the console draws too wide. In names there may be others of the same sort (Greek, Cyrillic), and those can't be told apart from here."""
+    if c in wide:
+        return STAND_IN[c]
+    return "?" if wide and c not in STAND_IN and len(c) == 1 and not "\u2580" <= c <= "\u259f" and unicodedata.east_asian_width(c) == "A" else c
+
+
 @lru_cache(maxsize=4096)
 def width(text: str) -> int:
     return sum(map(char_width, text))
@@ -206,6 +219,7 @@ class Painter:
     def __init__(self, light: bool = False) -> None:
         self.last: list[list] = []
         self.light = light                            # The terminal's background is light
+        self.wide: frozenset = frozenset()            # Characters this console draws too wide
 
     def tint(self, light: bool) -> None:
         """The terminal told us its background. If that changes the colors, everything is painted again."""
@@ -233,7 +247,7 @@ class Painter:
                 if want != style:
                     out.append(f"\x1b[0;{want}m" if want else "\x1b[0m")
                     style = want
-                out.append(c)
+                out.append(narrow(c, self.wide) if self.wide else c)
                 at = x + char_width(c)
             self.last[y] = new
         if not out:

@@ -10,6 +10,7 @@ import sys
 import threading
 import time
 
+from .draw import STAND_IN
 
 ON = "\x1b[?1049h\x1b[?25l\x1b[?7l\x1b[?1000h\x1b[?1006h\x1b[?2004h\x1b[?1004h"
 OFF = "\x1b[?2026l\x1b[?1004l\x1b[?2004l\x1b[?1006l\x1b[?1000l\x1b[?7h\x1b[0m\x1b[?25h\x1b[?1049l"
@@ -18,6 +19,7 @@ OFF = "\x1b[?2026l\x1b[?1004l\x1b[?2004l\x1b[?1006l\x1b[?1000l\x1b[?7h\x1b[0m\x1
 class Terminal:
     """macOS and Linux."""
 
+    wide: frozenset = frozenset()            # Characters the console draws two cells wide, though we count one. Only Windows can say
     due = 0.0                                # Something was asked, and the terminal should have answered by then. 0 if nothing is pending
 
     def __init__(self, mouse: bool = True) -> None:
@@ -98,6 +100,19 @@ class Console(Terminal):
             api.GetConsoleMode(handle, ctypes.byref(mode))
             self.saved.append((handle, mode.value))
             api.SetConsoleMode(handle, mode.value & ~off | on)
+        self.wide = self.too_wide(STAND_IN)
+
+    def too_wide(self, letters) -> frozenset:
+        """Which of these take two cells. Draws each one and looks how far the cursor went. It depends on the font, so there is no other way to know."""
+        import ctypes
+        look, info, out = self.api.GetConsoleScreenBufferInfo, ctypes.create_string_buffer(22), set()       # CONSOLE_SCREEN_BUFFER_INFO: size (4 bytes), then the cursor
+        look.argtypes = ctypes.c_void_p, ctypes.c_void_p
+        for c in letters:
+            self.write("\r" + c)
+            if look(self.screen, info) and int.from_bytes(info.raw[4:6], "little") > 1:
+                out.add(c)
+        self.write("\r\x1b[K")
+        return frozenset(out)
 
     def give_back(self) -> None:
         for handle, mode in self.saved:

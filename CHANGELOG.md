@@ -5,6 +5,7 @@
 - AI tools swim as an octopus and databases as a seahorse
 - A treasure chest on the floor, where the tree was. Click it and bubbles rise
 - Linux shows which programs use the network (TCP only), play sound and listen to the microphone. Sound needs `pactl`, which most desktops have
+- In the old Windows console with a Korean, Japanese or Chinese font, text no longer gets mixed up and numbers no longer show wrong
 - On Windows, closing the window puts back what was paused or slowed. Before, those programs stayed that way
 - Windows notifications say what ended. Only the title was shown
 - On Windows, a program left slowed is brought back whole: the command shown on leaving left efficiency mode on
