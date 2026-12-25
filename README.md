@@ -6,6 +6,7 @@ Find the ones that were left behind or are eating your CPU, and close them.</p>
 <p align="center"><b>English</b> · <a href="README.ko.md">한국어</a></p>
 
 <p align="center">
+<a href="https://github.com/studysnack/bowltop/actions/workflows/test.yml"><img src="https://img.shields.io/github/actions/workflow/status/studysnack/bowltop/test.yml?branch=main&style=flat-square&label=tests&labelColor=282c34" alt="Tests"></a>
 <img src="https://img.shields.io/badge/python-3.9%2B-8799ab?style=flat-square&labelColor=282c34" alt="Python 3.9 or newer">
 <img src="https://img.shields.io/badge/macOS%20·%20Linux%20·%20Windows-8799ab?style=flat-square" alt="macOS, Linux and Windows">
 <img src="https://img.shields.io/badge/license-MIT-8799ab?style=flat-square&labelColor=282c34" alt="MIT license">
