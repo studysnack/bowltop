@@ -2,16 +2,20 @@
 
 ## 0.1.3
 
+- AI tools swim as an octopus and databases as a seahorse
+- A treasure chest on the floor, where the tree was. Click it and bubbles rise
+- Colors suit a light background too. bowltop asks the terminal, and `--theme light` or `--theme dark` sets it by hand. Warnings in the AI status line can be read on both
+- Terminals with only 256 colors, as is usual over ssh, show gray as gray instead of purple
+- Databases are no longer among the programs you may want to kill, and killing one warns you first
+- Showing only one helper of a browser no longer brings the whole browser back after two seconds
 - `--line` works on Linux too. It needs `gcc`, because the small aquarium is built on your computer the first time
+- Killing, picking and leaving go on while the view is paused with Space. Before, a kill never finished there
+- Find (`/`) lists servers by port, and databases. `port` lists everything that listens on one
+- The kill list names what may go along with a program
 - With two AI sessions in one folder, both swim and the context of each is shown
 - Context left by a status line that was taken out is no longer shown
 - The status line aquarium names every command it runs, not only the first
 - Plainer Korean on screen
-- A treasure chest on the floor, where the tree was. Click it and bubbles rise
-- AI tools swim as an octopus and databases as a seahorse
-- Databases are no longer among the programs you may want to kill, and killing one warns you first
-- Find (`/`) lists servers by port, and databases. `port` lists everything that listens on one
-- The kill list names what may go along with a program
 - The picture guide (`?`) explains each picture in a roomy window, and leaves out what your system can't show
 - The status line aquarium is drawn with solid blocks instead of braille outside Ghostty
 - After an upgrade the status line aquarium is brought up to date the next time bowltop runs, and `--bar` says if the one in the menu bar is an older version
@@ -22,13 +26,9 @@
 - Fish come in from the nearer side, so a wide window fills up again quickly after "show only this"
 - A crab with a big school no longer paces back and forth in a narrow place
 - In windows of 16 rows, fish no longer cover the crabs on the floor
-- Terminals with only 256 colors, as is usual over ssh, show gray as gray instead of purple
-- Colors suit a light background too. bowltop asks the terminal, and `--theme light` or `--theme dark` sets it by hand. Warnings in the AI status line can be read on both
-- Showing only one helper of a browser no longer brings the whole browser back after two seconds
 - No crash for a user without a home folder, as in some containers
 - `--photo`, `--why` and `--help` work where the terminal can't show every character, and when input or output is closed
 - `--every` with a very large number no longer stops the reading
-- Killing, picking and leaving go on while the view is paused with Space. Before, a kill never finished there
 - In a narrow window the kill list keeps "working" and the family tree keeps its column names
 
 ## 0.1.2
