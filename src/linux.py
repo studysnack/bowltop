@@ -5,6 +5,7 @@ import glob
 import json
 import os
 import re
+import select
 import shlex
 import shutil
 import socket
@@ -14,7 +15,7 @@ import time
 from dataclasses import replace
 
 from .lang import tr
-from .procs import AWAKE, MIC, SOUND, Pace, Proc, clean, mark_orphans, names
+from .procs import AWAKE, MIC, SOUND, Pace, Proc, clean, kept, mark_orphans, names
 from .unix import UnixSource
 
 HERTZ, PAGE = os.sysconf("SC_CLK_TCK"), os.sysconf("SC_PAGE_SIZE")
@@ -68,8 +69,13 @@ def call(comm: str, path: str) -> tuple[str, str]:
 
 def parse_listen(table: str, uid: int) -> dict[str, int]:
     """Only the listening sockets in /proc/net/tcp: {inode: port}. 0A is LISTEN."""
+    return {inode: port for inode, port, state in parse_sockets(table, uid) if state == "0A"}
+
+
+def parse_sockets(table: str, uid: int) -> list[tuple[str, int, str]]:
+    """[(inode, port, state)] of the user's sockets in /proc/net/tcp or udp."""
     rows = (line.split() for line in table.splitlines()[1:])
-    return {r[9]: int(r[1].rsplit(":", 1)[1], 16) for r in rows if len(r) > 9 and r[3] == "0A" and (int(r[7]) == uid or uid == 0)}
+    return [(r[9], int(r[1].rsplit(":", 1)[1], 16), r[3]) for r in rows if len(r) > 9 and (int(r[7]) == uid or uid == 0)]
 
 
 def parse_flows(data: bytes, uid: int) -> tuple[dict[int, tuple], bool]:
@@ -110,6 +116,49 @@ def flows(uid: int) -> dict[int, tuple]:
                 found, done = parse_flows(s.recv(1 << 18), uid)
                 out.update(found)
     return out
+
+
+class Udp:
+    """The small program that counts UDP (udp.c). There only if the user turned it on with --udp and gave it the permission it needs."""
+
+    def __init__(self) -> None:
+        self.at, self.job = time.monotonic(), None
+        try:
+            made = kept("bowltop-udp")
+            if made.exists():
+                self.job = subprocess.Popen([str(made)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        except (OSError, RuntimeError):                        # RuntimeError: no home folder
+            pass
+
+    def ask(self) -> dict[int, tuple]:
+        """{port: (receive rate, send rate)} since the last time."""
+        if not self.job:
+            return {}
+        said, until = b"", time.monotonic() + 0.5
+        try:
+            self.job.stdin.write(b"\n")
+            self.job.stdin.flush()
+            while said != b".\n" and not said.endswith(b"\n.\n"):
+                more = os.read(self.job.stdout.fileno(), 1 << 16) if select.select([self.job.stdout], [], [], max(0, until - time.monotonic()))[0] else b""
+                if not more:
+                    raise OSError("udp")
+                said += more
+        except OSError:                                        # Without the permission it ends right away
+            self.close()
+            return {}
+        now = time.monotonic()
+        gap, self.at = max(0.1, now - self.at), now
+        rows = (map(int, line.split()) for line in said.splitlines()[:-1])
+        return {port: (got / gap, sent / gap) for port, got, sent in rows}
+
+    def close(self) -> None:
+        if self.job:
+            self.job.kill()
+            try:
+                self.job.communicate()
+            except (OSError, ValueError):                      # It ended first, and what we wrote had nowhere to go
+                pass
+            self.job = None
 
 
 def parse_streams(text: str) -> list[tuple[int, str, str]]:
@@ -199,6 +248,7 @@ class LinuxSource(UnixSource):
         self.flowed_at = self.holds_at = float("-inf")
         self.sockets: dict[int, int] = {}                      # Whose connection it is: {inode: PID}
         self.metered = False
+        self.udp: Udp | None = None
         self.played: dict[int, tuple] = {}                     # Sound and the mic
         self.awake: set[int] = set()                           # Who keeps the computer from sleeping
         self.awake_at = self.gpu_at = self.smi_at = float("-inf")
@@ -274,7 +324,7 @@ class LinuxSource(UnixSource):
             return args.split()
 
     def watch_net(self) -> None:
-        self.metered = True
+        self.metered, self.udp = True, Udp()
 
     def extras(self, procs: list[Proc]) -> None:
         mine = [p for p in procs if p.uid == self.uid and not p.zombie]
@@ -288,6 +338,8 @@ class LinuxSource(UnixSource):
         self.holds = {pid: (*self.played.get(pid, ()), *([AWAKE] if pid in kept else ())) for pid in self.played.keys() | kept}
 
     def close(self) -> None:
+        if self.udp:
+            self.udp.close()
         if self.smi:
             self.smi.kill()
             self.smi.communicate()
@@ -393,11 +445,20 @@ class LinuxSource(UnixSource):
             was = was if was[0] <= got and was[1] <= sent else (0, 0)       # The number went to another connection
             if (got, sent) != was:
                 moved[inode] = (got - was[0]) / gap, (sent - was[1]) / gap
-        self.sockets = {inode: pid for inode, pid in self.sockets.items() if inode in self.flowed}
+        ports, open_ = self.udp.ask() if self.udp else {}, set(self.flowed)
+        for kind in ("udp", "udp6") if ports else ():
+            try:
+                for inode, port, _ in parse_sockets(slurp(f"/proc/net/{kind}").decode(), self.uid):
+                    open_.add(int(inode))
+                    if port in ports:                          # Several sockets can share a port, and which one it was can't be told
+                        moved[int(inode)] = ports.pop(port)
+            except OSError:
+                continue
+        self.sockets = {inode: pid for inode, pid in self.sockets.items() if inode in open_}
         if moved.keys() - self.sockets.keys():                 # Looking through every open file is the slow part, so only for connections not seen before
             for p in mine:
                 for link in links(f"/proc/{p.pid}/fd"):
-                    if link.startswith("socket:[") and int(link[8:-1]) in self.flowed:
+                    if link.startswith("socket:[") and int(link[8:-1]) in open_:
                         self.sockets.setdefault(int(link[8:-1]), p.pid)
         rates: dict[int, tuple] = {}
         for inode, (got, sent) in moved.items():

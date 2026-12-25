@@ -17,8 +17,9 @@ import unicodedata
 from collections import Counter
 from dataclasses import dataclass, field, replace
 from functools import cached_property, lru_cache
+from pathlib import Path
 
-from .lang import tr
+from .lang import MAC, tr
 from .usage import Gauges, Usage
 
 SHELLS = {"zsh", "bash", "sh", "fish", "nu", "dash", "ash", "tmux", "ksh", "tcsh", "cmd", "powershell", "pwsh"}
@@ -343,6 +344,14 @@ class Pace:
             self.known = {k: tuple(max(0, b - a) / (now - self.at) for a, b in zip(self.past[k], v)) for k, v in totals.items() if k in self.past}
             self.past, self.at = totals, now
         return self.known
+
+
+def kept(name: str) -> Path:
+    """Where compiled programs go. The install folder may be read-only or vanish on upgrade (brew), so they go in the user's folder."""
+    if MAC:
+        return Path.home() / "Library" / "Application Support" / "bowltop" / name
+    data = os.environ.get("XDG_DATA_HOME") or ""
+    return (Path(data) if os.path.isabs(data) else Path.home() / ".local" / "share") / "bowltop" / name
 
 
 class RealSource:

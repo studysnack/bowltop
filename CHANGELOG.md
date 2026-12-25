@@ -3,6 +3,7 @@
 ## 0.1.5
 
 - Linux shows which programs keep the computer awake
+- `--udp` on Linux counts UDP too, so video calls and games show up under network use. A small helper does it, and only that helper needs a permission
 - Linux shows how much each program uses the GPU (AMD, Intel and NVIDIA). Not yet tried on a real chip, so please tell me if the numbers look wrong
 
 ## 0.1.4

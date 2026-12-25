@@ -2814,6 +2814,50 @@ class Linux(unittest.TestCase):
                 time.sleep(1.1)
                 self.assertEqual(next(p.net for p in src.sample().procs if p.pid == child.pid), (0.0, 0.0))
 
+    def test_udp_helper_talks(self):
+        """One that answers, one without the permission, and one that says nothing."""
+        from src import linux
+        with tempfile.TemporaryDirectory() as room, mock.patch.dict(os.environ, {"XDG_DATA_HOME": room}):
+            self.assertEqual(linux.Udp().ask(), {})                             # Not turned on
+            fake = Path(room) / "bowltop" / "bowltop-udp"
+            fake.parent.mkdir()
+            for body, first in (("while read x; do echo '53 0 100'; echo '443 5000 200'; echo .; done", {53, 443}), ("exit 77", set()), ("exec sleep 30", set())):
+                fake.write_text(f"#!/bin/sh\n{body}\n")
+                fake.chmod(0o755)
+                helper = linux.Udp()
+                helper.at -= 10
+                said = helper.ask()
+                self.assertEqual(set(said), first, body)
+                if first:
+                    self.assertTrue(400 < said[443][0] < 501, said)
+                    self.assertEqual(set(helper.ask()), first)
+                self.assertEqual(bool(helper.job), bool(first))
+                helper.close()
+
+    @unittest.skipUnless(CC and hasattr(os, "getuid") and os.getuid() == 0, "관리자이고 C 컴파일러가 있어야 한다")
+    def test_udp(self):
+        """Really counts. The packets go to an address set aside for examples, where nobody listens."""
+        with tempfile.TemporaryDirectory() as room, mock.patch.dict(os.environ, {"XDG_DATA_HOME": room}), socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            made = Path(room) / "bowltop" / "bowltop-udp"
+            made.parent.mkdir()
+            subprocess.run([CC, "-O2", "-Wall", "-Wextra", "-Werror", str(HERE / "src" / "line" / "udp.c"), "-o", str(made)], check=True)
+            try:
+                s.connect(("192.0.2.1", 9))
+            except OSError:
+                self.skipTest("인터넷이 없다")
+            if subprocess.run([str(made)], stdin=subprocess.DEVNULL, capture_output=True).returncode:
+                self.skipTest("패킷을 볼 수 없는 곳이다")
+            src = RealSource()
+            src.me = 0
+            src.watch_net()
+            self.addCleanup(src.close)
+            src.sample()
+            for _ in range(200):
+                s.send(bytes(1000))
+            time.sleep(1.2)
+            up = next(p.net for p in src.sample().procs if p.pid == os.getpid())[1]
+            self.assertTrue(80_000 < up < 206_000, up)
+
     def test_sound(self):
         from src import linux
         text = """Sink Input #67

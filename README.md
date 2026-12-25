@@ -161,11 +161,12 @@ Leave bowltop open, and <kbd>r</kbd> shows the tank as it was, up to six hours b
 
 ## Privacy
 
-**Nothing leaves your computer.** bowltop makes no network requests, has no telemetry, and keeps what it sees in memory until you quit. Three things it does besides reading processes:
+**Nothing leaves your computer.** bowltop makes no network requests, has no telemetry, and keeps what it sees in memory until you quit. Four things it does besides reading processes:
 
 - It asks your local Docker for container names.
 - For Codex it reads the token and limit numbers from the end of the session files in `~/.codex/sessions`, and skips the conversation.
 - The status line aquarium keeps one small file with where the fish were and the context and limit numbers it was given. It is in your temp folder on a Mac, and in `/run/user` or `~/.cache/bowltop` on Linux.
+- Only if you turn on `--udp` on Linux: a small helper looks at the address, port and length of packets to count bytes for each port. It never reads what is in them.
 
 ## Keys
 
@@ -242,7 +243,7 @@ Both are built on first use. On a Mac that needs the Xcode command line tools.
 - **Linux**: the tests pass on Ubuntu, and the real screen ran in Debian and Alpine containers, but not yet on a desktop.
 - **Windows**: tried on a Windows 11 PC, in Windows Terminal and in the old console window. The tests pass on Windows Server 2025 too.
 
-On Linux, network use counts TCP only, so video calls, games and some browser traffic (HTTP/3) are missing. Counting those needs admin rights.
+On Linux, network use counts TCP only, so video calls, games and some browser traffic (HTTP/3) are missing. To count those too, run `bowltop --udp`. It builds a small helper (needs `gcc`) and shows one `sudo setcap` line for you to run. Only the helper gets that permission, not bowltop. `bowltop --udp off` removes it.
 
 On Linux, undoing "slow down" usually needs admin rights, so bowltop asks before slowing something down.
 

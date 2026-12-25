@@ -24,7 +24,7 @@ from .guide import Guide
 from .lang import KOREAN, MAC, WINDOWS, tr
 from .only import Offer, Only, Run, Tree, Want, homely, number, offers, parse, tidy
 from .procs import (AWAKE, LONG_ARGS, MIC, ORPHAN, SHELLS, SOUND, STATES, STOPPED, ZOMBIE, DemoSource, Proc, RealSource, Sampler,
-                   clean, descendants, leader_of, says)
+                   clean, descendants, kept, leader_of, says)
 from .tape import Past, Tape, busiest
 from .term import Console, Terminal, guard, notify, prepare, window
 from .why import BAD, NOTE, Reason, chore, reasons
@@ -1706,14 +1706,6 @@ def tell(make) -> int:
     return 0
 
 
-def kept(name: str) -> Path:
-    """Where compiled programs go. The install folder may be read-only or vanish on upgrade (brew), so they go in the user's folder."""
-    if MAC:
-        return Path.home() / "Library" / "Application Support" / "bowltop" / name
-    data = os.environ.get("XDG_DATA_HOME") or ""
-    return (Path(data) if os.path.isabs(data) else Path.home() / ".local" / "share") / "bowltop" / name
-
-
 def stamp(source: Path) -> str:
     """Tells one version of the source from another. The times of installed files can't be trusted, so the contents are read."""
     return hashlib.sha256(b"".join(p.read_bytes() for p in sorted(source.parent.iterdir()) if p.suffix in (".c", ".h", ".swift"))).hexdigest()
@@ -1751,7 +1743,7 @@ def build(source: Path, made: Path, *tool: str, quiet: bool = False) -> bool:
         say(tr("만들 도구가 없어요. xcode-select --install 뒤에 다시 해 주세요", "The build tools are missing. Run xcode-select --install and try again") if MAC else
             tr("C 컴파일러가 없어요. gcc를 설치하고 다시 해 주세요 (우분투는 sudo apt install gcc, 페도라는 sudo dnf install gcc)", "There's no C compiler. Install gcc and try again (sudo apt install gcc on Ubuntu, sudo dnf install gcc on Fedora)"), file=sys.stderr)
         return False
-    say(tr("작은 어항을 만드는 중…", "Building the little aquarium…"))
+    say(tr("작은 어항을 만드는 중…", "Building the little aquarium…") if source.stem != "udp" else tr("도우미를 만드는 중…", "Building the helper…"))
     made.parent.mkdir(parents=True, exist_ok=True)
     rough = made.with_name(f"{made.name}.{os.getpid()}.new")     # Swapped in only once it is finished, so a running one isn't overwritten
     now = stamp(source)
@@ -1830,6 +1822,36 @@ def line(who: str, how: str) -> int:
     return 0
 
 
+def udp(how: str) -> int:
+    """Lets a small helper count UDP on Linux. The kernel tells anyone how much TCP a program uses, but for UDP somebody has to watch the packets, and that takes a permission."""
+    if MAC or WINDOWS:
+        print(tr("맥에서는 이미 보이고, 윈도우에서는 인터넷 사용을 아직 볼 수 없어요. 리눅스에서만 필요해요", "Only Linux needs this. macOS shows it already, and Windows can't show network use yet"), file=sys.stderr)
+        return 1
+    try:
+        made = kept("bowltop-udp")
+    except RuntimeError:
+        print(tr("홈 폴더를 알 수 없어요. HOME을 정하고 다시 해 주세요", "Can't tell where your home folder is. Set HOME and try again"), file=sys.stderr)
+        return 1
+    if how == "off":
+        for path in (made, made.with_name(made.name + ".sum")):
+            path.unlink(missing_ok=True)
+        print(tr("UDP를 세는 도우미와 그 권한을 지웠어요", "Removed the helper that counts UDP, and its permission with it"))
+        return 0
+    if not build(Path(__file__).resolve().parent / "line" / "udp.c", made, compiler(), "-O2"):
+        return 1
+    made.chmod(0o700)
+    try:
+        able = subprocess.run([str(made)], stdin=subprocess.DEVNULL, capture_output=True, timeout=5).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        able = False
+    if able:
+        print(tr("UDP도 세요. bowltop을 켜면 영상 통화와 게임도 인터넷 사용에 나와요. 끄려면 --udp off", "UDP is counted too. Open bowltop and video calls and games show up under network use. To turn it off: --udp off"))
+        return 0
+    print(tr(f"도우미를 만들었어요. 이제 권한을 주세요. 이 줄을 직접 치면 돼요:\n\n  sudo setcap cap_net_raw=ep {shlex.quote(str(made))}\n\n그다음 --udp를 한 번 더 치면 되는지 알려 드려요.\n이 권한은 bowltop이 아니라 이 작은 도우미만 받아요. 패킷의 주소, 포트, 길이만 보고 포트마다 몇 바이트인지 세요. 내용은 읽지도 저장하지도 않아요.",
+             f"The helper is built. Now give it the permission by running this yourself:\n\n  sudo setcap cap_net_raw=ep {shlex.quote(str(made))}\n\nThen run --udp again to see whether it works.\nOnly this small helper gets the permission, not bowltop. It looks at the address, port and length of packets and counts bytes for each port. It never reads or stores what is in them."))
+    return 0
+
+
 def bar() -> int:
     """Puts a small aquarium in the menu bar. Builds it the first time."""
     folder = Path(__file__).resolve().parent / "bar"
@@ -1865,6 +1887,7 @@ def main() -> int:
     ap.add_argument("--no-mouse", action="store_true", help=tr("마우스를 쓰지 않는다. 터미널의 글자를 드래그해서 선택할 때", "leave the mouse alone, so you can select text in the terminal"))
     ap.add_argument("--bar", action="store_true", help=tr("메뉴 막대에 작은 어항을 띄운다 (macOS)", "put a little aquarium in the menu bar (macOS)"))
     ap.add_argument("--line", nargs="+", metavar="AI", help=tr("AI의 상태 줄에 두 줄짜리 어항을 넣는다. claude, agy, copilot, qwen 가운데 하나. 뒤에 off를 붙이면 뺀다 (macOS, 리눅스)", "put a two-line aquarium in the status line of claude, agy, copilot or qwen. Add off to take it out (macOS, Linux)"))
+    ap.add_argument("--udp", nargs="?", const="on", choices=("on", "off"), help=tr("인터넷 사용에 UDP도 센다. 관리자 권한으로 한 번 허락해야 한다. off를 붙이면 끈다 (리눅스)", "count UDP in network use too. Needs admin rights once to allow it. Add off to turn it off (Linux)"))
     ap.add_argument("--claude", nargs="?", const="on", choices=("on", "off"), help=argparse.SUPPRESS)        # The old name. The same as --line claude
     ap.add_argument("--why", action="store_true", help=tr("왜 느린지 글로만 알려 주고 끝낸다", "just say in words why things are slow, then exit"))
     ap.add_argument("--photo", action="store_true", help=tr("헤엄치는 대신 지금 모습 한 장만 찍고 끝낸다", "print one still picture and exit"))
@@ -1877,6 +1900,8 @@ def main() -> int:
         return bar()
     if args.claude:
         args.line = ["claude", args.claude]
+    if args.udp:
+        return udp(args.udp)
     if args.line:
         who, how = args.line[0], args.line[1:] or ["on"]
         if who not in ("claude", "agy", "copilot", "qwen") or how not in (["on"], ["off"]):
