@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.6
+## 0.1.7
 
 - Every translation is now one JSON file in `src/locales`, which the menu bar and status line aquariums use too. To add a language, see CONTRIBUTING.md
 - The release has a `bowltop.deb` whose name never changes, so the latest one is always at the same address
