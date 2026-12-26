@@ -210,7 +210,7 @@ The mouse works too: click a fish, a line in a list, or a hint at the bottom. Pr
 
 ## Little ones for the status line and menu bar
 
-`--line claude` adds a two-line aquarium to the status line of Claude Code. The big fish is Claude, and it turns orange when busy. The water level is how much context is left. Commands it runs are small fish, and servers with an open port are crabs. Take it out with `--line claude off`. On macOS and Linux it is built on your computer the first time, so Linux needs `gcc`. On Windows it comes ready-made with `uv tool install bowltop` and with the zip. It has been seen inside the real Claude Code there, but whether every command shows up, such as those run in PowerShell, is still being checked.
+`--line claude` adds a two-line aquarium to the status line of Claude Code. The big fish is Claude, and it turns orange when busy. The water level is how much context is left. Commands it runs are small fish, and servers with an open port are crabs. Take it out with `--line claude off`. On macOS and Linux it is built on your computer the first time, so Linux needs `gcc`. On Windows it comes ready-made with `uv tool install bowltop` and with the zip. There it has been tried with Claude Code only, not yet with the others below.
 
 `--line agy`, `--line copilot` and `--line qwen` do the same for Antigravity CLI, Copilot CLI and Qwen Code, without the swimming commands. These follow what each tool documents. The picture was seen in a real Qwen Code on Linux, but none of the three has been tried on a Mac yet.
 
@@ -238,7 +238,7 @@ On a Mac both need the Xcode command line tools the first time.
 | GPU | ✓ | △ (not verified on real hardware) | ✓ |
 | What keeps the computer awake | ✓ | ✓ | – (no reliable data from the OS) |
 | Power | ✓ | – (no per-process data from the OS) | – (no per-process data from the OS) |
-| AI status line | ✓ | ✓ | △ (some commands still being checked) |
+| AI status line | ✓ | ✓ | ✓ |
 | Menu bar | ✓ | – (under consideration) | – (under consideration) |
 
 ✓ supported · △ implemented, verification pending · – not supported

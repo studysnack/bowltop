@@ -4,7 +4,7 @@
 
 - `bowl 3000` starts with what is using port 3000 already picked. A name, PID or folder works too, and in a pipe it prints plain text
 - Pick a server and press `Enter` to open it in the browser. Over ssh, where no browser can open, the address is copied
-- `--line` works on Windows too. The small aquarium comes ready-made with `uv tool install bowltop` and the zip. Commands run in PowerShell are still being checked in the real Claude Code, so please tell me if something looks wrong
+- `--line` works on Windows too. The small aquarium comes ready-made with `uv tool install bowltop` and the zip. Tried there with Claude Code, not yet with the other AIs
 - While looking back in time, `w` tells why it was slow at that moment
 - Killed the wrong one? Pick it in the list of ended programs (`d`) and press `c` to copy the folder and command that start it again. It works for programs that ended by themselves too
 - Find (`/`) also finds programs by the folder they run in
