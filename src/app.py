@@ -1805,7 +1805,7 @@ def spell(source, demo: bool) -> str:
         time.sleep(5.2)                                          # The graphics chip is measured every 5 seconds
     sample, now = source.sample(), time.time()
     found = reasons(sample, {}, toiled={p.key: now - p.start for p in sample.procs if always(p, now) and now - p.start >= TOIL})
-    lines = [f"{'●' if r.level else '○'} {r.what}" + "".join(f"\n    {name} {much}  (PID {ps[0].pid})" for name, much, ps in r.who) for r in found]
+    lines = [f"{'●' if r.level else '○'} {r.what}" + "".join(f"\n    {name} {much}  (PID {ps[0].pid})" + (f"  {chore(ps[0])}" if chore(ps[0]) else "") for name, much, ps in r.who) for r in found]
     if not any(r.level for r in found):
         lines.insert(0, tr(f"느릴 이유가 안 보여요. CPU {sample.cpu:.0f}%, 메모리 {sample.mem_used / max(1, sample.mem_total):.0%}, 디스크 {sample.disk:.0%} 참", f"Nothing looks slow. CPU {sample.cpu:.0f}%, memory {sample.mem_used / max(1, sample.mem_total):.0%}, disk {sample.disk:.0%} full"))
     return "\n".join(lines)

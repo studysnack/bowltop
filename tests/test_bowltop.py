@@ -3635,6 +3635,12 @@ class Rewind(unittest.TestCase):
         self.assertRegex(listing(DemoSource(), "3000"), r"^ *\d+  dev-server :3000  \d+MB  .+$")
         self.assertEqual(listing(DemoSource(), "nosuch"), "")
 
+    def test_words_only_tell_what_the_system_is_at(self):
+        source = DemoSource()
+        source.sample = lambda: Sample([proc(5, "mds_stores", cpu=300), proc(6, "mine", cpu=200)], 0, 0)
+        said = spell(source, True).splitlines()
+        self.assertEqual([("인덱싱" in line) for line in said if "PID" in line][:2], [True, False])
+
     def test_there_and_back(self):
         app = App(DemoSource(), 110, 34, demo=True)
         app.key("r")
