@@ -114,7 +114,7 @@ class Fishing(unittest.TestCase):
             app.key(key)
         app.asked_at -= 1
         app.key("enter")
-        app.haul = (app.haul[0], app.haul[1] - 2.5)              # Well before the 6 seconds it waits for stubborn ones
+        app.haul = (app.haul[0], app.haul[1] - 2.5, app.haul[2])              # Well before the 6 seconds it waits for stubborn ones
         app.tick(0.1)
         self.assertTrue(app.haul)                                # The last sample is from before, so nobody knows yet
         app.source.procs = [p for p in app.source.procs if p.key not in app.haul[0]]
@@ -165,6 +165,33 @@ class Fishing(unittest.TestCase):
         app.receive(app.source.sample())
         self.assertIn(tr("{title}: killed", title=server.title), app.message)
         self.assertEqual(app.closing, {})
+
+    def test_says_who_still_holds_the_port(self):
+        """Workers of a server outlive it. Being told it was killed is not enough when the port isn't free."""
+        app = App(DemoSource(), 110, 32, seed=3)
+        uid = app.source.uid
+        master = replace(proc(500, "gunicorn", ppid=400), uid=uid, ports=(3000,))
+        workers = [replace(proc(pid, "worker", ppid=500), uid=uid, ports=(3000,)) for pid in (501, 502)]
+        left = [replace(w, ppid=1, orphan=True) for w in workers]
+        sample = lambda *more: replace(app.source.sample(), procs=list(more))
+        for rest, told in ((left, "worker"), ([], "")):
+            app.receive(sample(master, *workers))
+            app.closing, app.message = {master.key: ("", master.ports)}, ""
+            app.receive(sample(*rest))
+            self.assertIn(tr("{title}: killed", title="gunicorn"), app.message)                 # First only that. Many workers need a moment to leave
+            app.message, app.freed = "", (app.freed[0], app.freed[1] - 2)
+            app.receive(sample(*rest))
+            self.assertEqual(("3000" in app.message, told in app.message), (bool(rest), True))
+            self.assertIsNone(app.freed)
+            self.assertLessEqual(width(app.message), 76)
+
+    def test_a_port_number_is_not_looked_for_in_commands(self):
+        app = App(DemoSource(), 110, 32, seed=3)
+        server, other = replace(proc(500, "node"), ports=(3000,)), replace(proc(501, "tail"), args="tail -n 3000 log")
+        app.receive(replace(app.source.sample(), procs=[server, other]))
+        self.assertEqual([p.pid for p in app.search("3000")], [500])
+        app.receive(replace(app.source.sample(), procs=[other]))
+        self.assertEqual([p.pid for p in app.search("3000")], [501])             # Better than nothing
 
     def test_finds_by_address(self):
         """As a server prints it and as the browser shows it."""
@@ -413,7 +440,7 @@ class Fishing(unittest.TestCase):
             app.tick(0.1)
         self.assertEqual((app.world.net, app.world.netted), (None, {}))
         self.assertFalse(any(c.proc.name == "zsh" and c.proc.orphan for c in app.world.creatures.values()))
-        app.haul = (app.haul[0], app.haul[1] - 10)
+        app.haul = (app.haul[0], app.haul[1] - 10, app.haul[2])
         app.tick(0.1)
         self.assertEqual(app.world.caught, 3)
         self.assertIn("3개를 껐어요", app.message)

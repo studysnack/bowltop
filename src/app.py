@@ -162,7 +162,8 @@ class App:
         self.rank: dict = {}                # The order each group was first seen in since the net was opened
         self.point: tuple | None = None     # The group the net points at
         self.haul: tuple | None = None      # (what was caught with the net, when)
-        self.closing: dict = {}             # What was asked to quit one at a time, and the tip to go with the news that it did
+        self.closing: dict = {}             # What was asked to quit one at a time: (the tip to go with the news that it did, its ports)
+        self.freed: tuple | None = None     # (ports that should be free now, since when)
         self.sampled_at = 0.0               # When the last sample came
         self.shared = False                 # Another program may write into this terminal
         self.slowed: dict = {}              # What was slowed down here
@@ -263,6 +264,16 @@ class App:
                 if server:
                     return self.say(tr("{title} :{port}: left behind by what started it. It's at the top of x", title=fit(server.title, 20), port=server.ports[0]), 86400 if self.away else 15)        # Waits until the user is back
 
+    def still_held(self, procs) -> None:
+        """Workers of a server often outlive it and keep its port. They get a moment to leave, then we say who is there."""
+        if self.freed is None or time.monotonic() - self.freed[1] < 1.5:
+            return
+        (ports, _), self.freed = self.freed, None
+        port, holding = next(((port, ps) for port in sorted(ports) if (ps := [p for p in procs if port in p.ports])), (0, []))
+        if holding:
+            who = fit(holding[0].title, 20) + (tr(" ×{n}", n=len(holding)) if len(holding) > 1 else "")
+            self.say(tr("Port {port} is still held by {who}", port=port, who=who) + (tr(". See the top of x") if all(p.orphan for p in holding) else ""), 15)
+
     def receive(self, sample) -> None:
         self.sampled_at, self.shared = time.monotonic(), self.crowded(sample.procs)
         hooked = {k for k, c in self.world.creatures.items() if c.state == "hooked"}
@@ -297,8 +308,10 @@ class App:
                 self.say(tr("{title}: finished after {ago}", title=e.proc.title, ago=ago(e.lived)), 12)
         self.remember()
         here = {p.key: p for p in sample.procs if not p.zombie}
+        self.still_held(here.values())
         for key in self.closing.keys() - here.keys():
-            tip, e = self.closing.pop(key), self.diary.entries.get(key)
+            (tip, ports), e = self.closing.pop(key), self.diary.entries.get(key)
+            self.freed = (set(ports), time.monotonic())
             if e or key in self.world.creatures:
                 self.say(tr("{title}: killed", title=e.proc.title if e else self.world.creatures[key].proc.title) + "." * bool(tip) + tip, 8 if tip else 4.5)
         for key in self.world.bells - here.keys():
@@ -515,7 +528,8 @@ class App:
             self.past.step(dt)
         if self.haul and (time.monotonic() - self.haul[1] > 6 or self.haul[1] < self.sampled_at and time.monotonic() - self.haul[1] > self.world.NET
                           and not any(p.key in self.haul[0] and not p.zombie for p in self.everyone())):        # As soon as all of them are gone
-            keys, _ = self.haul
+            keys, _, ports = self.haul
+            self.freed = (ports, time.monotonic())
             left = {p.key: p for p in self.everyone() if p.key in keys and not p.zombie}
             self.haul = None
             self.escaped |= left.keys()
@@ -1068,7 +1082,7 @@ class App:
             if not keys:
                 return self.say(next((v for v in result.values() if v), tr("There's nothing to kill")))
             self.world.cast_net(keys)
-            self.haul = (keys, time.monotonic())
+            self.haul = (keys, time.monotonic(), {port for p in self.caged if p.key in keys for port in p.ports})
             self.say(tr("Killing {count}…", count=len(keys)), 6)
             return self.resample()
         c = self.world.creatures.get(proc.key) if proc else None
@@ -1089,7 +1103,7 @@ class App:
         self.world._set(c, "hooked")
         tip = "" if self.tipped or not self.recipes.get(proc.key, (None, ""))[1] else tr(" To start it again, copy its command from d")        # Said only once
         self.tipped = self.tipped or bool(tip)
-        self.closing[proc.key] = tip
+        self.closing[proc.key] = tip, proc.ports
         self.say(tr("{title}: killing…", title=proc.title) + tip, 8 if tip else 4.5)
         self.resample()
 
@@ -1150,7 +1164,7 @@ class App:
                 found.append((rank, -much if rank == 2 else 0, -p.rss, p.pid, p))
         if found and min(f[0] for f in found) < 0:               # Names containing "ai" or "db" only when there is no AI or database at all
             found = [f for f in found if f[0] < 0]
-        if any(self.means(f[4], q) for f in found):              # "server" somewhere in the command of a shell says nothing when there are servers
+        if any(port in f[4].ports for f in found) or any(self.means(f[4], q) for f in found):              # "server" somewhere in the command of a shell says nothing when there are servers, nor does a port number
             found = [f for f in found if f[0] < 4]
         return [p for *_, p in sorted(found, key=lambda f: (not self.near(f[4].key), f[:4]))]        # Inside the current scope first
 

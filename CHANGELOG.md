@@ -6,6 +6,8 @@
 - What a server prints into the same terminal no longer stays on the aquarium. The screen is drawn again every 3 seconds while something else runs there
 - When a terminal is closed and a server started there goes on without it, the aquarium says so at once, with its port
 - `bowl server` lists only servers, not every shell with the word in its command
+- When a server is closed but its workers still hold the port, you are told who they are
+- Searching for a port no longer lists programs that only have the number in their command
 - Paste an address such as `localhost:3000` or `http://127.0.0.1:5173/` to find the server behind it
 - The question before closing a server shows its port, and "killing…" turns into "killed" once the program is gone
 - Searching for a container by name says which one was found, as in `Docker · web`
