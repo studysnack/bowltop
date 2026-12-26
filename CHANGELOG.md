@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- After closing several programs at once, you are told as soon as they are all gone, not 6 seconds later
+- What a server prints into the same terminal no longer stays on the aquarium. The screen is drawn again every 3 seconds while something else runs there
+
 ## 0.1.6
 
 - Every language is now one JSON file in `src/locales`, such as `en.json` and `ko.json`, which the menu bar and status line aquariums use too. To add a language, see CONTRIBUTING.md

@@ -162,6 +162,8 @@ class App:
         self.rank: dict = {}                # The order each group was first seen in since the net was opened
         self.point: tuple | None = None     # The group the net points at
         self.haul: tuple | None = None      # (what was caught with the net, when)
+        self.sampled_at = 0.0               # When the last sample came
+        self.shared = False                 # Another program may write into this terminal
         self.slowed: dict = {}              # What was slowed down here
         self.easing: tuple | None = None    # What was just slowed down (name, family, power it was using, when)
         self.alarms: list = []              # Notifications waiting to go out
@@ -243,7 +245,16 @@ class App:
     def everyone(self) -> list[Proc]:
         return self.world.sample.procs if self.world.sample else []
 
+    def crowded(self, procs: list[Proc]) -> bool:
+        """Whether something else runs in this terminal, such as a server started with & before the aquarium. What it prints lands on the picture."""
+        me = next((p for p in procs if p.pid == os.getpid()), None)
+        if self.demo or me is None or me.tty in ("", "con"):     # On Windows every console looks the same
+            return False
+        ours = self.source.hosts(procs) | {p.pid for p in descendants(procs, me.pid)}
+        return any(p.tty == me.tty and p.pid not in ours and p.name not in SHELLS and not p.name.startswith("gitstatus") and not p.zombie for p in procs)
+
     def receive(self, sample) -> None:
+        self.sampled_at, self.shared = time.monotonic(), self.crowded(sample.procs)
         hooked = {k for k, c in self.world.creatures.items() if c.state == "hooked"}
         pinned = hooked | ({self.selected} if self.selected else set())
         aim = self.pointed()
@@ -487,7 +498,8 @@ class App:
             self.guide.step(dt)
         if self.past:
             self.past.step(dt)
-        if self.haul and time.monotonic() - self.haul[1] > 6:
+        if self.haul and (time.monotonic() - self.haul[1] > 6 or self.haul[1] < self.sampled_at and time.monotonic() - self.haul[1] > self.world.NET
+                          and not any(p.key in self.haul[0] and not p.zombie for p in self.everyone())):        # As soon as all of them are gone
             keys, _ = self.haul
             left = {p.key: p for p in self.everyone() if p.key in keys and not p.zombie}
             self.haul = None
@@ -1732,6 +1744,7 @@ def run(app: App, sampler: Sampler, fps: float, mouse: bool = True, theme: str =
     sampler.start()
     with (Console if WINDOWS else Terminal)(mouse) as term:
         waiting, last, news, lost = "", time.monotonic(), True, []        # lost: addresses no browser opened
+        whole = last                                             # When everything was last sent
         painter.wide, app.spelled = term.wide, "↑" in term.wide
         if app.spelled:                                          # v3.4MB/s would read as a version
             SIGNS[:] = tr("in "), tr("out ")
@@ -1787,6 +1800,9 @@ def run(app: App, sampler: Sampler, fps: float, mouse: bool = True, theme: str =
             now = time.monotonic()
             app.tick(min(0.2, now - last))
             last = now
+            if app.shared and now - whole > 3:
+                painter.again()
+                whole = now
             if app.due(now, news):
                 term.write(painter.frame(app.draw()))
             news = False

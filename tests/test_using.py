@@ -106,6 +106,31 @@ class Fishing(unittest.TestCase):
             self.assertIsNone(source._with_kin(top, act, True))
             self.assertTrue(source._with_kin(top, act, False))
 
+    def test_told_as_soon_as_all_are_gone(self):
+        app = App(DemoSource(), 110, 32, demo=True, seed=3)
+        app.receive(app.source.sample())
+        for key in ("x", " ", "enter", "down"):
+            app.key(key)
+        app.asked_at -= 1
+        app.key("enter")
+        app.haul = (app.haul[0], app.haul[1] - 2.5)              # Well before the 6 seconds it waits for stubborn ones
+        app.tick(0.1)
+        self.assertTrue(app.haul)                                # The last sample is from before, so nobody knows yet
+        app.source.procs = [p for p in app.source.procs if p.key not in app.haul[0]]
+        app.receive(app.source.sample())
+        app.tick(0.1)
+        self.assertIsNone(app.haul)
+        self.assertIn("껐어요", app.message)
+
+    def test_knows_when_the_terminal_is_shared(self):
+        app = App(DemoSource(), 110, 32, seed=3)
+        me = replace(proc(os.getpid(), "python3", ppid=60), tty="5")
+        shell, job, other = replace(proc(60, "zsh"), tty="5"), replace(proc(61, "node", ppid=60), tty="5"), replace(proc(62, "node"), tty="6")
+        ours = replace(proc(63, "ps", ppid=os.getpid()), tty="5")
+        with mock.patch.object(app.source, "hosts", lambda procs: {60, os.getpid()}):
+            self.assertFalse(app.crowded([me, shell, other, ours]))
+            self.assertTrue(app.crowded([me, shell, other, ours, job]))
+
     def test_family_of_a_number_that_went_to_another(self):
         """Its children are strangers, so they must not be slowed along with it."""
         source = RealSource()
