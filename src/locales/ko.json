@@ -87,6 +87,7 @@
     "{title} :{port}: left behind by what started it. It's at the top of x": "{title} :{port}: 부모가 꺼지고 혼자 남았어요. x를 누르면 맨 위에 있어요",
     " ×{count}": " {count}마리",
     "{title}: finished after {ago}": "{title}: {ago} 만에 끝났어요",
+    "{title}: killed": "{title}: 껐어요",
     "The program you were waiting for has finished": "기다리던 프로그램이 끝났어요",
     "{title}: finished in {took}": "{title}: {took} 만에 끝났어요",
     ", {took} faster than last time": ". 지난번보다 {took} 빨라요",

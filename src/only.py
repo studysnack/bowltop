@@ -11,6 +11,7 @@ from .lang import WINDOWS, also
 from .procs import HOME, SHELLS, STATES, Proc
 
 QUIET = 4           # It counts as ended only after nothing has been there for this long (seconds). Builds have gaps in between
+ADDRESS = re.compile(r"(?:\w+://)?(?:[\w-]+\.)*(?:localhost|\d+\.\d+\.\d+\.\d+|\[[\da-f:]*\]):(\d+)(?:[/?#].*)?")
 
 
 @lru_cache(maxsize=256)
@@ -41,7 +42,8 @@ class Want:
 
 def number(word: str) -> int | None:
     """A number typed as a port or PID. isdigit is also true for ① and ², but int can't read them."""
-    digits = word.lstrip(":")
+    address = ADDRESS.fullmatch(word.strip().casefold())         # As copied from a browser or from what a server prints
+    digits = address[1] if address else word.lstrip(":")
     return int(digits) if digits.isascii() and digits.isdigit() and len(digits) < 10 else None
 
 

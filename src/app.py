@@ -162,6 +162,7 @@ class App:
         self.rank: dict = {}                # The order each group was first seen in since the net was opened
         self.point: tuple | None = None     # The group the net points at
         self.haul: tuple | None = None      # (what was caught with the net, when)
+        self.closing: dict = {}             # What was asked to quit one at a time, and the tip to go with the news that it did
         self.sampled_at = 0.0               # When the last sample came
         self.shared = False                 # Another program may write into this terminal
         self.slowed: dict = {}              # What was slowed down here
@@ -296,6 +297,10 @@ class App:
                 self.say(tr("{title}: finished after {ago}", title=e.proc.title, ago=ago(e.lived)), 12)
         self.remember()
         here = {p.key: p for p in sample.procs if not p.zombie}
+        for key in self.closing.keys() - here.keys():
+            tip, e = self.closing.pop(key), self.diary.entries.get(key)
+            if e or key in self.world.creatures:
+                self.say(tr("{title}: killed", title=e.proc.title if e else self.world.creatures[key].proc.title) + tip, 8 if tip else 4.5)
         for key in self.world.bells - here.keys():
             e = self.diary.entries.get(key)
             text = tr("{title}: finished after {ago}", title=e.proc.title, ago=ago(e.lived)) if e else tr("The program you were waiting for has finished")
@@ -520,6 +525,7 @@ class App:
             if c.state == "hooked" and c.since > 6:
                 self.world._set(c, "swim")
                 self.escaped.add(c.key)
+                self.closing.pop(c.key, None)                    # If it goes much later, that is no news about our asking
                 self.say(tr("{title}: didn't quit. Press x again to force it", title=c.proc.title), 8)
 
     def due(self, now: float, news: bool) -> bool:
@@ -1083,6 +1089,7 @@ class App:
         self.world._set(c, "hooked")
         tip = "" if self.tipped or not self.recipes.get(proc.key, (None, ""))[1] else tr(" To start it again, copy its command from d")        # Said only once
         self.tipped = self.tipped or bool(tip)
+        self.closing[proc.key] = tip
         self.say(tr("{title}: killing…", title=proc.title) + tip, 8 if tip else 4.5)
         self.resample()
 
@@ -1524,7 +1531,7 @@ class App:
         cold, late = self.action == "freeze", self.action == "slow"
         kids = not cold and not late and sum(q.ppid == p.pid for q in self.everyone())
         lines = [[(tr("Pause this program?") if cold else tr("Slow it down?") if late else tr("Force kill this program?") if self.force else tr("Kill this program?"), HOT)], [],
-                 [("  ", INK), (fit(p.title, self.cols // 2), BOLD), ("  " + self.facts(size(p.mb), f"PID {p.pid}"), GRAY)], []]
+                 [("  ", INK), (fit(p.title, self.cols // 2), BOLD), ("  " + self.facts(*[tr("port ") + ", ".join(map(str, p.ports[:3]))] * bool(p.ports), size(p.mb), f"PID {p.pid}"), GRAY)], []]
         if self.demo:
             lines.append([(tr("It's only practice, so nothing real happens"), GRAY)])
         elif cold:

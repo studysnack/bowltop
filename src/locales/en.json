@@ -87,6 +87,7 @@
     "{title} :{port}: left behind by what started it. It's at the top of x": "{title} :{port}: left behind by what started it. It's at the top of x",
     " ×{count}": " ×{count}",
     "{title}: finished after {ago}": "{title}: finished after {ago}",
+    "{title}: killed": "{title}: killed",
     "The program you were waiting for has finished": "The program you were waiting for has finished",
     "{title}: finished in {took}": "{title}: finished in {took}",
     ", {took} faster than last time": ", {took} faster than last time",

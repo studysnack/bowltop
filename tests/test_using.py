@@ -19,7 +19,8 @@ from src import dots
 from src import procs
 from src.draw import width
 from src.app import App, parse_keys
-from src.only import Want
+from src.lang import tr
+from src.only import Want, number
 from src import fish as art
 from src.fish import COATS, sprite
 from src.diary import Diary
@@ -149,6 +150,30 @@ class Fishing(unittest.TestCase):
         app.receive(replace(app.source.sample(), procs=[shell, server]))
         self.assertEqual([p.pid for p in app.search("server")], [501])
         self.assertEqual([p.pid for p in app.search("http.serv")], [500])
+
+    def test_told_when_the_one_is_gone(self):
+        app = App(DemoSource(), 110, 32, demo=True, seed=3)
+        app.receive(app.source.sample())
+        server = next(p for p in app.everyone() if 3000 in p.ports)
+        app.select(app.world.creatures[server.key])
+        app.key("x")
+        self.assertIn("3000", "\n".join("".join(c for c, _ in row) for row in app.draw().cells[app.edge:]))         # The port, before anything is killed
+        app.asked_at -= 1
+        app.key("down")
+        app.key("enter")
+        self.assertIn(tr("{title}: killing…", title=server.title), app.message)
+        app.receive(app.source.sample())
+        self.assertIn(tr("{title}: killed", title=server.title), app.message)
+        self.assertEqual(app.closing, {})
+
+    def test_finds_by_address(self):
+        """As a server prints it and as the browser shows it."""
+        app = App(DemoSource(), 110, 32, demo=True, seed=3)
+        app.receive(app.source.sample())
+        for text in ("localhost:3000", "http://localhost:3000/", "https://127.0.0.1:3000/a/b?c=1#d", "http://[::1]:3000", "0.0.0.0:3000", ":3000"):
+            self.assertTrue(all(3000 in p.ports for p in app.search(text)) and app.search(text), text)
+        for text in ("redis:7", "example.com:3000", "12:30", "localhost"):          # Not an address on this computer, or no port in it
+            self.assertIsNone(number(text), text)
 
     def test_says_which_container_was_found(self):
         app = App(DemoSource(), 80, 24, demo=True, seed=3)
