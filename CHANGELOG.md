@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.5
 
 - `bowl 3000` starts with what is using port 3000 already picked. A name, PID or folder works too, and in a pipe it prints plain text
 - Pick a server and press `Enter` to open it in the browser. Over ssh, where no browser can open, the address is copied
