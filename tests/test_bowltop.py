@@ -1214,6 +1214,11 @@ class Fishing(unittest.TestCase):
         app.asked_at -= 1
         app.key("y")
         self.assertNotIn("다시 켤", app.message)                                  # Told only once
+        last = next(e for e in app.diary.entries.values() if not e.end and app.recipes[e.proc.key][1])
+        kept, last.proc = app.recipes[last.proc.key][1], replace(last.proc, args="")
+        with mock.patch.object(app.source, "command", lambda proc: ""):         # Just before it ends, its command can no longer be read
+            app.remember()
+        self.assertEqual(app.recipes[last.proc.key][1], kept)
         app.source.command = lambda proc: ""                                    # One that can't be kept exact is never offered
         app.recipes = {}
         app.remember()

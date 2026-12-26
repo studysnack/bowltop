@@ -777,7 +777,7 @@ class App:
         known, self.recipes = self.recipes, {}
         for key, e in self.diary.entries.items():
             args, recipe = known.get(key, (None, ""))
-            self.recipes[key] = (args, recipe) if e.end or args == e.proc.args else (e.proc.args, self.recipe(e.proc))
+            self.recipes[key] = (args, recipe) if e.end or args == e.proc.args else (e.proc.args, self.recipe(e.proc) or recipe)      # One that is just ending has lost its command, and some write a title over it
 
     def key_diary(self, event: str) -> None:
         found = self.diary.rows()
@@ -793,7 +793,7 @@ class App:
         elif event not in ANYWHERE or event == "d":              # Any other key closes it
             self.mode = "watch"
         else:
-            self.pass_on(event)
+            self.pass_on(event, e.proc if e and not e.end else None)
 
     @per_sample
     def suspects(self) -> list[tuple[str, str, list[Proc]]]:
