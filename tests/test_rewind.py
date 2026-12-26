@@ -19,6 +19,7 @@ class Rewind(unittest.TestCase):
             tape.add(sample, now)
         tape.forget()
         self.assertTrue(all(tape.show(i).procs for i in range(3)))
+        self.assertEqual([tape.find(when) for when in (1000, 1005, 500, 0)], [0, 1, 2, 2])
 
     """By boat, back in time."""
 

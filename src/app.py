@@ -1065,7 +1065,7 @@ class App:
 
     def seek(self, text: str) -> None:
         """Starts with something to find, as in bowltop 3000."""
-        text = tidy(text)[:60]                                   # The shell has already turned ~ into the whole path
+        text = tidy(text.replace("\\", "/") if WINDOWS else text)[:60]                                   # The shell has already turned ~ into the whole path
         self.mode, self.query, self.cursor, self.sought = "search", text, 0, text
 
     def found(self) -> None:
@@ -1093,19 +1093,21 @@ class App:
     def search(self, q: str) -> list[Proc]:
         if not q:
             return []
-        port, home = number(q), HOME.casefold()
+        flat = lambda text: text.replace("\\", "/") if WINDOWS else text         # Folders are kept with / there too
+        q, port, home = flat(q), number(q), HOME.casefold()
         if home and (q + "/").startswith(home + "/"):            # Folders are kept with ~, commands with the whole path
             q = "~" + q[len(home):]
         q = q.rstrip("/") or q                                   # As Tab leaves it
-        whole = home + q[1:] if q.startswith("~") else q
+        long = len(q) > 1 or q == "~"
+        whole = home + q[1:] if q == "~" or q.startswith("~/") else q
         found, porter = [], None
-        places = {pid: tidy(place).casefold() for pid, place in self.places().items()} if len(q) > 1 else {}
+        places = {pid: tidy(place).casefold() for pid, place in self.places().items()} if long else {}
         if len(q) > 1 and any(q in name.casefold() for name, _ in self.world.boxes):       # A whale can also be found by container name, even if a small window has no room for one now
             porter = self.world.porter() or next((p.key for p in sorted(self.everyone(), key=lambda p: -p.rss) if p.virtual), None)
         for p in self.everyone():
             name, app = p.title.casefold(), p.app.casefold()
             rank = (0 if port in p.ports else 1 if q == str(p.pid) else 2 if name.startswith(q)
-                    else 3 if q in name or q in app or q in p.name.casefold() else 4 if len(q) > 1 and (q in p.args.casefold() or whole in p.args.casefold() or q in places.get(p.pid, "")) else None)
+                    else 3 if q in name or q in app or q in p.name.casefold() else 4 if long and (q in (args := flat(p.args.casefold())) or whole in args or q in places.get(p.pid, "")) else None)
             much = self.measure(p, q)[1]
             if self.means(p, q):
                 if q in also("ai", "db"):                            # So short that many names have it in the middle. AIs go busiest first

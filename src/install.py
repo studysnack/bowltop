@@ -116,10 +116,11 @@ def calling(who: str, made: Path) -> str:
         path, home = made.as_posix(), Path.home().resolve()
         if plain(path):
             return path
-        if home in made.parents:
-            return "~/" + made.relative_to(home).as_posix()
+        if home in made.parents and plain(rest := made.relative_to(home).as_posix()):
+            return "~/" + rest
         from .windows import short
-        return Path(short(str(made))).as_posix()
+        path = Path(short(str(made))).as_posix()
+        return path if plain(path) else f'"{path}"'             # The disk keeps no short names. At least Git Bash takes it
     path = str(made)                                             # The others use cmd, which takes / for an option
     if not plain(path):
         from .windows import short
@@ -127,7 +128,7 @@ def calling(who: str, made: Path) -> str:
     return path if plain(path) else f'"{path}"'
 
 
-def line(who: str, how: str) -> int:
+def line(who: str, how: str, again: bool = True) -> int:
     """Puts a two-line aquarium in an AI's status line (on) or takes it out (off). Another status line already there is left alone."""
     if os.path.expanduser("~") == "~":
         print(tr("Can't tell where your home folder is. Set HOME and try again"), file=sys.stderr)
@@ -160,8 +161,12 @@ def line(who: str, how: str) -> int:
     else:
         if not build(source, made, compiler(), "-O2"):
             return 1
-        if (page.read_bytes() if page.exists() else b"{}") != old:        # Building took a while, and the AI wrote its settings meanwhile
-            return line(who, how)
+        try:
+            same = (page.read_bytes() if page.exists() else b"{}") == old
+        except OSError:
+            same = False
+        if again and not same:                                  # Building took a while, and the AI wrote its settings meanwhile. Now there is nothing left to build
+            return line(who, how, False)
         place["statusLine"] = {"type": "command", "command": calling(who, made) + ("" if LANG == "ko" else f" {LANG}"), **more}
     page = page.resolve()                                   # Even if the settings file is a link to somewhere else, the link stays
     rough = page.with_name(page.name + ".bowltop")

@@ -279,7 +279,7 @@ def offers(text: str, procs: list[Proc], owners: dict[int, int], uid: int, place
         return [offer(wants[0], hits(*wants), *wants[1:]) for wants in recent] + found
     whole, homes = offer(typed, hits(typed)), {}
     for place in set(places.values()):                      # The folder it is in, and folders above it, whose name matches
-        while place not in ("", "/", HOME) and within(place, HOME):        # HOME is empty when it is /, as in some containers
+        while place not in (HOME, os.path.dirname(place)) and within(place, HOME):        # Ends at the top too: HOME can be / in a container, or a whole drive
             if starts(word.casefold()).match(os.path.basename(place).casefold()) or typed.folder and within(place, typed.folder):
                 homes[place] = Want(tidy(place), folder=place)
             place = os.path.dirname(place)

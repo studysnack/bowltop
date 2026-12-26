@@ -5,6 +5,7 @@ import ctypes
 import os
 import re
 import subprocess
+import threading
 import time
 from functools import lru_cache
 
@@ -207,10 +208,14 @@ class NetMeter:
         self.job: subprocess.Popen | None = None
         self.rates: dict[int, tuple] = {}
         self.broken = False
+        self.lock = threading.Lock()                           # bowltop may stop it while it is being read in the background
 
     def read(self) -> None:
-        if self.broken:
-            return
+        with self.lock:
+            if not self.broken:
+                self._read()
+
+    def _read(self) -> None:
         if self.job:
             if self.job.poll() is None:
                 return
@@ -225,12 +230,13 @@ class NetMeter:
             self.broken = True
 
     def stop(self) -> None:
-        self.broken = True                                     # The one reading in the background must not start another
-        if self.job:
-            self.job.kill()
-            self.job.wait()
-            self.job.stdin.close()
-            self.job.stdout.close()
+        with self.lock:
+            self.broken = True                                 # Reading again must not start another
+            if self.job:
+                self.job.kill()
+                self.job.wait()
+                self.job.stdin.close()
+                self.job.stdout.close()
 
 
 class MacSource(UnixSource):
@@ -374,7 +380,7 @@ class MacSource(UnixSource):
             if subprocess.run(["taskpolicy", "-b" if on else "-B", "-p", str(now.pid)], capture_output=True, timeout=5,
                               stdin=subprocess.DEVNULL).returncode:
                 raise PermissionError
-        problem = self._each(self.kin(proc), move)[proc.key]
+        problem = self._with_kin(proc, move)
         if problem or on:
             return problem
         time.sleep(0.05)                                      # -B doesn't bring back what macOS itself put in the background

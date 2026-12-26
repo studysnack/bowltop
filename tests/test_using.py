@@ -85,6 +85,12 @@ class Fishing(unittest.TestCase):
             self.assertEqual([p.pid for p in app.search(word.casefold())], short)
             app.seek(word)
             self.assertEqual([p.pid for p in app.matches()], short)
+        for word in ("~", "~/", procs.HOME, procs.HOME + "/"):
+            self.assertLessEqual(set(short), {p.pid for p in app.search(word.casefold())})
+        self.assertEqual(app.search("~" + place.rsplit("/", 1)[1].casefold()), [])          # ~foo is not a folder in the home folder
+        with mock.patch("src.app.WINDOWS", True):
+            app.seek(place.replace("/", "\\"))
+            self.assertEqual([p.pid for p in app.matches()], short)
 
     def test_family_of_a_number_that_went_to_another(self):
         """Its children are strangers, so they must not be slowed along with it."""
@@ -95,7 +101,7 @@ class Fishing(unittest.TestCase):
             self.assertEqual([p.pid for p in source.kin(mine[0])], [50])
             self.assertEqual([p.pid for p in source.kin(mine[1])], [50, 51])
         with mock.patch.object(source, "again", side_effect=OSError):
-            self.assertEqual(source.kin(mine[0]), mine[:1])
+            self.assertTrue(source._with_kin(mine[0], lambda now: self.fail()))         # Doing it to the parent alone would leave the children slow for good
 
     def test_nothing_left_to_undo_for_what_has_ended(self):
         from src.lang import tr

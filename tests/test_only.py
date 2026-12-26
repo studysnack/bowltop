@@ -1,4 +1,5 @@
 """Show only this, and the family tree"""
+import ntpath
 import os
 import signal
 import subprocess
@@ -23,6 +24,9 @@ class JustThese(unittest.TestCase):
         with mock.patch("src.only.HOME", ""):
             found = offers("deep", [proc(5, "node")], {}, 501, {5: "/srv/deep/er"})
         self.assertIn("/srv/deep", [o.want.folder for o in found])
+        with mock.patch("src.only.HOME", "C:"), mock.patch("os.path.dirname", ntpath.dirname):       # A whole drive on Windows
+            found = offers("deep", [proc(5, "node")], {}, 501, {5: "C:/deep/er"})
+        self.assertIn("C:/deep", [o.want.folder for o in found])
 
     def test_named_after_the_picked_shell_is_gone(self):
         only = Only([Want("zsh", key=(5, 0.0))], 0)

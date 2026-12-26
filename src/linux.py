@@ -554,7 +554,11 @@ class LinuxSource(UnixSource):
 
         def move(now: Proc) -> None:
             home = self.nices.get(now.key)
-            for tid in map(int, os.listdir(f"/proc/{now.pid}/task")):
+            try:
+                threads = os.listdir(f"/proc/{now.pid}/task")
+            except FileNotFoundError:
+                raise ProcessLookupError from None             # It has just ended
+            for tid in map(int, threads):
                 try:
                     was = os.getpriority(os.PRIO_PROCESS, tid)
                     if on and tid == now.pid:
@@ -565,7 +569,7 @@ class LinuxSource(UnixSource):
                         raise
             if not on:
                 self.nices.pop(now.key, None)
-        problem = self._each(self.kin(proc), move)[proc.key]
+        problem = self._with_kin(proc, move)
         if problem and problem == tr("Not allowed to do that") and not on:
             return tr("Undoing this needs admin rights: ") + self.undo(proc, "slow")
         return problem

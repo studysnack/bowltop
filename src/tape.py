@@ -4,7 +4,6 @@ from __future__ import annotations
 import math
 import random
 import struct
-from bisect import bisect_left
 from collections import deque
 from dataclasses import dataclass, replace
 
@@ -88,9 +87,7 @@ class Tape:
 
     def find(self, when: float) -> int:
         """The number of the frame closest to that time."""
-        times = [f[0] for f in self.frames]
-        i = bisect_left(times, when)
-        return min((j for j in (i - 1, i) if 0 <= j < len(times)), key=lambda j: abs(times[j] - when), default=0)
+        return min(enumerate(self.frames), key=lambda f: abs(f[1][0] - when), default=(0,))[0]        # Looks at all, because the clock may have been set back in between
 
     def show(self, i: int) -> Then:
         at, cpu, (used, total, disk, tight, heat, saving), count, rows = self.frames[i]

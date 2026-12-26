@@ -574,17 +574,25 @@ class RealSource:
 
     def kin(self, proc: Proc) -> list[Proc]:
         """This, and everything under it that may be slowed along with it."""
-        try:
-            everyone = self.again()
-        except (OSError, subprocess.SubprocessError):
-            return [proc]
+        everyone = self.again()
         if all(p.key != proc.key for p in everyone):             # It has ended, and what is under that number now may be another's
             return [proc]
         return [proc] + [p for p in descendants(everyone, proc.pid) if p.uid == self.uid and not p.system and not p.zombie]
 
     def slowed_kin(self, proc: Proc) -> list[Proc]:
         """This, and what is under it and still slow. For the command that undoes it."""
-        return [proc] + [p for p in self.kin(proc)[1:] if p.slow]
+        try:
+            return [proc] + [p for p in self.kin(proc)[1:] if p.slow]
+        except (OSError, subprocess.SubprocessError):
+            return [proc]
+
+    def _with_kin(self, proc: Proc, act) -> str | None:
+        """For the whole family, or for none of it: if the children can't be read, undoing would forget them."""
+        try:
+            family = self.kin(proc)
+        except (OSError, subprocess.SubprocessError):
+            return tr("Couldn't double-check the process, so nothing was done")
+        return self._each(family, act)[proc.key]
 
     def _each(self, procs: list[Proc], act) -> dict[tuple, str | None]:
         """Checks again that each is really the same process and may be touched, then goes one by one."""
