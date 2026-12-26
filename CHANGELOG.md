@@ -3,6 +3,7 @@
 ## 0.1.6
 
 - Every language is now one JSON file in `src/locales`, such as `en.json` and `ko.json`, which the menu bar and status line aquariums use too. To add a language, see CONTRIBUTING.md
+- On Linux, `xclip` and other programs that hold what you copied are no longer taken for orphans. Killing one lost the copied text
 - The release has a `bowltop.deb` whose name never changes, so the latest one is always at the same address
 
 ## 0.1.5

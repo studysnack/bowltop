@@ -232,6 +232,9 @@ def task_of(name: str, args: str | list[str]) -> str:
     return ""
 
 
+CLIPBOARD = {"xclip", "xsel", "wl-copy"}       # They stay behind on purpose, holding what was copied. Killing one loses it
+
+
 def mark_orphans(procs: list[Proc], cared: set[int] | None, uid: int, homes: frozenset = frozenset({1})) -> list[Proc]:
     """An orphan is one handed to PID 1 (homes) after its parent died, not looked after by the system (cared), and not independent by its own choice (a session leader).
 
@@ -240,7 +243,7 @@ def mark_orphans(procs: list[Proc], cared: set[int] | None, uid: int, homes: fro
         return procs
     alive = {p.pid for p in procs if not p.zombie}
     lost = {p.pid for p in procs if p.ppid in homes and p.uid == uid and not p.system and not p.zombie
-            and "s" not in p.stat and p.pid not in cared and not (p.tty and p.name in SHELLS) and (p.pgid == p.pid or p.pgid not in alive)}
+            and "s" not in p.stat and p.pid not in cared and p.name not in CLIPBOARD and not (p.tty and p.name in SHELLS) and (p.pgid == p.pid or p.pgid not in alive)}
     whole = {p.app for p in procs if p.bundled and p.pid not in lost}      # Exclude helpers of an app whose main process is alive
     return [replace(p, orphan=True) if p.pid in lost and not (p.bundled and p.app in whole) else p for p in procs]
 

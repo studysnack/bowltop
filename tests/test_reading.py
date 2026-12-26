@@ -50,6 +50,8 @@ class Reading(unittest.TestCase):
         shells = [Proc(**{**one(30 + i, 90).__dict__, "name": name, "tty": tty}) for i, (name, tty) in enumerate((("zsh", "ttys001"), ("zsh", ""), ("node", "ttys001")))]
         # A shell on an open terminal is a prompt helper. Once the terminal closes, it is abandoned
         self.assertEqual({p.pid for p in mark_orphans(shells, set(), 501) if p.orphan}, {31, 32})
+        copied = [one(41, 90, name="xclip"), one(42, 90, name="wl-copy"), one(43, 90, name="clip.py")]         # Killing what holds the clipboard loses what was copied
+        self.assertEqual({p.pid for p in mark_orphans(copied, set(), 501) if p.orphan}, {43})
         self.assertFalse(any(p.orphan for p in mark_orphans(procs, None, 501)))
 
     def test_task(self):
