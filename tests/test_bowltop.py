@@ -1192,6 +1192,38 @@ class Fishing(unittest.TestCase):
                 app.tick(0.1)
         self.assertNotIn(key, app.world.creatures)
 
+    def test_start_again_what_was_killed(self):
+        """The command is noted while the program is alive, because nobody can tell once it is gone."""
+        app = self.app()
+        key = self.pick(app, "dev-server")
+        app.key("x")
+        app.asked_at -= 1
+        app.key("y")
+        self.assertIn("다시 켤 명령은 d", app.message)
+        app.receive(app.source.sample())
+        for _ in range(30):
+            app.tick(0.1)
+        text = lambda: "\n".join("".join(ch for ch, _ in row) for row in app.draw().cells)
+        app.key("d")
+        self.assertRegex(text(), r"❯ \d\d:\d\d  dev-server .*껐음")
+        self.assertIn("c 다시 켤 명령 복사", text())
+        app.key("c")
+        self.assertEqual((app.mode, app.clipboard), ("watch", f"cd {procs.HOME}/projects/dev-server && ./dev-server --port 3000 --watch"))
+        self.pick(app, "encode")
+        app.key("x")
+        app.asked_at -= 1
+        app.key("y")
+        self.assertNotIn("다시 켤", app.message)                                  # Told only once
+        app.source.command = lambda proc: ""                                    # One that can't be kept exact is never offered
+        app.recipes = {}
+        app.remember()
+        app.clipboard = ""
+        app.key("d")
+        self.assertNotIn("명령 복사", text())
+        app.key("c")
+        self.assertEqual((app.clipboard, "복사하지 않았어요" in app.message), ("", True))
+        self.assertLessEqual(app.recipes.keys(), app.diary.entries.keys())
+
     def test_net(self):
         app = self.app()
         app.key("g")

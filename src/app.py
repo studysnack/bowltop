@@ -189,6 +189,8 @@ class App:
         self.working: dict = {}             # Working AIs: (since when, when last busy)
         self.lately: tuple | None = None    # The busy time that just passed (when, in one line)
         self.only: Only | None = None       # Show only this
+        self.recipes: dict = {}             # What was ended or may end: (its command, one line that starts it again)
+        self.tipped = False                 # Whether the way to start something again was told
         self.sought = ""                    # What was asked for on the command line, until it is found
         self.recent: list[list[Want]] = []  # Scopes seen before, newest first
         self.root: tuple | None = None      # Whom the family tree is about
@@ -269,6 +271,7 @@ class App:
             if e.busy >= LONG and e.how != CAUGHT and self.near(e.proc.key):
                 self.world.gift(e.lived >= 600)
                 self.say(tr(f"{e.proc.title}: {ago(e.lived)} 만에 끝났어요", f"{e.proc.title}: finished after {ago(e.lived)}"), 12)
+        self.remember()
         here = {p.key: p for p in sample.procs if not p.zombie}
         for key in self.world.bells - here.keys():
             e = self.diary.entries.get(key)
@@ -312,7 +315,7 @@ class App:
     def listed(self) -> list:
         """What each row of the open list stands for. The net keeps its own order, so it isn't here."""
         return ([ps[0].key for _, ps in self.lineage()] if self.mode == "tree" else [p.key for p in self.matches()] if self.mode == "search"
-                else [o.want for o in self.offers(self.query)] if self.mode == "only" else [])
+                else [o.want for o in self.offers(self.query)] if self.mode == "only" else [e.proc.key for e in self.diary.rows()] if self.mode == "diary" else [])
 
     def pointed(self):
         """The row the user moved to. None at the top, where the best match belongs."""
@@ -580,12 +583,11 @@ class App:
             elif event in ("n", "N", "esc", "q", "x"):
                 self.mode = "watch"
             return
-        if self.mode == "diary" and event in ("up", "k", "down", "j"):
-            self.cursor = max(0, self.cursor + (1 if event in ("down", "j") else -1))
-            return
-        if self.mode in ("help", "diary"):                       # Close, and if the key belongs to another feature, do that as well
-            own, self.mode = "?" if self.mode == "help" else "d", "watch"
-            if event != "q" and (event == own or event not in ANYWHERE):
+        if self.mode == "diary":
+            return self.key_diary(event)
+        if self.mode == "help":                                  # Close, and if the key belongs to another feature, do that as well
+            self.mode = "watch"
+            if event != "q" and (event == "?" or event not in ANYWHERE):
                 return
         if event == "q":
             self.quit = True
@@ -756,13 +758,42 @@ class App:
         c = self.world.creatures.get(self.selected)
         if c is None:
             return self.say(tr("먼저 방향키나 마우스로 물고기를 고르세요", "Pick a fish first, with the arrow keys or the mouse"))
-        if len(c.proc.args) >= LONG_ARGS:                        # Running a cut-off command could do something unintended
-            return self.say(tr("명령이 너무 길어서 복사하지 않았어요", "The command is too long, so it wasn't copied"))
-        place, command = self.source.folder(c.proc), self.source.command(c.proc)
-        if not command:
-            return self.say(tr("그대로 옮길 수 없는 명령이라 복사하지 않았어요", "This command can't be copied exactly, so it wasn't copied"))
-        self.clipboard = self.source.recipe(place if place != "/" and not c.proc.bundled else "", command)
-        self.say(tr(f"복사했어요: {self.clipboard}", f"Copied: {self.clipboard}"))
+        self.hand(c.proc, self.recipe(c.proc))
+
+    def recipe(self, proc: Proc) -> str:
+        """One line that starts it again. Empty if it can't be kept exact. Only while it is alive."""
+        command = self.source.command(proc) if len(proc.args) < LONG_ARGS else ""       # Running a cut-off command could do something unintended
+        place = self.source.folder(proc) if command and not proc.bundled else ""
+        return self.source.recipe(place if place != "/" else "", command) if command else ""
+
+    def hand(self, proc: Proc, recipe: str) -> None:
+        if not recipe:
+            return self.say(tr("명령이 너무 길어서 복사하지 않았어요", "The command is too long, so it wasn't copied") if len(proc.args) >= LONG_ARGS else tr("그대로 옮길 수 없는 명령이라 복사하지 않았어요", "This command can't be copied exactly, so it wasn't copied"))
+        self.clipboard = recipe
+        self.say(tr(f"복사했어요: {recipe}", f"Copied: {recipe}"))
+
+    def remember(self) -> None:
+        """How to start each program again, noted while it is alive. Once it has ended, nobody can tell."""
+        known, self.recipes = self.recipes, {}
+        for key, e in self.diary.entries.items():
+            args, recipe = known.get(key, (None, ""))
+            self.recipes[key] = (args, recipe) if e.end or args == e.proc.args else (e.proc.args, self.recipe(e.proc))
+
+    def key_diary(self, event: str) -> None:
+        found = self.diary.rows()
+        e = found[min(self.cursor, len(found) - 1)] if found else None
+        if event in ("up", "k", "backtab", "down", "j", "tab"):
+            self.cursor = max(0, min(len(found) - 1, self.cursor + (1 if event in ("down", "j", "tab") else -1)))
+        elif event == "c" and e:                                 # To start again what has ended, or was killed by mistake
+            self.mode = "watch"
+            self.hand(e.proc, self.recipes.get(e.proc.key, (None, ""))[1])
+        elif event == "enter" and e and not e.end:
+            self.mode = "watch"
+            self.show(e.proc)
+        elif event not in ANYWHERE or event == "d":              # Any other key closes it
+            self.mode = "watch"
+        else:
+            self.pass_on(event)
 
     @per_sample
     def suspects(self) -> list[tuple[str, str, list[Proc]]]:
@@ -1004,7 +1035,9 @@ class App:
         if problem:
             return self.say(problem)
         self.world._set(c, "hooked")
-        self.say(tr(f"{proc.title}: 끄는 중…", f"{proc.title}: killing…"))
+        tip = "" if self.tipped or not self.recipes.get(proc.key, (None, ""))[1] else tr(" 다시 켤 명령은 d에서 복사할 수 있어요", " To start it again, copy its command from d")        # Said only once
+        self.tipped = self.tipped or bool(tip)
+        self.say(tr(f"{proc.title}: 끄는 중…", f"{proc.title}: killing…") + tip, 8 if tip else 4.5)
         self.resample()
 
     def seek(self, text: str) -> None:
@@ -1514,7 +1547,8 @@ class App:
         """Programs that came and went, newest first."""
         found = self.diary.rows()
         show = max(3, min(10, self.rows - 10)) if found else 1
-        self.cursor = max(0, min(self.cursor, len(found) - show))
+        self.cursor = max(0, min(self.cursor, len(found) - 1))
+        first = max(0, min(self.cursor - show + 1, len(found) - show))
         lines: list = [[(tr("끝난 프로그램", "Ended programs"), HOT), (tr("  어항을 켠 뒤로", "  Since you opened the aquarium"), GRAY)]]
         whole, eaters = self.diary.eaters()
         if eaters:                                          # If they don't all fit, drop the smallest first
@@ -1524,19 +1558,20 @@ class App:
             lines.append([(tr("  쓴 전기  ", "  Energy  "), GRAY), (self.facts(*(f"{fit(a, 18)} {n}%" for a, n in eaters)), INK), (total, FAINT)])
         head = len(lines)
         wide = min(26, self.cols - (61 if self.cols >= 80 else 24))
-        for e in found[self.cursor:self.cursor + show]:
+        for i, e in enumerate(found[first:first + show], first):
             name = fit(e.proc.title, wide)
             clock = time.strftime("%H:%M", time.localtime(e.end or e.proc.start))
             peak = self.facts(tr(f"최대 {size(e.mb)}", f"peak {size(e.mb)}"), f"CPU {e.cpu:.0f}%") if self.cols >= 80 else ""
             took = ago(e.lived)
-            lines.append([(f"  {clock}  ", GRAY), (name + " " * (wide - width(name) + 2), INK if e.end else GRAY),
+            lines.append([self.pointer(i == self.cursor, i), (f"{clock}  ", GRAY), (name + " " * (wide - width(name) + 2), ACCENT if i == self.cursor else INK if e.end else GRAY),
                           (took + " " * max(1, 13 - width(took)) if peak else took + " ", GRAY), (peak + " " * (26 - width(peak)) if peak else "", FAINT),
                           (e.how or tr("도는 중", "running"), ACCENT if e.how == CAUGHT else FAINT)])
         if not found:
             lines.append([(tr(f"  아직 없어요. {WORTH}초 넘게 돈 것부터 적어요", f"  Nothing yet. It lists what ran for over {WORTH} seconds"), GRAY)])
         lines += [[]] * (show + head + self.airy - len(lines))
-        more = [tr(f"{len(found)}개", f"{len(found)} entries"), tr("방향키로 넘기기", "arrows scroll") if self.spelled else tr("↑↓ 넘기기", "↑↓ scroll")] if len(found) > show else []
-        lines.append([("  " + self.facts(*more, tr("아무 키나 누르면 닫혀요", "press any key to close")), FAINT)])
+        e = found[self.cursor] if found else None
+        lines.append(self.hints(*[("↑↓", tr("고르기", "pick"))] * (len(found) > 1), *[("c", tr("다시 켤 명령 복사", "copy its command"))] * bool(e and self.recipes.get(e.proc.key, (None, ""))[1]),
+                                *[("Enter", tr("보기", "show"))] * bool(e and not e.end), ("Esc", tr("닫기", "close")), lead=f"{self.cursor + 1}/{len(found)}" if len(found) > show else ""))
         return self.foot(canvas, lines)
 
     def why(self, p: Proc) -> str:

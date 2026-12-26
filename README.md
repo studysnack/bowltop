@@ -157,6 +157,7 @@ Leave bowltop open, and <kbd>r</kbd> shows the tank as it was, up to six hours b
 - A program first gets a polite request to quit. Only if it stays and you press <kbd>x</kbd> again is it forced. On Windows a program without a window can't be asked, so it closes right away.
 - System programs, other people's programs and the terminal bowltop runs in can't be touched.
 - Right before acting, it checks again that the PID still belongs to the same program.
+- Killed the wrong one? Pick it in <kbd>d</kbd> and press <kbd>c</kbd>. The folder and command that start it again are copied.
 - If the window closes while something is paused or slowed down, bowltop puts it back to normal.
 
 ## Privacy
