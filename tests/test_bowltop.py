@@ -44,6 +44,7 @@ from src.mac import NetMeter, parse_net, parse_ports, parse_ps
 from src.procs import AWAKE, MIC, SOUND, DemoSource, Proc, RealSource, Sample, choose, descendants, mark_orphans, names, task_of
 from src.season import season
 from src.tape import GAP, Tape
+from src.term import browse
 from src.world import BOX, MUG, SIGNS, Creature, World, lasting
 
 HERE = Path(__file__).resolve().parent.parent
@@ -1723,6 +1724,34 @@ class Fishing(unittest.TestCase):
                 self.assertEqual(len(app.alarms), rang, (cpu, load, secs))
         self.assertEqual((app.alarms, app.world.bells, app.working), (["claude web: 1분 일하고 쉬고 있어요"], set(), {}))
         self.assertEqual([big for _, big in app.world.gifts[2:]], [False])          # One on the floor as well, if it worked over a minute. Not for the 28-second one
+
+    def test_a_server_opens_in_the_browser(self):
+        app = self.app()
+        mine = dict(start=time.time() - 60)
+        web, db, other = replace(proc(5, "vite", **mine), ports=(3000, 9229)), replace(proc(6, "postgres", **mine), ports=(5432,)), replace(proc(7, "nginx", uid=0, **mine), ports=(80,))
+        app.receive(Sample([web, db, other, proc(8, "calm", **mine)], 0, 0))
+        for p, url in ((web, "http://localhost:3000"), (db, ""), (other, ""), (proc(8, "calm", **mine), "")):
+            app.selected, app.address = p.key, ""
+            app.demo = False
+            app.key("enter")
+            self.assertEqual(app.address, url, p.name)
+            text = "".join("".join(c[0] for c in line) for line in app.draw().cells)
+            self.assertEqual("Enter 열기" in text, bool(url), p.name)
+        app.selected, app.address, app.demo = web.key, "", True
+        app.key("enter")
+        self.assertEqual(app.address, "")                   # Practice never opens anything
+        self.assertIn("localhost:3000", app.message)
+
+    @unittest.skipIf(sys.platform == "win32", "opens in another way")
+    def test_browser_is_not_opened_far_away(self):
+        with mock.patch("src.term.subprocess.Popen") as opened:
+            with mock.patch.dict(os.environ, {"SSH_CONNECTION": "1 2 3 4", "DISPLAY": ":0"}):
+                self.assertFalse(browse("http://localhost:1"))
+            opened.assert_not_called()
+            with mock.patch.dict(os.environ, {"DISPLAY": ":0"}):
+                os.environ.pop("SSH_CONNECTION", None), os.environ.pop("SSH_TTY", None)
+                self.assertTrue(browse("http://localhost:1"))
+            opened.assert_called_once()
 
     def test_slow_and_bell(self):
         app = self.app()

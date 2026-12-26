@@ -181,6 +181,7 @@ The mouse works too: click a fish, a line in a list, or a hint at the bottom. Pr
 | <kbd>r</kbd> <kbd>d</kbd> | look back in time, programs that ended |
 | <kbd>x</kbd> <kbd>s</kbd> <kbd>f</kbd> | kill, slow down, pause (press <kbd>s</kbd> or <kbd>f</kbd> again to undo) |
 | <kbd>b</kbd> <kbd>c</kbd> | notify when done, copy its folder and command |
+| <kbd>Enter</kbd> on a server | open it in the browser. Over ssh, copies the address |
 | <kbd>+</kbd> <kbd>-</kbd> <kbd>n</kbd> <kbd>v</kbd> | more or fewer fish, hide names, hide all text |
 
 <details>

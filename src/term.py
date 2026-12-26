@@ -211,6 +211,23 @@ def notify(text: str) -> None:
     threading.Thread(target=send, daemon=True).start()
 
 
+def browse(url: str) -> bool:
+    """Opens an address in the browser. False if this isn't the computer the user sits at, or it has no desktop."""
+    if any(map(os.environ.get, ("SSH_CONNECTION", "SSH_TTY"))):
+        return False
+    try:
+        if sys.platform == "win32":
+            os.startfile(url)
+            return True
+        if sys.platform != "darwin" and not any(map(os.environ.get, ("DISPLAY", "WAYLAND_DISPLAY"))):
+            return False
+        job = subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", url], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    except OSError:
+        return False
+    threading.Thread(target=job.wait, daemon=True).start()       # It may turn into the browser itself, so nothing waits here
+    return True
+
+
 def window() -> tuple[int, int]:
     try:
         size = os.get_terminal_size(sys.stdout.fileno())

@@ -181,6 +181,7 @@ python3 bowltop.py --demo
 | <kbd>r</kbd> <kbd>d</kbd> | 지난 시간 보기, 끝난 프로그램 |
 | <kbd>x</kbd> <kbd>s</kbd> <kbd>f</kbd> | 끄기, 느리게, 잠깐 멈추기 (<kbd>s</kbd>와 <kbd>f</kbd>는 다시 누르면 되돌아감) |
 | <kbd>b</kbd> <kbd>c</kbd> | 끝나면 알림, 폴더와 명령 복사 |
+| 서버에서 <kbd>Enter</kbd> | 브라우저로 열기. ssh로 접속했다면 주소를 복사 |
 | <kbd>+</kbd> <kbd>-</kbd> <kbd>n</kbd> <kbd>v</kbd> | 물고기 많이 적게, 이름 숨기기, 글자 숨기기 |
 
 <details>

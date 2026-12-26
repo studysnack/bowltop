@@ -26,7 +26,7 @@ from .only import Offer, Only, Run, Tree, Want, homely, number, offers, parse, t
 from .procs import (AWAKE, LONG_ARGS, MIC, NAP, ORPHAN, SHELLS, SOUND, STATES, STOPPED, ZOMBIE, DemoSource, Proc, RealSource, Sampler,
                    clean, descendants, kept, leader_of, says)
 from .tape import Past, Tape, busiest
-from .term import Console, Terminal, guard, notify, prepare, window
+from .term import Console, Terminal, browse, guard, notify, prepare, window
 from .why import BAD, NOTE, Reason, chore, reasons
 from .world import SIGNS, TOIL, Creature, World, always, digging, lasting, size, speed, traffic
 
@@ -165,6 +165,7 @@ class App:
         self.easing: tuple | None = None    # What was just slowed down (name, family, power it was using, when)
         self.alarms: list = []              # Notifications waiting to go out
         self.clipboard = ""                 # Text to send to the clipboard
+        self.address = ""                   # What to open in the browser
         self.caged: list = []               # What was in the net at the moment the confirm panel opened
         self.folders: dict = {}
         self.cut = False                    # Whether it ended without the user pressing quit
@@ -597,6 +598,8 @@ class App:
             if self.only and not self.selected:
                 self.narrow([])
             self.selected = None
+        elif event == "enter":
+            self.visit()
         elif event == "o":
             self.alone()
         elif event == "t":
@@ -767,6 +770,19 @@ class App:
         command = self.source.command(proc) if len(proc.args) < LONG_ARGS else ""       # Running a cut-off command could do something unintended
         place = self.source.folder(proc) if command and not proc.bundled else ""
         return self.source.recipe(place if place != "/" else "", command) if command else ""
+
+    def site(self) -> str:
+        """The address of the server picked. Empty if a browser has nothing to show for it."""
+        c = self.world.creatures.get(self.selected)
+        p = c.proc if c else None
+        return f"http://localhost:{p.ports[0]}" if p and p.server and p.uid == self.source.uid and not (p.system or p.database or p.zombie) else ""
+
+    def visit(self) -> None:
+        url = self.site()
+        if url and self.demo:
+            self.say(tr(f"연습이라 진짜로 열지는 않아요: {url}", f"Just practice, so it isn't really opened: {url}"))
+        elif url:
+            self.address = url
 
     def hand(self, proc: Proc, recipe: str) -> None:
         if not recipe:
@@ -1317,7 +1333,7 @@ class App:
             keys = [("?", tr("더 보기", "more")), ("q", tr("나가기", "quit"))]
             if safe:
                 keys[:0] = [("x", tr("강제로 끄기", "force kill") if c.key in self.escaped else tr("끄기", "kill")), ("s", tr("원래 속도로", "full speed") if p.slow else tr("느리게", "slow down")),
-                            *[("f", tr("이어서 하기", "go on"))] * p.stopped,
+                            *[("f", tr("이어서 하기", "go on"))] * p.stopped, *[("Enter", tr("열기", "open"))] * bool(self.site()),
                             ("b", tr("알림 끄기", "don't notify") if p.key in self.world.bells else tr("일 마치면 알림", "notify me") if p.agent else tr("끝나면 알림", "notify me"))]
             keys.insert(-2, ("o", ALL if self.topmost(c) else tr("이것만 보기", "show only this")))
         else:
@@ -1734,6 +1750,13 @@ def run(app: App, sampler: Sampler, fps: float, mouse: bool = True, theme: str =
             if app.clipboard:                                    # A way that works in terminals over a remote connection too
                 term.write(f"\x1b]52;c;{base64.b64encode(app.clipboard.encode('utf-8', 'replace')).decode()}\a")
                 app.clipboard = ""
+            if app.address:
+                if browse(app.address):
+                    app.say(tr(f"브라우저로 열었어요: {app.address}", f"Opened in the browser: {app.address}"))
+                else:                                            # Over ssh the browser is on another computer
+                    term.write(f"\x1b]52;c;{base64.b64encode(app.address.encode()).decode()}\a")
+                    app.say(tr(f"여기서는 브라우저를 열 수 없어서 주소를 복사했어요: {app.address}", f"No browser to open here, so the address was copied: {app.address}"))
+                app.address = ""
             now = time.monotonic()
             app.tick(min(0.2, now - last))
             last = now
