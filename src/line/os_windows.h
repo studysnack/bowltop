@@ -198,10 +198,10 @@ static void adopt(int pid, int ai) {
 static bool ready(int ms) {
     HANDLE h = GetStdHandle(STD_INPUT_HANDLE);
     if (GetFileType(h) != FILE_TYPE_PIPE) return true;
-    for (ULONGLONG until = GetTickCount64() + (ULONGLONG)ms;; Sleep(1)) {
+    for (DWORD since = GetTickCount();; Sleep(1)) {              // GetTickCount64 is missing from the headers of MinGW gcc 6.3
         DWORD n = 0;
         if (!PeekNamedPipe(h, NULL, 0, NULL, &n, NULL) || n) return true;        // Closed counts as well: reading then says it has ended
-        if (GetTickCount64() >= until) return false;
+        if (GetTickCount() - since >= (DWORD)ms) return false;
     }
 }
 

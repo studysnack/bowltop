@@ -226,12 +226,14 @@ static double begun(int root) {
 static double command(int pid, double born, int ai) {
     char *w[8];
     int n = words(pid, args, sizeof args, w, 8);
+    bool ahead = false;
     if (!n || !is_shell(base(w[0]))) return 0;
+    for (int k = 1; k < n && k < 5; k++) if (one_of(w[k], " /q /Q ")) ahead = true;
     for (int k = 1; k < n && k < 4; k++) if (strstr(w[k], "/shell-snapshots/")) { adopt(pid, ai); return born; }        // Most start by reading a snapshot
     if (mentions(pid, "__CLAUDE_MARK_PATH")) { adopt(pid, ai); return begun(pid); }        // A shell opened ahead of time, which is given its command later
-    if (mentions(pid, "__claudeCodeScript")) return born;                                  // The PowerShell tool, on Windows with a cmd in between
-    for (int k = 0; k < count; k++) if (all[k].parent == pid && mentions(all[k].pid, "__claudeCodeScript")) return born;
-    return 0;
+    bool power = mentions(pid, "__claudeCodeScript");                                      // The PowerShell tool, on Windows with a cmd in between
+    for (int k = 0; k < count && !power; k++) power = all[k].parent == pid && mentions(all[k].pid, "__claudeCodeScript");
+    return !power ? 0 : ahead ? begun(pid) : born;                                         // That cmd has /q only when it was opened ahead of time
 }
 
 /// Gathers everything under one shell into one fish

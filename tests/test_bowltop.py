@@ -2595,6 +2595,27 @@ class StatusLine(unittest.TestCase):
         finally:
             for one in filter(None, (helper, job)):
                 end(one)
+
+    @unittest.skipUnless(WINDOWS and SHELL and not WINE, "진짜 윈도우에서만")
+    def test_powershell_opened_ahead_of_time(self):
+        """Claude Code opens these too, and ends them after 15 seconds if they aren't needed. Only /q tells them apart."""
+        nap = Path(self.folder.name, "later.py")
+        nap.write_text("import time; time.sleep(60)")
+        job = subprocess.Popen(f'cmd /q /d /s /c "powershell -NoProfile -Command "$__claudeCodeScript = 1; $null = [Console]::In.ReadLine(); & \'{sys.executable}\' \'{nap}\'; exit""', stdin=subprocess.PIPE)
+        try:
+            time.sleep(8)
+            self.assertEqual(self.words(pid=os.getpid())[1], "")
+            job.stdin.write(b"go\r\n")
+            job.stdin.flush()
+            for _ in range(30):
+                time.sleep(1)
+                said = self.words(pid=os.getpid())[1]
+                if "later.py" in said:
+                    break
+            self.assertRegex(said, r"^later\.py [0-5]초$")        # Counted from when the work began
+        finally:
+            end(job)
+            job.stdin.close()
         for shell in (["powershell", "-NoProfile", "-Command"], [SHELL, "-c"]):
             env = {k: v for k, v in os.environ.items() if k != "BOWLTOP_LINE_PID"}
             done = subprocess.run([*shell, self.made.as_posix() + " en; exit"], input=b'{"context_window": {"remaining_percentage": 63}}', capture_output=True, env=env, timeout=60)
