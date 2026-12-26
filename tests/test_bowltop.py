@@ -2529,7 +2529,7 @@ class StatusLine(unittest.TestCase):
         (room / "shell-snapshots").mkdir(parents=True)
         (room / "shell-snapshots" / "x.sh").write_text("")
         (room / "serve.py").write_text("import http.server\nh = http.server.HTTPServer(('127.0.0.1', 0), None)\nopen('port', 'w').write(str(h.server_port))\nh.serve_forever()\n")
-        (room / "npm").write_text(f"#!/bin/sh\n'{Path(sys.executable).as_posix()}' serve.py\n", newline="\n")
+        (room / "npm").write_bytes(f"#!/bin/sh\n'{Path(sys.executable).as_posix()}' serve.py\n".encode())
         began = time.time()
         job = subprocess.Popen([SHELL, "-c", "source ./shell-snapshots/x.sh; eval 'sh ./npm'; true"], cwd=room, creationflags=subprocess.CREATE_NO_WINDOW, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         source, ours = RealSource(), []
