@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import ctypes
 import re
+import threading
 import time
 from ctypes import wintypes as w
 
@@ -31,9 +32,14 @@ def busiest(shares: list[tuple[str, float]]) -> dict[int, float]:
     return out
 
 
+class Value(ctypes.Structure):
+    """PDH_FMT_COUNTERVALUE"""
+    _fields_ = [("status", w.DWORD), ("value", ctypes.c_double)]
+
+
 class Share(ctypes.Structure):
-    """PDH_FMT_COUNTERVALUE_ITEM_W"""
-    _fields_ = [("name", w.LPWSTR), ("status", w.DWORD), ("value", ctypes.c_double)]
+    """PDH_FMT_COUNTERVALUE_ITEM_W. Written flat it would be too short in 32-bit Python."""
+    _fields_ = [("name", w.LPWSTR), ("said", Value)]
 
 
 class Chip:
@@ -44,7 +50,7 @@ class Chip:
         for call, takes in ((pdh.PdhOpenQueryW, (w.LPCWSTR, SIZE, PTR)), (pdh.PdhAddEnglishCounterW, (PTR, w.LPCWSTR, SIZE, PTR)), (pdh.PdhCollectQueryData, (PTR,)),
                             (pdh.PdhGetFormattedCounterArrayW, (PTR, w.DWORD, PTR, PTR, PTR)), (pdh.PdhCloseQuery, (PTR,))):
             call.argtypes, call.restype = takes, w.DWORD
-        self.query, self.counter = PTR(), PTR()
+        self.query, self.counter, self.lock = PTR(), PTR(), threading.Lock()        # bowltop may close it while it is being read in the background
         if pdh.PdhOpenQueryW(None, 0, ctypes.byref(self.query)):
             raise OSError("pdh")
         if pdh.PdhAddEnglishCounterW(self.query, r"\GPU Engine(*)\Utilization Percentage", 0, ctypes.byref(self.counter)):
@@ -53,6 +59,10 @@ class Chip:
 
     def read(self) -> dict[int, float]:
         """How busy it was since the last read. Nothing the first time."""
+        with self.lock:
+            return self._read() if self.query else {}
+
+    def _read(self) -> dict[int, float]:
         if self.pdh.PdhCollectQueryData(self.query):
             return {}
         size, many = w.DWORD(0), w.DWORD(0)
@@ -65,12 +75,13 @@ class Chip:
         if said or not size.value:
             return {}
         rows = ctypes.cast(room, ctypes.POINTER(Share))
-        return busiest([(rows[i].name, rows[i].value) for i in range(many.value) if rows[i].status in (0, 1) and rows[i].name])
+        return busiest([(rows[i].name, rows[i].said.value) for i in range(many.value) if rows[i].said.status in (0, 1) and rows[i].name])
 
     def close(self) -> None:
-        if self.query:
-            self.pdh.PdhCloseQuery(self.query)
-            self.query = PTR()
+        with self.lock:
+            if self.query:
+                self.pdh.PdhCloseQuery(self.query)
+                self.query = PTR()
 
 
 class Guid(ctypes.Structure):

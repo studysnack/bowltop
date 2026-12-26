@@ -85,7 +85,10 @@ def build(source: Path, made: Path, *tool: str, quiet: bool = False) -> bool:
             rough.replace(made)
         except OSError:                                          # Such as a virus scanner still looking at the new one. The old one goes back, or the status line would be empty
             old.replace(made)
-            rough.unlink(missing_ok=True)
+            try:
+                rough.unlink(missing_ok=True)
+            except OSError:                                      # The scanner still has it
+                pass
             say(tr("Couldn't put the new one in place, so the old one stays. Try again in a moment"), file=sys.stderr)
             return False
     else:
@@ -111,7 +114,12 @@ def calling(who: str, made: Path) -> str:
     plain = lambda path: re.fullmatch(r"[\w:/\\.~-]+", str(path))
     if who == "claude":                                          # Git Bash, or PowerShell without it. Git Bash eats \, and both know ~
         path, home = made.as_posix(), Path.home().resolve()
-        return path if plain(path) or home not in made.parents else "~/" + made.relative_to(home).as_posix()
+        if plain(path):
+            return path
+        if home in made.parents:
+            return "~/" + made.relative_to(home).as_posix()
+        from .windows import short
+        return Path(short(str(made))).as_posix()
     path = str(made)                                             # The others use cmd, which takes / for an option
     if not plain(path):
         from .windows import short
@@ -152,6 +160,8 @@ def line(who: str, how: str) -> int:
     else:
         if not build(source, made, compiler(), "-O2"):
             return 1
+        if (page.read_bytes() if page.exists() else b"{}") != old:        # Building took a while, and the AI wrote its settings meanwhile
+            return line(who, how)
         place["statusLine"] = {"type": "command", "command": calling(who, made) + ("" if LANG == "ko" else f" {LANG}"), **more}
     page = page.resolve()                                   # Even if the settings file is a link to somewhere else, the link stays
     rough = page.with_name(page.name + ".bowltop")
@@ -164,6 +174,10 @@ def line(who: str, how: str) -> int:
             shutil.copymode(page, rough)
         rough.replace(page)
     except OSError:                                             # Such as settings kept in a read-only folder by Nix
+        try:
+            rough.unlink(missing_ok=True)                       # It may hold secrets
+        except OSError:
+            pass
         print(tr("Couldn't write to the settings file, so it was left alone: {page}", page=page), file=sys.stderr)
         return 1
     print(tr("Took the aquarium out of the {name} status line", name=name) if how == "off" else

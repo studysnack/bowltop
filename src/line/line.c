@@ -372,7 +372,7 @@ static int say(Ink c, const char *s, int room) {    // Writes it cut to fit, and
 }
 
 static void span(double s, char *out, size_t room) {
-    long v = (long)fmax(0, s);
+    long v = (long)fmin(fmax(0, s), 2e9);           // long has 32 bits on Windows
     if (v < 60) snprintf(out, room, tr("%lds"), v);
     else if (v < 600) snprintf(out, room, tr("%ldm %lds"), v / 60, v % 60);
     else if (v < 3600) snprintf(out, room, tr("%ldm"), v / 60);
@@ -392,7 +392,7 @@ int main(int argc, char **argv) {
     char *in = read_input();
     const char *window = dig(in, "context_window"), *five = dig(dig(in, "rate_limits"), "five_hour");
     double shown = number(dig(window, "current_context_used_percentage"), -1), now = now_is();       // The value Copilot shows on its own screen
-    double left = shown >= 0 ? 100 - shown : number(dig(window, "remaining_percentage"), -1);
+    double left = shown >= 0 ? fmax(0, 100 - shown) : number(dig(window, "remaining_percentage"), -1);
     bool known = left >= 0;
     left = known ? fmin(100, left) : 100;
     Limit limit = {number(dig(five, "used_percentage"), -1), number(dig(five, "resets_at"), 0), 300};
@@ -452,7 +452,7 @@ int main(int argc, char **argv) {
     wide = wide > 48 ? 48 : wide;
     if (wide < 12) wide = 0, room = cols;
     else room = cols - wide - 2;
-    int surface = (int)lround((100 - left) / 100 * 6), beat = (int)((long)now % 2200);
+    int surface = (int)lround((100 - left) / 100 * 6), beat = (int)((long long)now % 2200);
     for (int x = 0; x < wide * 2; x++) {
         int top = surface + (((solid ? x : x & ~1) + beat * 3) % 22 < 9);
         for (int y = 0; y < TALL; y++) dot[y][x] = y >= top;

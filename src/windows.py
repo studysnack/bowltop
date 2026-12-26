@@ -397,7 +397,7 @@ class WindowsSource(RealSource):
                 if pid in seated or not pid:
                     break
                 pid = up.get(pid, 0)
-            return bool(pid)
+            return pid in seated
         return [replace(p, tty="con") if not p.tty and indoors(p.pid) else p for p in out]
 
     def mark(self, procs: list[Proc]) -> list[Proc]:
@@ -526,16 +526,18 @@ class WindowsSource(RealSource):
     def command(self, proc: Proc) -> str:
         """Windows commands arrive with their quotes. PowerShell gives another meaning to things like ; outside quotes, and to $ and ` anywhere."""
         path, text = proc.path.replace("/", "\\"), proc.args
-        if not text or " " in path and text.replace("/", "\\").casefold().startswith(path.casefold()):        # A path with spaces written without quotes
-            text = f'"{path}"' + text[len(path):]
-        if not text.isprintable() or re.search(r"[\u201c-\u201e\ufffd]", text):                     # PowerShell reads curly quotes as quotes too
+        for head in (path, re.sub(r"\.exe$", "", path, flags=re.I)):       # A path with spaces written without quotes. Windows runs it, with or without .exe
+            if not text or " " in head and text.replace("/", "\\").casefold().startswith(head.casefold()) and text[len(head):][:1] in ("", " ", "\t"):
+                text = f'"{path}"' + text[len(head):]
+                break
+        if not text.isprintable() or re.search(r"[\u201c-\u201e\ufffd]", text) or '\\"' in text:       # PowerShell reads curly quotes as quotes too, and doesn't take \\" for a quote inside quotes
             return ""
-        return "" if re.search(r"[;&|<>(){}@#'\u2018-\u201b$`\"]", re.sub(r'"[^"$`]*"', "", text)) else text
+        return "" if re.search(r"[;,&|<>(){}@#'\u2018-\u201b$`\"]", re.sub(r'"[^"$`]*"', "", text)) else text
 
     def recipe(self, place: str, command: str) -> str:
         """Makes it safe to paste into PowerShell."""
-        there = re.sub("(['\u2018-\u201b])", r"\1\1", place.replace("/", "\\"))        # Curly ones are read as single quotes too, so double them the same way
-        return (f"cd '{there}'; " if place else "") + ("& " if command.startswith('"') else "") + command
+        flag, there = "-LiteralPath " * bool(re.search(r"[\[\]]", place)), re.sub("(['\u2018-\u201b])", r"\1\1", place.replace("/", "\\"))        # Curly ones are read as single quotes too, so double them the same way
+        return (f"cd {flag}'{there}'; " if place else "") + ("& " if command.startswith('"') else "") + command
 
     def undo(self, proc: Proc, what: str) -> str:
         key = "f" if what == "freeze" else "s"                     # Windows has no command that thaws, or that turns efficiency mode off
