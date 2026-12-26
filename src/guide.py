@@ -15,7 +15,7 @@ PAGES = (
     (tr("Color = CPU"), tr("orange is busy"), [("fish", 0, -5, 0.4, {"cpu": 2}), ("fish", 0, 0, 0.4, {"cpu": 40}), ("fish", 0, 5, 0.4, {"cpu": 100, "toil": 1})], "mlw"),
     (tr("School = app"), tr("the number is how many"), [("fish", 2, 2.5, 0, {"path": "nine"}), ("mate", 0, -5, -0.7, {"path": "nine"}), ("mate", 0, -6.5, 0.6, {"path": "nine"})], "mlw"),
     ([(tr("Open port"), -3.5), ("AI", 4.5)], tr("crab and octopus"), [("crab", 1, -3.5, 0.3, {}), ("fish", 1, 4.5, 0.2, {"task": "claude"})], "mlw"),
-    (tr("Docker boxes"), tr("a box is a container"), [("fish", 1, 0, 0.6, {"path": "docker"})], "ml"),
+    (tr("Docker boxes"), tr("a box is a container"), [("fish", 1, 0, 0.6, {"path": "docker"})], "mlw"),
     ([(tr("Slowed"), -3.5), ("DB", 4.5)], tr("turtle and seahorse"), [("fish", 1, -3.5, 0, {"slow": True}), ("fish", 1, 4.5, -0.3, {"name": "postgres"})], "mlw"),
     ([(tr("System"), -5), (tr("Shell"), 4.5)], tr("kill: shells only"), [("jelly", 0, -5, 0, {}), ("snail", 0, 4.5, 0.3, {})], "mlw"),
     (tr("Using network"), tr("blue dots when heavy"), [("fish", 1, -4, 0, {"net": (3e6, 0)})], "mlw"),

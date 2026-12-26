@@ -108,7 +108,7 @@ class Drawing(unittest.TestCase):
         """Windows doesn't tell who keeps the computer awake. Practice shows everything."""
         from src.draw import width
         from src.guide import PAGES, pages
-        self.assertEqual([len(pages(here)) for here in "mlw"], [15, 15, 11])
+        self.assertEqual([len(pages(here)) for here in "mlw"], [15, 15, 12])
         for _, _, crowd, _ in pages("w"):
             self.assertFalse(any(AWAKE in state.get("holds", ()) for *_, state in crowd))
         for words, more, crowd, _ in PAGES:

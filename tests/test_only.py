@@ -18,6 +18,17 @@ from src.procs import DemoSource, RealSource, Sample
 
 
 class JustThese(unittest.TestCase):
+    def test_home_at_the_top(self):
+        """In some containers HOME is /. Going up from a folder has to end there."""
+        with mock.patch("src.only.HOME", ""):
+            found = offers("deep", [proc(5, "node")], {}, 501, {5: "/srv/deep/er"})
+        self.assertIn("/srv/deep", [o.want.folder for o in found])
+
+    def test_named_after_the_picked_shell_is_gone(self):
+        only = Only([Want("zsh", key=(5, 0.0))], 0)
+        only.wants.clear()
+        self.assertEqual(only.title, "zsh")
+
     """Show only this."""
 
     def family(self, *more):

@@ -215,6 +215,10 @@ class Windows(unittest.TestCase):
         said = lambda args: self.src.command(replace(proc(5, "x"), args=args))
         self.assertEqual(said('"C:/Program Files (x86)/a.exe" -v'), '"C:/Program Files (x86)/a.exe" -v')
         self.assertEqual([said(a) for a in ("a.exe x; calc", 'a.exe "$(calc)"', 'a.exe \u201c" ; calc ; "\u201d', 'a.exe "x', "a.exe \u2019x")], [""] * 5)
+        self.assertEqual([said(a) for a in ("ffmpeg.exe -vf scale=1,fps=30", 'a.exe "x\\" y \\"z"')], [""] * 2)         # PowerShell splits at the comma
+        self.assertEqual(said('ffmpeg.exe -vf "scale=1,fps=30"'), 'ffmpeg.exe -vf "scale=1,fps=30"')
+        self.assertEqual(self.src.recipe("C:/app/[id]", "a.exe"), "cd -LiteralPath 'C:\\app\\[id]'; a.exe")
         self.assertEqual(self.src.recipe("C:/a\u2019; calc; #", "a.exe"), "cd 'C:\\a\u2019\u2019; calc; #'; a.exe")
         bare = lambda args: self.src.command(replace(proc(5, "x", path="C:/Program Files (x86)/a.exe"), args=args))
         self.assertEqual([bare(""), bare("C:\\Program Files (x86)\\a.exe -v")], ['"C:\\Program Files (x86)\\a.exe"', '"C:\\Program Files (x86)\\a.exe" -v'])
+        self.assertEqual(bare("C:\\Program Files (x86)\\a -v"), '"C:\\Program Files (x86)\\a.exe" -v')

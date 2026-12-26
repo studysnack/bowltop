@@ -13,6 +13,13 @@ from src.tape import GAP, Tape
 
 
 class Rewind(unittest.TestCase):
+    def test_clock_set_back(self):
+        tape, sample = Tape(501), DemoSource().sample()
+        for now in (1000, 1005, 500):
+            tape.add(sample, now)
+        tape.forget()
+        self.assertTrue(all(tape.show(i).procs for i in range(3)))
+
     """By boat, back in time."""
 
     def tape(self, loads, gap=GAP):

@@ -370,7 +370,7 @@ class LinuxSource(UnixSource):
         if now < self.gpu_at:
             return
         gap, self.gpu_at = now - self.gpu_at + 5, now + 5
-        if not glob.glob("/dev/dri/renderD*") and not os.path.exists("/dev/nvidia0"):
+        if not glob.glob("/dev/dri/renderD*") and not glob.glob("/dev/nvidia[0-9]*"):
             self.gpu_at = now + 300
             return
         drawn, nvidia = {}, False
@@ -566,7 +566,7 @@ class LinuxSource(UnixSource):
             if not on:
                 self.nices.pop(now.key, None)
         problem = self._each(self.kin(proc), move)[proc.key]
-        if problem and not on:
+        if problem and problem == tr("Not allowed to do that") and not on:
             return tr("Undoing this needs admin rights: ") + self.undo(proc, "slow")
         return problem
 

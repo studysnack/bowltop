@@ -41,7 +41,7 @@ WHALES = re.compile(r"((com\.)?docker|orbstack|colima|podman|lima|qemu|vmmem|con
 AGENTS = {"claude", "codex", "agy", "gemini", "opencode", "aider", "goose", "crush", "amp", "copilot", "cursor-agent", "qwen", "grok", "droid", "kimi"}      # AIs that work in a terminal. Each folder is its own school
 DATABASES = {"postgres", "postmaster", "redis-server", "valkey-server", "mysqld", "mariadbd", "mongod", "clickhouse", "clickhouse-server", "clickhouse-serv", "cockroach", "influxd", "neo4j", "sqlservr", "memcached"}      # Linux cuts names at 15 characters
 CURSOR = re.compile(r"/cursor-agent/versions/[^/\s]+/index\.js(\s|$)")      # Cursor's CLI is node running this. It can be started as cursor-agent or just agent
-UNSAFE = re.compile(r"[;&|<>$`\\\"'(){}\[\]*?!#~]")      # Characters a shell reads with another meaning
+UNSAFE = re.compile(r"[;&|<>$`\\\"'(){}\[\]*?!#~^]")      # Characters a shell reads with another meaning
 NAP = 60                       # No sample for longer than this (seconds) means the computer was asleep
 LONG_ARGS = 600                # Commands are remembered up to this length
 BUSY_NET = 50_000              # It counts as using the network from this much per second (bytes)
@@ -470,7 +470,7 @@ class RealSource:
             parts = [text]
         if parts:
             title = not any(parts[1:]) and (len(parts) > 1 or parts[0] != proc.path and re.search(r"\s", parts[0]))        # A title the program wrote over itself, not a command
-            text = "" if title or not parts[0] else shlex.join(parts)
+            text = "" if title or not parts[0] or re.match(r"\w+=", parts[0]) else shlex.join(parts)        # FOO=bar first would set FOO and run the next word
         elif UNSAFE.search(text) or re.match(r"\s*(\w+=|\S+:(\s|$))", text) or " " in proc.path and text.startswith(proc.path):        # "nginx: worker process" is a title too
             return ""
         return text if text.isprintable() and "\ufffd" not in text else ""
@@ -574,14 +574,17 @@ class RealSource:
 
     def kin(self, proc: Proc) -> list[Proc]:
         """This, and everything under it that may be slowed along with it."""
-        return [proc] + [p for p in descendants(self.again(), proc.pid) if p.uid == self.uid and not p.system and not p.zombie]
+        try:
+            everyone = self.again()
+        except (OSError, subprocess.SubprocessError):
+            return [proc]
+        if all(p.key != proc.key for p in everyone):             # It has ended, and what is under that number now may be another's
+            return [proc]
+        return [proc] + [p for p in descendants(everyone, proc.pid) if p.uid == self.uid and not p.system and not p.zombie]
 
     def slowed_kin(self, proc: Proc) -> list[Proc]:
         """This, and what is under it and still slow. For the command that undoes it."""
-        try:
-            return [proc] + [p for p in self.kin(proc)[1:] if p.slow]
-        except (OSError, subprocess.SubprocessError):
-            return [proc]
+        return [proc] + [p for p in self.kin(proc)[1:] if p.slow]
 
     def _each(self, procs: list[Proc], act) -> dict[tuple, str | None]:
         """Checks again that each is really the same process and may be touched, then goes one by one."""

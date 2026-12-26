@@ -81,7 +81,7 @@ class Tape:
 
     def forget(self) -> None:
         """Throws away faces that no longer appear in any frame."""
-        oldest = self.frames[0][0]
+        oldest = min(f[0] for f in self.frames)               # The clock may have been set back in between
         self.last = {i: at for i, at in self.last.items() if at >= oldest}
         self.faces = {i: p for i, p in self.faces.items() if i in self.last}
         self.known = {mark: i for mark, i in self.known.items() if i in self.last}

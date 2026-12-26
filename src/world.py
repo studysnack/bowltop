@@ -974,7 +974,7 @@ class World:
         loads = self.levels(wide)
         full = 100.0 if self.only is None else max(100.0, *loads)       # With several cores in use, stretch the scale
         self.crest = self.crest + (full - self.crest) * 0.3 if self.crest and self.only is not None else full
-        fast, slow, high = self.time * 0.4, self.time * 0.25, (tall - 3.5) / self.crest
+        fast, slow, high = self.time * 0.4, self.time * 0.25, max(0.0, tall - 3.5) / self.crest
         return contour(max(0, min(tall - 1, round(tall - 2 - cpu * high + 0.9 * math.sin(x / 5.5 + fast) + 0.6 * math.sin(x / 13 - slow))))
                        for x, cpu in enumerate(loads))
 

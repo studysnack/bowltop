@@ -66,6 +66,46 @@ class Handy(unittest.TestCase):
 
 
 class Fishing(unittest.TestCase):
+    def test_picked_one_ends_before_enter(self):
+        app = App(DemoSource(), 110, 32, demo=True, seed=3)
+        app.receive(app.source.sample())
+        app.key("x")
+        app.key(" ")
+        with mock.patch.object(app, "basketful", lambda: []):
+            app.key("enter")
+        self.assertEqual((app.mode, app.basket), ("net", set()))
+
+    def test_found_by_its_whole_folder(self):
+        app = App(DemoSource(), 110, 32, demo=True, seed=3)
+        app.receive(app.source.sample())
+        place = next(place for p in app.everyone() if (place := app.source.folder(p)))
+        short = [p.pid for p in app.search(place.replace(procs.HOME, "~").casefold())]
+        self.assertTrue(short)
+        for word in (place, place + "/"):
+            self.assertEqual([p.pid for p in app.search(word.casefold())], short)
+            app.seek(word)
+            self.assertEqual([p.pid for p in app.matches()], short)
+
+    def test_family_of_a_number_that_went_to_another(self):
+        """Its children are strangers, so they must not be slowed along with it."""
+        source = RealSource()
+        old, new, kid = proc(50, "a", start=1.0), proc(50, "b", start=9.0), proc(51, "c", ppid=50, start=9.5)
+        mine = [replace(p, uid=source.uid) for p in (old, new, kid)]
+        with mock.patch.object(source, "again", lambda: mine[1:]):
+            self.assertEqual([p.pid for p in source.kin(mine[0])], [50])
+            self.assertEqual([p.pid for p in source.kin(mine[1])], [50, 51])
+        with mock.patch.object(source, "again", side_effect=OSError):
+            self.assertEqual(source.kin(mine[0]), mine[:1])
+
+    def test_nothing_left_to_undo_for_what_has_ended(self):
+        from src.lang import tr
+        app = App(DemoSource(), 110, 32, demo=True, seed=3)
+        gone, stuck = proc(50, "a"), proc(51, "b")
+        app.slowed = {p.key: p for p in (gone, stuck)}
+        with mock.patch.object(app.source, "slow", lambda p, on: tr("It's already gone") if p is gone else "x"):
+            app.restore()
+        self.assertEqual(list(app.slowed), [stuck.key])
+
     def app(self):
         app = App(DemoSource(), 100, 30, demo=True, seed=1)
         app.receive(app.source.sample())
@@ -1167,6 +1207,9 @@ class Fishing(unittest.TestCase):
 
 
 class Keys(unittest.TestCase):
+    def test_click_without_a_place(self):
+        self.assertEqual(parse_keys("\x1b[<0;;Mq")[0], ["q"])
+
     def test_windows_console_records(self):
         """Only the characters pressed, from the INPUT_RECORDs the Windows console gives."""
         from src.term import typed

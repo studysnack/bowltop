@@ -161,7 +161,7 @@ class Only:
 
     @property
     def title(self) -> str:
-        return ", ".join(w.word for w in self.wants)
+        return ", ".join(w.word for w in self.wants) or self.name        # The picked shell may close before what it started
 
     @property
     def over(self) -> bool:
@@ -279,7 +279,7 @@ def offers(text: str, procs: list[Proc], owners: dict[int, int], uid: int, place
         return [offer(wants[0], hits(*wants), *wants[1:]) for wants in recent] + found
     whole, homes = offer(typed, hits(typed)), {}
     for place in set(places.values()):                      # The folder it is in, and folders above it, whose name matches
-        while place != HOME and within(place, HOME):
+        while place not in ("", "/", HOME) and within(place, HOME):        # HOME is empty when it is /, as in some containers
             if starts(word.casefold()).match(os.path.basename(place).casefold()) or typed.folder and within(place, typed.folder):
                 homes[place] = Want(tidy(place), folder=place)
             place = os.path.dirname(place)

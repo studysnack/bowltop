@@ -6,6 +6,10 @@
 - On Linux, `xclip` and other programs that hold what you copied are no longer taken for orphans. Killing one lost the copied text
 - Keys still work after killing a Node server that was started in the same terminal
 - `Ctrl+L` draws the screen again, for when another program has written over it. Coming back from another window does too
+- `o` no longer hangs where the home folder is `/`, as in some containers
+- `bowltop ~/some/folder` finds what runs there. The shell turns `~` into the whole path, and that wasn't found
+- On Windows, `c` no longer copies commands that PowerShell would read differently, such as ones with a comma outside quotes
+- Many small fixes from a code review, most of them for rare moments: a clock set back, a process number used again, settings changed while `--line` was building
 - The release has a `bowltop.deb` whose name never changes, so the latest one is always at the same address
 
 ## 0.1.5

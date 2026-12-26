@@ -26,14 +26,15 @@ def parse_ps(output: str) -> list[Proc]:
         if not m:
             continue
         pid, ppid, pgid, uid, rss, cpu, pri, tty, stat, started, comm = m.groups()
-        if started not in _start_cache:
+        born = _start_cache.get(started)
+        if born is None:
             if len(_start_cache) > 20000:
                 _start_cache.clear()
-            _start_cache[started] = time.mktime(time.strptime(" ".join(started.split()), "%a %b %d %H:%M:%S %Y"))
+            born = _start_cache[started] = time.mktime(time.strptime(" ".join(started.split()), "%a %b %d %H:%M:%S %Y"))
         path = clean(comm.strip())
         name, app = names(path)
         procs.append(Proc(int(pid), int(ppid), int(uid), int(rss), float(cpu.replace(",", ".")),
-                          stat, _start_cache[started], path, name, app, int(pgid), slow=int(pri) <= 4, tty=tty.strip("?-")))
+                          stat, born, path, name, app, int(pgid), slow=int(pri) <= 4, tty=tty.strip("?-")))
     return procs
 
 
@@ -224,6 +225,7 @@ class NetMeter:
             self.broken = True
 
     def stop(self) -> None:
+        self.broken = True                                     # The one reading in the background must not start another
         if self.job:
             self.job.kill()
             self.job.wait()
@@ -376,7 +378,11 @@ class MacSource(UnixSource):
         if problem or on:
             return problem
         time.sleep(0.05)                                      # -B doesn't bring back what macOS itself put in the background
-        return tr("macOS slowed this one down itself, so it can't be undone") if any(p.key == proc.key and p.slow for p in run_ps()) else None
+        try:
+            left = run_ps()
+        except (OSError, subprocess.SubprocessError):
+            return None
+        return tr("macOS slowed this one down itself, so it can't be undone") if any(p.key == proc.key and p.slow for p in left) else None
 
     def undo(self, proc: Proc, what: str) -> str:
         if what == "freeze":

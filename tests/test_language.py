@@ -16,6 +16,11 @@ from src.procs import DemoSource
 
 
 class English(unittest.TestCase):
+    def test_slip_in_a_translation(self):
+        from src import lang
+        with mock.patch.dict(lang.WORDS, {"port {port}": "포트 {prot}"}):
+            self.assertEqual(lang.tr("port {port}", port=80), "port 80")
+
     """Started in English, no Korean remains anywhere."""
 
     def run_in(self, code: str, *args, **env) -> str:

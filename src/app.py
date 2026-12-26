@@ -19,7 +19,7 @@ from .guide import Guide
 from .install import bar, line, renew, udp
 from .lang import LANGS, MAC, WINDOWS, also, tr
 from .only import Offer, Only, Run, Tree, Want, homely, number, offers, parse, tidy
-from .procs import (AWAKE, LONG_ARGS, MIC, NAP, ORPHAN, SHELLS, SOUND, STATES, STOPPED, ZOMBIE, DemoSource, Proc, RealSource, Sampler,
+from .procs import (AWAKE, HOME, LONG_ARGS, MIC, NAP, ORPHAN, SHELLS, SOUND, STATES, STOPPED, ZOMBIE, DemoSource, Proc, RealSource, Sampler,
                    clean, descendants, leader_of, says)
 from .tape import Past, Tape, busiest
 from .term import Console, Terminal, browse, copy, guard, notifies, notify, prepare, window
@@ -112,7 +112,7 @@ def parse_keys(data: str, final: bool = False) -> tuple[list, str]:
                 args, last, ss3 = m.groups()
                 if args and args.startswith("<"):
                     nums = args[1:].split(";")
-                    if last == "M" and len(nums) == 3 and nums[0] == "0":
+                    if last == "M" and len(nums) == 3 and nums[0] == "0" and all(nums):
                         events.append(("click", int(nums[1]) - 1, int(nums[2]) - 1))
                     elif last == "M" and nums[0] in ("64", "65"):
                         events.append("wheelup" if nums[0] == "64" else "wheeldown")
@@ -305,7 +305,7 @@ class App:
             if c and c.state == "dead" and not closed:
                 self.say(tr("{title}: ended by itself", title=c.proc.title))
             self.selected = None
-        if self.mode == "tree" and self.root and self.root not in {p.key for p in sample.procs}:
+        if self.mode == "tree" and (self.root not in {p.key for p in sample.procs} if self.root else not self.lineage()):
             self.mode = "watch"                                  # The one the family tree was about has ended, so there is nothing left to show
         if aim is not None:                                      # Rows trade places as the numbers change. Stay on the same one
             self.cursor = next((i for i, row in enumerate(self.listed()) if row == aim), self.cursor)
@@ -910,6 +910,9 @@ class App:
                 self.basket = {groups[self.cursor][:2]}
             self.action, self.mode, self.target, self.force = "net", "confirm", None, False
             self.caged = self.basketful()                        # Leave alone what appeared while we were asking
+            if not self.caged:                                   # What was picked has ended meanwhile
+                self.mode, self.basket = "net", set()
+                return self.say(tr("It's already gone"))
             self.asked_at, self.answer = time.monotonic(), 0
         elif event != " ":
             self.pass_on(event, max(groups[self.cursor][2], key=lambda p: p.cpu) if groups else None)
@@ -1024,8 +1027,9 @@ class App:
 
     def restore(self) -> None:
         """Puts back what was paused or slowed here. Only what couldn't be restored remains."""
-        self.iced = {k: v for k, v in self.iced.items() if self.source.freeze(v[0], False)}
-        self.slowed = {k: p for k, p in self.slowed.items() if self.source.slow(p, False)}
+        left = lambda problem: problem and problem != tr("It's already gone")
+        self.iced = {k: v for k, v in list(self.iced.items()) if left(self.source.freeze(v[0], False))}        # A copy, because on Windows this may run beside the main thread
+        self.slowed = {k: p for k, p in list(self.slowed.items()) if left(self.source.slow(p, False))}
 
     def cast(self) -> None:
         self.mode, proc = "watch", self.target
@@ -1061,7 +1065,8 @@ class App:
 
     def seek(self, text: str) -> None:
         """Starts with something to find, as in bowltop 3000."""
-        self.mode, self.query, self.cursor, self.sought = "search", text[:40], 0, text[:40]
+        text = tidy(text)[:60]                                   # The shell has already turned ~ into the whole path
+        self.mode, self.query, self.cursor, self.sought = "search", text, 0, text
 
     def found(self) -> None:
         """Goes straight to it if there is only one it can be. Otherwise the list stays open to pick from."""
@@ -1088,7 +1093,11 @@ class App:
     def search(self, q: str) -> list[Proc]:
         if not q:
             return []
-        port = number(q)
+        port, home = number(q), HOME.casefold()
+        if home and (q + "/").startswith(home + "/"):            # Folders are kept with ~, commands with the whole path
+            q = "~" + q[len(home):]
+        q = q.rstrip("/") or q                                   # As Tab leaves it
+        whole = home + q[1:] if q.startswith("~") else q
         found, porter = [], None
         places = {pid: tidy(place).casefold() for pid, place in self.places().items()} if len(q) > 1 else {}
         if len(q) > 1 and any(q in name.casefold() for name, _ in self.world.boxes):       # A whale can also be found by container name, even if a small window has no room for one now
@@ -1096,7 +1105,7 @@ class App:
         for p in self.everyone():
             name, app = p.title.casefold(), p.app.casefold()
             rank = (0 if port in p.ports else 1 if q == str(p.pid) else 2 if name.startswith(q)
-                    else 3 if q in name or q in app or q in p.name.casefold() else 4 if len(q) > 1 and (q in p.args.casefold() or q in places.get(p.pid, "")) else None)
+                    else 3 if q in name or q in app or q in p.name.casefold() else 4 if len(q) > 1 and (q in p.args.casefold() or whole in p.args.casefold() or q in places.get(p.pid, "")) else None)
             much = self.measure(p, q)[1]
             if self.means(p, q):
                 if q in also("ai", "db"):                            # So short that many names have it in the middle. AIs go busiest first

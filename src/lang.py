@@ -73,7 +73,10 @@ def tr(en: str, about: str = "", /, **at) -> str:
     """What to show. Values go in by name, as in tr("port {port}", port=80), never as f"...": then nobody could look the words up.
     When one English text needs different words elsewhere, about tells them apart: tr("paused", "container") is "paused [container]" in the files."""
     said = WORDS.get(f"{en} [{about}]" if about else en) or en
-    return said.format(**at) if at else said
+    try:
+        return said.format(**at) if at else said
+    except (LookupError, ValueError, AttributeError):            # A slip in a translation, such as {prot} for {port}
+        return en.format(**at)
 
 
 @lru_cache(maxsize=None)
