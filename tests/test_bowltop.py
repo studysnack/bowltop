@@ -285,8 +285,10 @@ class Drawing(unittest.TestCase):
         self.assertEqual([len(pages(here)) for here in "mlw"], [15, 15, 11])
         for _, _, crowd, _ in pages("w"):
             self.assertFalse(any(AWAKE in state.get("holds", ()) for *_, state in crowd))
-        for _, more, _, _ in PAGES:
+        for words, more, crowd, _ in PAGES:
             self.assertLessEqual(width(more), 22, more)
+            different = {(kind, *sorted(set(state) - {"path", "cpu", "toil"})) for kind, _, _, _, state in crowd if kind != "mate"}
+            self.assertEqual(1 if isinstance(words, str) else len(words), len(different), words)       # Two different animals never share one name
 
     def test_memory_warning(self):
         for tight, word, style in ((0, "", GRAY), (1, " 빠듯함", LAMP), (2, " 모자람", ACCENT)):
@@ -2550,6 +2552,22 @@ class StatusLine(unittest.TestCase):
             end(shell)
             shell.stdin.close()
 
+    @unittest.skipUnless(SHELL, "셸이 있어야 한다")
+    def test_script_in_a_shell_opened_ahead_of_time(self):
+        """A script often has nothing but shells running. It was taken for a shell that still waits, and then for one that had ended."""
+        script = Path(self.folder.name, "build.sh")
+        script.write_bytes(b"while :; do :; done\n")
+        shell = subprocess.Popen([SHELL, "-c", ': __CLAUDE_MARK_PATH; read -r line; eval "$line"; read -r line'], stdin=subprocess.PIPE, start_new_session=True, **({"creationflags": subprocess.CREATE_NO_WINDOW} if WINDOWS else {}))
+        try:
+            shell.stdin.write(f"'{Path(SHELL).as_posix()}' '{script.as_posix()}'\n".encode())
+            shell.stdin.flush()
+            time.sleep(6)
+            for _ in range(3):
+                self.assertRegex(self.words(pid=os.getpid())[1], r"^build\.sh \d+초$")
+        finally:
+            end(shell)
+            shell.stdin.close()
+
     @unittest.skipUnless(WINDOWS and SHELL, "윈도우에서만")
     def test_git_bash_loses_parents(self):
         """There a shell that turns into another program starts anew without a parent, as in npm run dev. It still belongs to the command, and isn't an orphan."""
@@ -2710,6 +2728,25 @@ class StatusLine(unittest.TestCase):
                 bowltop.renew()
                 self.assertFalse(made.exists())                 # Never put there unless the user turned it on
 
+    def test_the_old_one_stays_if_the_new_one_cannot_move_in(self):
+        """On Windows a virus scanner may still hold the new file."""
+        from src import app as bowltop
+        with tempfile.TemporaryDirectory() as home, mock.patch.object(bowltop, "WINDOWS", True):
+            source, made = Path(home, "ready.exe"), Path(home, "bowltop-line.exe")
+            source.write_bytes(b"new")
+            made.write_bytes(b"old")
+            move = Path.replace
+
+            def held(self, to):
+                if self.suffix == ".new":
+                    raise PermissionError
+                return move(self, to)
+            with mock.patch.object(Path, "replace", held):
+                self.assertFalse(bowltop.build(source, made, "", quiet=True))
+            self.assertEqual((made.read_bytes(), sorted(p.name for p in Path(home).iterdir())), (b"old", ["bowltop-line.exe", "ready.exe"]))
+            self.assertTrue(bowltop.build(source, made, "", quiet=True))
+            self.assertEqual(made.read_bytes(), b"new")
+
     def test_a_home_with_spaces(self):
         """No way of quoting works in both Git Bash and PowerShell, so the part with spaces is left to ~."""
         from src import app as bowltop
@@ -2723,9 +2760,12 @@ class StatusLine(unittest.TestCase):
         from src import app as bowltop
         with tempfile.TemporaryDirectory() as home, mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": home}), mock.patch.object(bowltop, "build", return_value=True), mock.patch("builtins.print"):
             page = Path(home) / "settings.json"
-            for text in (b'{\n  "model": "x"\n}\n', b'{\r\n  "model": "x"\r\n}\r\n'):
+            for text in (b'{\n  "model": "x"\n}\n', b'{\r\n  "model": "x"\r\n}\r\n', b'\xef\xbb\xbf{\r\n  "model": "x"\r\n}\r\n'):
                 page.write_bytes(text)
                 self.assertEqual((bowltop.line("claude", "on"), bowltop.line("claude", "off"), page.read_bytes()), (0, 0, text))
+            page.write_bytes(b"")                       # Empty is as good as none
+            self.assertEqual(bowltop.line("claude", "on"), 0)
+            self.assertIn("statusLine", json.loads(page.read_text("utf-8")))
 
     @unittest.skipIf(WINDOWS, "링크를 만들려면 관리자 권한이 있어야 한다")
     def test_settings(self):

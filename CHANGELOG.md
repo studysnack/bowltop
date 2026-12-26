@@ -15,7 +15,8 @@
 - A laptop that slept overnight no longer makes a program look busy, or an AI look at work, for all those hours
 - On Windows, `npm run dev` and other scripts started in Git Bash are no longer taken for orphans
 - The status line aquarium no longer misses commands that Claude Code hands to a shell it opened ahead of time, and names a server by the program that holds the port
-- `--line` keeps the line ends of the settings file as they were
+- `--line` keeps the line ends of the settings file as they were, and works when the file is empty or was saved by Notepad
+- In the guide (`?`), each animal has its own name where two are shown, such as an orphan and an orphan shell
 
 ## 0.1.4
 
