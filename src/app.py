@@ -260,7 +260,7 @@ class App:
             if p.orphan and p.uid == self.source.uid and p.key in before and not before[p.key].orphan and self.near(p.key):
                 server = next((q for q in [p, *descendants(procs, p.pid)] if q.ports and q.key not in going), None)
                 if server:
-                    return self.say(tr("{title} :{port}: left behind by what started it. It's at the top of x", title=fit(server.title, 20), port=server.ports[0]), 15)
+                    return self.say(tr("{title} :{port}: left behind by what started it. It's at the top of x", title=fit(server.title, 20), port=server.ports[0]), 86400 if self.away else 15)        # Waits until the user is back
 
     def receive(self, sample) -> None:
         self.sampled_at, self.shared = time.monotonic(), self.crowded(sample.procs)
@@ -538,6 +538,7 @@ class App:
     def key(self, event) -> None:
         if event in ("here", "away"):
             self.away = event == "away"
+            self.message_until = min(self.message_until, time.monotonic() + 30)
             return
         if self.saver:
             self.quit = True

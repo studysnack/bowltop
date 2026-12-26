@@ -136,6 +136,12 @@ class Fishing(unittest.TestCase):
         app.receive(sample(replace(shell, orphan=True), server))         # The shell is the orphan, but the server is what matters
         self.assertIn("node :3000", app.message)
         self.assertLessEqual(width(app.message), 76)
+        app.receive(sample(shell, server))
+        app.key("away")
+        app.receive(sample(replace(shell, orphan=True), server))
+        self.assertGreater(app.message_until, time.monotonic() + 3600)          # Still there when the user comes back
+        app.key("here")
+        self.assertLess(app.message_until, time.monotonic() + 31)
 
     def test_a_kind_is_not_looked_for_in_commands(self):
         app = App(DemoSource(), 110, 32, seed=3)
