@@ -11,7 +11,9 @@ from pathlib import Path
 os.chdir(Path(__file__).resolve().parent.parent)
 version = re.search(r'^VERSION = "([^"]+)"', Path("src/__init__.py").read_text("utf-8"), re.M).group(1)
 chip = "arm64" if "ARM64" in sys.version.upper() else "x64"
-subprocess.run([sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--console", "--name", "bowltop", "--workpath", "build", "--specpath", "build", "bowltop.py"], check=True)
+small = Path("build/bowltop-line.exe").resolve()                 # The status line aquarium (--line)
+subprocess.run([sys.executable, "packaging/line.py", chip, str(small)], check=True)
+subprocess.run([sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--console", "--name", "bowltop", "--workpath", "build", "--specpath", "build", "--add-data", f"{small}{os.pathsep}src/line", "bowltop.py"], check=True)
 made = Path("dist/bowltop")
 shutil.copy2(made / "bowltop.exe", made / "bowl.exe")
 shutil.copy2("LICENSE", made / "LICENSE.txt")

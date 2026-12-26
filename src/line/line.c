@@ -1,4 +1,4 @@
-// A two-line aquarium for the status line of Claude Code, Antigravity CLI (agy), Copilot CLI and Qwen Code. For macOS and Linux.
+// A two-line aquarium for the status line of Claude Code, Antigravity CLI (agy), Copilot CLI and Qwen Code.
 // The water level is the context left, the big fish is the AI, small fish are commands Claude is running now (those of other AIs can't be told apart yet), and crabs are servers with an open port.
 // It is run afresh every second or two, so it is kept light. Where the fish were is kept in a small file (see keep in os_*.h).
 // To build: cc -O2 -o bowltop-line line.c -lm      (python3 bowltop.py --line claude does it for you)
@@ -8,7 +8,6 @@
 #include <ctype.h>
 #include <fcntl.h>
 #include <math.h>
-#include <poll.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -106,8 +105,7 @@ static char *read_input(void) {
     char *buf = malloc(room + 1);
     if (!isatty(0))
         for (;;) {
-            struct pollfd p = {0, POLLIN, 0};
-            if (poll(&p, 1, 400) <= 0) break;
+            if (!ready(400)) break;
             ssize_t n = read(0, buf + have, room - have);
             if (n <= 0) break;
             if ((have += n) == room) { if (room > 1 << 22) break; buf = realloc(buf, (room *= 2) + 1); }
@@ -126,7 +124,8 @@ static bool one_of(const char *s, const char *list) {      // list looks like " 
     snprintf(want, sizeof want, " %.70s ", s);
     return strstr(list, want) != NULL;
 }
-static bool is_shell(const char *s) { return one_of(s, " sh bash zsh dash fish ksh login "); }
+static bool is_shell(const char *s) { return one_of(s, " sh bash zsh dash fish ksh login powershell pwsh cmd "); }
+static bool is_power(const char *s) { return one_of(s, " powershell pwsh cmd "); }        // Their options look nothing like those of the others
 
 static char args[1 << 20];
 
@@ -137,9 +136,11 @@ static void title(int pid, char *out, size_t room) {
     *out = 0;
     if (!n) return;
     const char *me = base(w[0]);
+    if (one_of(me, " conhost openconsole ")) return;       // The window of a command on Windows, not the command
     bool runs = !strncmp(me, "python", 6) || !strncmp(me, "Python", 6) || one_of(me, " node ruby perl uv uvx npx npm pnpm yarn bun deno java php tsx ") || is_shell(me);
     const char *said = is_shell(me) ? "" : me;
     for (int i = 1; runs && i < n; i++) {
+        if (is_power(me)) { if (!strcasecmp(w[i], "-file") && i + 1 < n) { said = base(w[i + 1]); break; } continue; }
         if (one_of(w[i], is_shell(me) ? " -o +o -O +O --rcfile --init-file " : " -W -X --require --import --loader --prefix --python --with ")) { i++; continue; }      // These take the next word
         if (is_shell(me) ? w[i][0] == '-' && w[i][1] != '-' && w[i][strlen(w[i]) - 1] == 'c' : one_of(w[i], " -c -e -p --eval -cp -classpath ")) break;
         if (one_of(w[i], " -m -jar ") && i + 1 < n) { said = base(w[i + 1]); break; }
@@ -192,7 +193,7 @@ static void store(const Tank *t, int pid, double born) {
         const Fish *a = &t->some[i];
         if (a->seen) fprintf(f, "%d %.3f %.2f %d %.3f %d %s\n", a->pid, a->start, a->x, a->way, a->used, a->port, a->name);
     }
-    if (fclose(f) || rename(rough, path)) unlink(rough);
+    if (fclose(f) || !swap(rough, path)) unlink(rough);
 }
 
 /// Gathers everything under one shell into one fish
@@ -346,11 +347,12 @@ int main(int argc, char **argv) {
 
     look();
     char *w[64], name[64];
-    int me = getppid();
+    int me = above(), came[6] = {0};                // What called us, up to the AI
     if ((env = getenv("BOWLTOP_LINE_PID"))) me = atoi(env);
     else for (int i = 0; i < 6; i++) {              // If called through a shell, go up to the Claude above it
         const Proc *p = find(me);
         if (!p || !words(me, args, sizeof args, w, 64) || !is_shell(base(w[0]))) break;
+        came[i] = me;
         me = p->parent;
     }
     const Proc *claude = find(me);
@@ -367,6 +369,10 @@ int main(int argc, char **argv) {
         if (all[i].parent != me || !words(all[i].pid, args, sizeof args, w, 8) || !is_shell(base(w[0]))) continue;
         bool command = false;                       // Commands Claude runs start by reading a shell snapshot
         for (int k = 1; k < 8 && w[k] && k < 4; k++) if (strstr(w[k], "/shell-snapshots/")) { command = true; break; }
+        if (one_of(base(w[0]), " powershell pwsh ")) {        // Its PowerShell tool reads none. We may have been called through one ourselves
+            command = true;
+            for (int k = 0; k < 6; k++) if (came[k] == all[i].pid) command = false;
+        }
         if (!command) continue;
         Fish *a = NULL;
         for (int k = 0; k < t.many; k++) if (t.some[k].pid == all[i].pid && fabs(t.some[k].start - all[i].start) < 1) a = &t.some[k];
@@ -377,6 +383,7 @@ int main(int argc, char **argv) {
             *a = (Fish){.pid = all[i].pid, .start = all[i].start, .x = all[i].pid * 37 % 73, .way = all[i].pid % 2 ? 1 : -1};
         }
         a->seen = true;
+        adopt(a->pid, me);
         gather(a, a->pid);
         double total = a->cpu;
         a->cpu = fresh || gap <= 0.05 ? total / fmax(1, now - a->start) * 100 : fmax(0, total - a->used) / (now - t.at) * 100;

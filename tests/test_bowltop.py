@@ -1,4 +1,5 @@
 """python3 -m unittest   (tests that really catch something only touch a sleep started right here)"""
+import ctypes
 import json
 import os
 import re
@@ -27,6 +28,7 @@ if not WINDOWS:
     import termios
     import tty
 unix = unittest.skipIf(WINDOWS, "윈도우에는 없는 것")
+WINE = WINDOWS and hasattr(ctypes.WinDLL("ntdll"), "wine_get_version")
 
 os.environ["BOWLTOP_LANG"] = "ko"          # Compare in Korean whatever the system language is
 from src import dots
@@ -2358,11 +2360,22 @@ class MenuBar(unittest.TestCase):
             self.assertTrue(shot.read_bytes().startswith(b"\x89PNG"))
 
 
-CC = shutil.which("clang") or shutil.which("gcc")
-SHELL = "/bin/zsh" if Path("/bin/zsh").exists() else "/bin/bash"
+CC = shutil.which("gcc") if WINDOWS else shutil.which("clang") or shutil.which("gcc")
+SHELL = next((place for place in (["C:/Program Files/Git/bin/bash.exe"] if WINDOWS else ["/bin/zsh", "/bin/bash"]) if Path(place).exists()), "")
+READY = os.environ.get("BOWLTOP_TEST_LINE")               # One already built, to test the very file that goes into the packages
+LINE = "bowltop-line" + ".exe" * WINDOWS
 
 
-@unittest.skipIf(WINDOWS or not CC, "C 컴파일러가 있어야 한다")
+def end(job: subprocess.Popen) -> None:
+    """Ends a test process and everything under it."""
+    if WINDOWS:
+        subprocess.run(["taskkill", "/f", "/t", "/pid", str(job.pid)], capture_output=True)
+    else:
+        os.killpg(job.pid, signal.SIGKILL)
+    job.wait()
+
+
+@unittest.skipIf(not CC and not READY, "C 컴파일러가 있어야 한다")
 class StatusLine(unittest.TestCase):
     """The two-line aquarium in Claude Code's status line. Real settings are never touched."""
 
@@ -2370,11 +2383,13 @@ class StatusLine(unittest.TestCase):
     def setUpClass(cls):
         cls.folder = tempfile.TemporaryDirectory()
         cls.addClassCleanup(cls.folder.cleanup)
-        home = mock.patch.dict(os.environ, {"HOME": cls.folder.name})        # Without /run/user it writes at home
+        home = mock.patch.dict(os.environ, {"HOME": cls.folder.name, "LOCALAPPDATA": cls.folder.name})        # Without /run/user it writes at home
         home.start()
         cls.addClassCleanup(home.stop)
-        cls.made = Path(cls.folder.name) / "bowltop-line"
-        done = subprocess.run([CC, "-g", "-Wall", "-Wextra", "-Werror", "-fsanitize=address,undefined", "-fno-sanitize-recover=all", str(CODE / "line" / "line.c"), "-o", str(cls.made), "-lm"], capture_output=True, text=True)
+        cls.made = Path(READY or Path(cls.folder.name, LINE))
+        if READY:
+            return
+        done = subprocess.run([CC, "-g", "-Wall", "-Wextra", "-Werror", *([] if WINDOWS else ["-fsanitize=address,undefined", "-fno-sanitize-recover=all"]), str(CODE / "line" / "line.c"), "-o", str(cls.made), "-lm"], capture_output=True, text=True)
         assert not done.returncode, done.stderr[-1500:]
 
     def draw(self, text='{"context_window": {"remaining_percentage": 63}}', cols=116, pid=None, **env):
@@ -2416,7 +2431,25 @@ class StatusLine(unittest.TestCase):
         self.draw("", pid=os.getpid())
         self.assertEqual(noted(os.getpid(), born, now), Usage())
 
-    @unittest.skipIf(sys.platform == "darwin", "맥에는 임시 폴더가 늘 있다")
+    @unittest.skipUnless(WINDOWS, "윈도우에서만")
+    def test_where_it_writes_on_windows(self):
+        """The name of the folder may hold letters ordinary file functions can't open."""
+        from src.usage import shelf
+        with mock.patch.dict(os.environ, {"LOCALAPPDATA": self.folder.name + "\\홍 길동 é"}):
+            os.mkdir(os.environ["LOCALAPPDATA"])
+            self.draw()
+            old = shelf() / "bowltop-line-3"
+            old.write_text("x")
+            os.utime(old, (1, 1))
+            self.draw()
+            self.assertEqual(os.listdir(shelf()), ["bowltop-line-999999"])
+        with mock.patch.dict(os.environ):                       # Nowhere to write is no reason to fail, or to leave files where it was called
+            del os.environ["LOCALAPPDATA"]
+            before = set(os.listdir())
+            self.assertIn("context 63%", self.draw())
+            self.assertEqual(set(os.listdir()), before)
+
+    @unittest.skipIf(WINDOWS or sys.platform == "darwin", "맥에는 임시 폴더가 늘 있다")
     def test_where_it_writes_without_a_login_folder(self):
         """In a container or over some SSH setups there is no /run/user. Both sides must then agree on the folder at home, never /tmp."""
         from src.usage import shelf
@@ -2458,16 +2491,17 @@ class StatusLine(unittest.TestCase):
             for line in self.draw(good, cols=cols).splitlines():
                 self.assertLessEqual(width(line), max(0, cols - 4) if isinstance(cols, int) and cols > 0 else 76, cols)
 
+    @unittest.skipUnless(SHELL, "셸이 있어야 한다")
     def test_commands_become_fish(self):
         room = Path(self.folder.name)
         (room / "shell-snapshots").mkdir()
         (room / "shell-snapshots" / "x.sh").write_text("")
         (room / "아주바쁜시험.py").write_text("while True: pass\n")
         (room / "서버.py").write_text("import http.server\nh = http.server.HTTPServer(('127.0.0.1', 0), None)\nprint(h.server_port, flush=True)\nh.serve_forever()\n")
-        start = lambda *c: [SHELL, "-c", f"source {room}/shell-snapshots/x.sh; {shlex.join(c)}; true"]
+        start = lambda *c: [SHELL, "-c", f"source {shlex.quote(room.as_posix())}/shell-snapshots/x.sh; {shlex.join(c)}; true"]
         me = os.getpid()
         other = subprocess.Popen([SHELL, "-c", "sleep 60; true"], start_new_session=True, stdout=subprocess.DEVNULL)       # Not something Claude ran
-        server = subprocess.Popen(start(sys.executable, str(room / "서버.py")), stdout=subprocess.PIPE, start_new_session=True, text=True)
+        server = subprocess.Popen(start(sys.executable, str(room / "서버.py")), stdout=subprocess.PIPE, start_new_session=True, text=True, env={**os.environ, "PYTHONUTF8": "1"})
         busy = None
         try:
             port = int(server.stdout.readline())
@@ -2478,19 +2512,59 @@ class StatusLine(unittest.TestCase):
             time.sleep(5)
             self.assertRegex(self.words(pid=me)[1], r"^아주바쁜시험\.py \d초 · \S.*$")
             self.assertRegex(self.words(cols=40, pid=me)[1], r"^아주바쁜시험")
-            os.killpg(busy.pid, signal.SIGKILL)
-            busy.wait()
+            end(busy)
             self.assertEqual(self.words(pid=me)[1], f"서버.py :{port}")
-            os.killpg(server.pid, signal.SIGKILL)
-            server.wait()
+            end(server)
             self.assertRegex(self.words(pid=me)[1], r"^(서버|아주바쁜시험)\.py 끝남, \d+초$")
         finally:
             for job in (other, server, busy):
                 if job and job.poll() is None:
-                    os.killpg(job.pid, signal.SIGKILL)
-                    job.wait()
+                    end(job)
             server.stdout.close()
 
+    @unittest.skipUnless(WINDOWS and SHELL, "윈도우에서만")
+    def test_git_bash_loses_parents(self):
+        """There a shell that turns into another program starts anew without a parent, as in npm run dev. It still belongs to the command, and isn't an orphan."""
+        room = Path(self.folder.name) / "npm"
+        (room / "shell-snapshots").mkdir(parents=True)
+        (room / "shell-snapshots" / "x.sh").write_text("")
+        (room / "serve.py").write_text("import http.server\nh = http.server.HTTPServer(('127.0.0.1', 0), None)\nopen('port', 'w').write(str(h.server_port))\nh.serve_forever()\n")
+        (room / "npm").write_text(f"#!/bin/sh\n'{Path(sys.executable).as_posix()}' serve.py\n", newline="\n")
+        began = time.time()
+        job = subprocess.Popen([SHELL, "-c", "source ./shell-snapshots/x.sh; eval 'sh ./npm'; true"], cwd=room, creationflags=subprocess.CREATE_NO_WINDOW, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        source, ours = RealSource(), []
+        try:
+            for _ in range(60):
+                time.sleep(0.5)
+                if (room / "port").exists() and (room / "port").read_text():
+                    break
+            self.assertEqual(self.words(pid=os.getpid())[1], f"serve.py :{(room / 'port').read_text()}")
+            ours = [p for p in source.sample().procs if p.start >= began - 1 and (p.name in ("sh", "bash") or "serve.py" in p.args)]
+            self.assertTrue(any(p.name == "sh" and not p.ppid for p in ours), ours)          # What this test is about
+            self.assertFalse([p.name for p in ours if p.orphan])
+        finally:
+            end(job)
+            for p in ours:
+                subprocess.run(["taskkill", "/f", "/pid", str(p.pid)], capture_output=True)
+
+    @unittest.skipUnless(WINDOWS and SHELL and not WINE, "진짜 윈도우에서만")
+    def test_commands_from_powershell(self):
+        """On Windows Claude also runs commands in PowerShell, which reads no snapshot. And when the status line itself is called through a shell, that shell is no command."""
+        job = subprocess.Popen(["powershell", "-NoProfile", "-Command", f"& '{sys.executable}' -c 'import time; time.sleep(60)'; exit"])
+        try:
+            time.sleep(4)
+            self.assertRegex(self.words(pid=os.getpid())[1], r"^python\S* \d+초$")
+        finally:
+            end(job)
+        for shell in (["powershell", "-NoProfile", "-Command"], [SHELL, "-c"]):
+            env = {k: v for k, v in os.environ.items() if k != "BOWLTOP_LINE_PID"}
+            done = subprocess.run([*shell, self.made.as_posix() + " en; exit"], input=b'{"context_window": {"remaining_percentage": 63}}', capture_output=True, env=env, timeout=60)
+            self.assertIn(b"63% context left", done.stdout, (shell, done.stderr))
+            self.assertNotRegex(re.sub(r"\x1b\[[\d;]*m", "", done.stdout.decode()), r"command|powershell|bash")
+            self.assertTrue(Path(self.folder.name, "bowltop", f"bowltop-line-{os.getpid()}").exists(), shell)        # It found its way up to us
+            Path(self.folder.name, "bowltop", f"bowltop-line-{os.getpid()}").unlink()
+
+    @unittest.skipUnless(SHELL, "셸이 있어야 한다")
     def test_options_are_not_names(self):
         """python3 -W ignore job.py is job.py, not ignore."""
         room = Path(self.folder.name) / "options"
@@ -2498,14 +2572,14 @@ class StatusLine(unittest.TestCase):
         (room / "shell-snapshots" / "x.sh").write_text("")
         (room / "job.py").write_text("import time; time.sleep(60)")
         for options in (["-W", "ignore"], ["-X", "dev", "-u"]):
-            kid = subprocess.Popen([SHELL, "-c", f"source {room}/shell-snapshots/x.sh; {shlex.join([sys.executable, *options, str(room / 'job.py')])}; true"], start_new_session=True)
+            kid = subprocess.Popen([SHELL, "-c", f"source {shlex.quote(room.as_posix())}/shell-snapshots/x.sh; {shlex.join([sys.executable, *options, str(room / 'job.py')])}; true"], start_new_session=True)
             try:
-                time.sleep(1)
+                time.sleep(3 if WINDOWS else 1)
                 self.assertRegex(self.words(pid=os.getpid())[1], r"^job\.py \d초$", options)
             finally:
-                os.killpg(kid.pid, signal.SIGKILL)
-                kid.wait()
+                end(kid)
 
+    @unittest.skipIf(WINDOWS or not CC, "거의 모든 윈도우에는 컴파일러가 없다")
     def test_rebuilds_only_when_the_source_changed(self):
         """Writes nothing into the install folder, and judges by contents, not file times."""
         from src import app as bowltop
@@ -2524,6 +2598,7 @@ class StatusLine(unittest.TestCase):
             self.assertFalse(bowltop.build(source, made, CC))
             self.assertEqual((subprocess.run([str(made)]).returncode, [p.name for p in source.parent.iterdir()]), (4, ["a.c"]))
 
+    @unittest.skipIf(WINDOWS or not CC, "거의 모든 윈도우에는 컴파일러가 없다")
     def test_renews_after_an_upgrade(self):
         """The status line aquarium is built again when bowltop itself has changed, but never if it wasn't there, and a failure leaves the old one."""
         from src import app as bowltop
@@ -2542,6 +2617,49 @@ class StatusLine(unittest.TestCase):
             self.assertEqual(sorted(os.listdir(home)), ["bowltop-line", "bowltop-line.sum"])
             said.assert_not_called()                                               # It runs behind the aquarium, where a word would spoil the screen
 
+    @unittest.skipUnless(WINDOWS, "윈도우에서만")
+    def test_ready_made_on_windows(self):
+        """Packages bring it already built. It is copied out, replaced after an upgrade even while it runs, and written into the settings in a form every shell takes."""
+        from src import app as bowltop
+        with tempfile.TemporaryDirectory() as home, mock.patch("builtins.print"), \
+                mock.patch.dict(os.environ, {"LOCALAPPDATA": home, "CLAUDE_CONFIG_DIR": home, "COPILOT_HOME": home, "QWEN_HOME": home}):
+            ready, made, page = Path(home, "given", "bowltop-line.exe"), Path(home, "bowltop", "bowltop-line.exe"), Path(home, "settings.json")
+            ready.parent.mkdir()
+            shutil.copyfile(self.made, ready)
+            with mock.patch.object(bowltop, "liner", return_value=(ready, made)):
+                for who in ("claude", "copilot", "qwen"):
+                    self.assertEqual(bowltop.line(who, "on"), 0)
+                    now = json.loads(page.read_text("utf-8"))
+                    command = (now["ui"] if who == "qwen" else now)["statusLine"]["command"]
+                    self.assertNotIn('"', command)
+                    self.assertNotIn("/" if who != "claude" else "\\", command)
+                    shells = [["cmd", "/c"]] if who != "claude" else [[SHELL, "-c"], ["powershell", "-NoProfile", "-Command"]] if SHELL else []
+                    for shell in shells:
+                        done = subprocess.run([*shell, command], input=b'{"context_window": {"remaining_percentage": 63}}', capture_output=True, timeout=60)
+                        self.assertIn(b"63%", done.stdout, (shell, command, done.stderr))
+                    self.assertEqual((bowltop.line(who, "off"), json.loads(page.read_text("utf-8"))), (0, {}))
+                running = subprocess.Popen([str(made)], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL)
+                ready.write_bytes(ready.read_bytes() + b"a newer one")
+                bowltop.renew()
+                self.assertEqual(made.read_bytes(), ready.read_bytes())
+                running.communicate()
+                ready.write_bytes(ready.read_bytes() + b"!")
+                bowltop.renew()
+                self.assertEqual(len(list(made.parent.glob("*.old"))), 1)
+                made.unlink()
+                bowltop.renew()
+                self.assertFalse(made.exists())                 # Never put there unless the user turned it on
+
+    def test_a_home_with_spaces(self):
+        """No way of quoting works in both Git Bash and PowerShell, so the part with spaces is left to ~."""
+        from src import app as bowltop
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(bowltop, "WINDOWS", True):
+            home = Path(folder).resolve() / "Hong Gil (dong)"
+            made = home / "AppData" / "Local" / "bowltop" / "bowltop-line.exe"
+            with mock.patch.object(bowltop.Path, "home", return_value=home):
+                self.assertEqual(bowltop.calling("claude", made), "~/AppData/Local/bowltop/bowltop-line.exe")
+
+    @unittest.skipIf(WINDOWS, "링크를 만들려면 관리자 권한이 있어야 한다")
     def test_settings(self):
         from src import app as bowltop
         with tempfile.TemporaryDirectory() as home, mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": home}), mock.patch.object(bowltop, "build", return_value=True), mock.patch("builtins.print"):

@@ -37,7 +37,7 @@ bowl = "bowltop.app:main"
 [tool.setuptools]
 packages = ["bowltop"]
 package-dir = { bowltop = "src" }
-package-data = { bowltop = ["bar/*.swift", "line/*.c", "line/*.h"] }
+package-data = { bowltop = ["bar/*.swift", "line/*.c", "line/*.h", "line/*.exe"] }
 
 [tool.setuptools.dynamic]
 version = { attr = "bowltop.VERSION" }

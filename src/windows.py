@@ -23,7 +23,7 @@ for call, back, takes in (
         (kernel.CreateFileW, w.HANDLE, (w.LPCWSTR, w.DWORD, w.DWORD, PTR, w.DWORD, w.DWORD, w.HANDLE)), (kernel.CreateEventW, w.HANDLE, (PTR, w.BOOL, w.BOOL, w.LPCWSTR)),
         (kernel.ReadFile, w.BOOL, (w.HANDLE, PTR, w.DWORD, PTR, PTR)), (kernel.WriteFile, w.BOOL, (w.HANDLE, PTR, w.DWORD, PTR, PTR)), (kernel.WaitForSingleObject, w.DWORD, (w.HANDLE, w.DWORD)),
         (kernel.GetOverlappedResult, w.BOOL, (w.HANDLE, PTR, PTR, w.BOOL)), (kernel.CancelIo, w.BOOL, (w.HANDLE,)),
-        (kernel.TerminateProcess, w.BOOL, (w.HANDLE, w.UINT)), (kernel.GetPriorityClass, w.DWORD, (w.HANDLE,)), (kernel.SetPriorityClass, w.BOOL, (w.HANDLE, w.DWORD)),
+        (kernel.TerminateProcess, w.BOOL, (w.HANDLE, w.UINT)), (kernel.GetShortPathNameW, w.DWORD, (w.LPCWSTR, w.LPWSTR, w.DWORD)), (kernel.GetPriorityClass, w.DWORD, (w.HANDLE,)), (kernel.SetPriorityClass, w.BOOL, (w.HANDLE, w.DWORD)),
         (kernel.ReadProcessMemory, w.BOOL, (w.HANDLE, PTR, PTR, SIZE, PTR)), (kernel.GlobalMemoryStatusEx, w.BOOL, (PTR,)), (kernel.GetSystemPowerStatus, w.BOOL, (PTR,)),
         (nt.NtQuerySystemInformation, ctypes.c_long, (w.ULONG, PTR, w.ULONG, PTR)), (nt.NtQueryInformationProcess, ctypes.c_long, (w.HANDLE, w.ULONG, PTR, w.ULONG, PTR)),
         (nt.NtSuspendProcess, ctypes.c_long, (w.HANDLE,)), (nt.NtResumeProcess, ctypes.c_long, (w.HANDLE,)),
@@ -35,6 +35,7 @@ ENUM = ctypes.WINFUNCTYPE(w.BOOL, w.HWND, w.LPARAM)
 user.EnumWindows.argtypes = ENUM, w.LPARAM
 
 LOOK, PEEK, STOP, PAUSE, TUNE = 0x1000, 0x0410, 0x0001, 0x0800, 0x0200      # Access rights for a process: look, read inside, kill, freeze, slow down
+MSYS = re.compile(r"/usr/bin/[^/]+$", re.I)                                # Programs of Git Bash. One that turns into another starts anew without a parent, as in npm run dev, so having none says nothing
 IDLE, NORMAL = 0x40, 0x20                                                  # Priorities
 WINDIR = os.environ.get("SystemRoot", "C:\\Windows").replace("\\", "/").lower() + "/"
 # Things people start themselves even though they are in the Windows folder. Killing the others could cut off the screen or login, so they are never touched
@@ -192,6 +193,12 @@ def folder_of(pid: int) -> str:
     """The folder the program is in. There is no official function for it."""
     place = clean(inside(pid, 0x38, 0x24)).replace("\\", "/")
     return place if len(place) <= 3 else place.rstrip("/")
+
+
+def short(path: str) -> str:
+    """The old 8-letter form of a path, which never has spaces. The path itself if this disk keeps none."""
+    buf = ctypes.create_unicode_buffer(32768)
+    return buf.value if kernel.GetShortPathNameW(path, buf, len(buf)) else path
 
 
 def split(args: str) -> list[str]:
@@ -362,7 +369,7 @@ class WindowsSource(RealSource):
 
     def mark(self, procs: list[Proc]) -> list[Proc]:
         """On Windows healthy apps often outlive their parent. Only shells and scripts left without a window count as orphans."""
-        lost = {p.pid for p in procs if p.key in self.widowed and p.uid == self.uid and not p.system and (p.name.lower() in SHELLS or RUNNERS.match(p.name))}
+        lost = {p.pid for p in procs if p.key in self.widowed and p.uid == self.uid and not p.system and not MSYS.search(p.path) and (p.name.lower() in SHELLS or RUNNERS.match(p.name))}
         if lost:
             lost -= windows_of().keys()
         return [replace(p, orphan=True) if p.pid in lost else p for p in procs]

@@ -1849,6 +1849,8 @@ def tell(make) -> int:
 
 def stamp(source: Path) -> str:
     """Tells one version of the source from another. The times of installed files can't be trusted, so the contents are read."""
+    if source.suffix == ".exe":                                  # Made beforehand
+        return hashlib.sha256(source.read_bytes()).hexdigest()
     return hashlib.sha256(b"".join(p.read_bytes() for p in sorted(source.parent.iterdir()) if p.suffix in (".c", ".h", ".swift"))).hexdigest()
 
 
@@ -1862,11 +1864,18 @@ def compiler() -> str:
     return "clang" if MAC else next(filter(shutil.which, ("cc", "gcc", "clang")), "cc")
 
 
+def liner() -> tuple[Path, Path]:
+    """What the status line aquarium is made from, and where it goes. Few Windows computers can build it, so packages for Windows bring it ready-made."""
+    folder = Path(__file__).resolve().parent / "line"
+    ready = folder / "bowltop-line.exe"
+    return ready if WINDOWS and ready.exists() else folder / "line.c", kept("bowltop-line" + ".exe" * WINDOWS)
+
+
 def renew() -> None:
     """After an upgrade, builds the status line aquarium again, or the old one would stay for good. Only if it was built before. Quiet: if it fails, the old one keeps working."""
     try:
-        source, made = Path(__file__).resolve().parent / "line" / "line.c", kept("bowltop-line")
-        if WINDOWS or not made.exists() or current(source, made):
+        source, made = liner()
+        if not made.exists() or current(source, made):
             return
         if MAC and subprocess.run(["xcode-select", "-p"], capture_output=True).returncode:       # Without the tools, clang is only a window asking to install them
             return
@@ -1880,19 +1889,30 @@ def build(source: Path, made: Path, *tool: str, quiet: bool = False) -> bool:
     say = (lambda *_, **__: None) if quiet else print
     if current(source, made):
         return True
-    if not shutil.which(tool[0]):
-        say(tr("만들 도구가 없어요. xcode-select --install 뒤에 다시 해 주세요", "The build tools are missing. Run xcode-select --install and try again") if MAC else
+    ready = source.suffix == ".exe"
+    if not ready and not shutil.which(tool[0]):
+        say(tr("이 설치에는 상태 줄 어항이 들어 있지 않아요. uv tool install bowltop으로 설치하거나, Releases의 zip을 받아 주세요", "This install doesn't include the status line aquarium. Install with uv tool install bowltop, or get the zip from Releases") if WINDOWS else
+            tr("만들 도구가 없어요. xcode-select --install 뒤에 다시 해 주세요", "The build tools are missing. Run xcode-select --install and try again") if MAC else
             tr("C 컴파일러가 없어요. gcc를 설치하고 다시 해 주세요 (우분투는 sudo apt install gcc, 페도라는 sudo dnf install gcc)", "There's no C compiler. Install gcc and try again (sudo apt install gcc on Ubuntu, sudo dnf install gcc on Fedora)"), file=sys.stderr)
         return False
-    say(tr("작은 어항을 만드는 중…", "Building the little aquarium…") if source.stem != "udp" else tr("도우미를 만드는 중…", "Building the helper…"))
+    if not ready:
+        say(tr("작은 어항을 만드는 중…", "Building the little aquarium…") if source.stem != "udp" else tr("도우미를 만드는 중…", "Building the helper…"))
     made.parent.mkdir(parents=True, exist_ok=True)
     rough = made.with_name(f"{made.name}.{os.getpid()}.new")     # Swapped in only once it is finished, so a running one isn't overwritten
     now = stamp(source)
-    done = subprocess.run([*tool, str(source), "-o", str(rough), *(["-lm"] if source.suffix == ".c" else [])], capture_output=True, text=True, stdin=subprocess.DEVNULL)
-    if done.returncode:
+    if ready:
+        shutil.copyfile(source, rough)
+    elif (done := subprocess.run([*tool, str(source), "-o", str(rough), *(["-lm"] if source.suffix == ".c" else [])], capture_output=True, text=True, stdin=subprocess.DEVNULL)).returncode:
         rough.unlink(missing_ok=True)
         say(tr("만들지 못했어요\n", "The build failed\n") + done.stderr[-600:], file=sys.stderr)
         return False
+    if WINDOWS and made.exists():                                # One that is running can't be replaced there, but it can be moved out of the way
+        for old in made.parent.glob(made.name + ".*.old"):
+            try:
+                old.unlink()
+            except OSError:                                      # Still running
+                pass
+        made.replace(made.with_name(f"{made.name}.{os.getpid()}.old"))
     rough.replace(made)
     made.with_name(made.name + ".sum").write_text(now, "utf-8")
     return True
@@ -1907,17 +1927,29 @@ def homes() -> dict[str, tuple[str, Path, dict]]:
             "qwen": ("Qwen Code", Path(os.environ.get("QWEN_HOME") or home / ".qwen") / "settings.json", {"refreshInterval": 2, "respectUserColors": True, "hideContextIndicator": True})}        # Without the second one it loses its colors
 
 
+def calling(who: str, made: Path) -> str:
+    """The command to write in the settings. On Windows each AI hands it to another shell, and no way of quoting works in all of them, so it is written so that none is needed."""
+    if not WINDOWS:
+        return shlex.quote(str(made))
+    made = made.resolve()                                        # Python from the Microsoft Store writes to a folder of its own, and others have to be told the real one
+    plain = lambda path: re.fullmatch(r"[\w:/\\.~-]+", str(path))
+    if who == "claude":                                          # Git Bash, or PowerShell without it. Git Bash eats \, and both know ~
+        path, home = made.as_posix(), Path.home().resolve()
+        return path if plain(path) or home not in made.parents else "~/" + made.relative_to(home).as_posix()
+    path = str(made)                                             # The others use cmd, which takes / for an option
+    if not plain(path):
+        from .windows import short
+        path = short(path)
+    return path if plain(path) else f'"{path}"'
+
+
 def line(who: str, how: str) -> int:
     """Puts a two-line aquarium in an AI's status line (on) or takes it out (off). Another status line already there is left alone."""
-    folder = Path(__file__).resolve().parent / "line"
     if os.path.expanduser("~") == "~":
         print(tr("홈 폴더를 알 수 없어요. HOME을 정하고 다시 해 주세요", "Can't tell where your home folder is. Set HOME and try again"), file=sys.stderr)
         return 1
     name, page, more = homes()[who]
-    made = kept("bowltop-line")
-    if WINDOWS:
-        print(tr("상태 줄 어항은 아직 윈도우에서 안 돼요", "The status line aquarium doesn't work on Windows yet"), file=sys.stderr)
-        return 1
+    source, made = liner()
     if who != "claude" and not page.parent.is_dir():
         print(tr(f"{name} 쓴 흔적이 없어요: {page.parent}", f"{name} doesn't seem to be set up: {page.parent}"), file=sys.stderr)
         return 1
@@ -1940,9 +1972,9 @@ def line(who: str, how: str) -> int:
         if not place and place is not settings:
             del settings["ui"]
     else:
-        if not build(folder / "line.c", made, compiler(), "-O2"):
+        if not build(source, made, compiler(), "-O2"):
             return 1
-        place["statusLine"] = {"type": "command", "command": shlex.quote(str(made)) + ("" if KOREAN else " en"), **more}
+        place["statusLine"] = {"type": "command", "command": calling(who, made) + ("" if KOREAN else " en"), **more}
     page = page.resolve()                                   # Even if the settings file is a link to somewhere else, the link stays
     rough = page.with_name(page.name + ".bowltop")
     try:
@@ -2028,7 +2060,7 @@ def main() -> int:
     ap.add_argument("--saver", action="store_true", help=tr("화면 보호기. 글자 없이 물고기만 보이고, 무엇이든 누르면 끝난다", "screen saver. Fish only, no text. Any key ends it"))
     ap.add_argument("--no-mouse", action="store_true", help=tr("마우스를 쓰지 않는다. 터미널의 글자를 드래그해서 선택할 때", "leave the mouse alone, so you can select text in the terminal"))
     ap.add_argument("--bar", action="store_true", help=tr("메뉴 막대에 작은 어항을 띄운다 (macOS)", "put a little aquarium in the menu bar (macOS)"))
-    ap.add_argument("--line", nargs="+", metavar="AI", help=tr("AI의 상태 줄에 두 줄짜리 어항을 넣는다. claude, agy, copilot, qwen 가운데 하나. 뒤에 off를 붙이면 뺀다 (macOS, 리눅스)", "put a two-line aquarium in the status line of claude, agy, copilot or qwen. Add off to take it out (macOS, Linux)"))
+    ap.add_argument("--line", nargs="+", metavar="AI", help=tr("AI의 상태 줄에 두 줄짜리 어항을 넣는다. claude, agy, copilot, qwen 가운데 하나. 뒤에 off를 붙이면 뺀다", "put a two-line aquarium in the status line of claude, agy, copilot or qwen. Add off to take it out"))
     ap.add_argument("--udp", nargs="?", const="on", choices=("on", "off"), help=tr("인터넷 사용에 UDP도 센다. 관리자 권한으로 한 번 허락해야 한다. off를 붙이면 끈다 (리눅스)", "count UDP in network use too. Needs admin rights once to allow it. Add off to turn it off (Linux)"))
     ap.add_argument("--claude", nargs="?", const="on", choices=("on", "off"), help=argparse.SUPPRESS)        # The old name. The same as --line claude
     ap.add_argument("--why", action="store_true", help=tr("왜 느린지 글로만 알려 주고 끝낸다", "just say in words why things are slow, then exit"))

@@ -1,4 +1,4 @@
-// What line.c asks the system. Each os_*.h fills in the same five functions.
+// What line.c asks the system. Each os_*.h fills in the same functions.
 #pragma once
 #include <stdbool.h>
 #include <stddef.h>
@@ -12,9 +12,23 @@ static int words(int pid, char *buf, size_t room, char **out, int most);      //
 static double spent(int pid);                       // CPU used so far, in seconds
 static int port_of(int pid);                        // The port it is listening on. 0 if none
 static void keep(char *out, size_t room);           // The folder for where the fish were. usage.py looks in the same place
+static int above(void);                             // The PID of what called us. Only after look()
+static void adopt(int pid, int ai);                 // Gives back to a command the family that lost its parent on the way
+static bool ready(int ms);                          // Whether there is input to read, or it has ended. Waits at most this long
+static bool swap(const char *from, const char *to); // Puts one file in the place of another, in one go
 
+#ifdef _WIN32
+#include "os_windows.h"
+#else
+#include <poll.h>
+#include <unistd.h>
+static int above(void) { return getppid(); }
+static void adopt(int pid, int ai) { (void)pid, (void)ai; }        // Here a shell that turns into another program keeps its number
+static bool ready(int ms) { struct pollfd p = {0, POLLIN, 0}; return poll(&p, 1, ms) > 0; }
+static bool swap(const char *from, const char *to) { return !rename(from, to); }
 #ifdef __APPLE__
 #include "os_mac.h"
 #else
 #include "os_linux.h"
+#endif
 #endif

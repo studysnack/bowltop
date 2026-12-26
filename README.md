@@ -166,7 +166,7 @@ Leave bowltop open, and <kbd>r</kbd> shows the tank as it was, up to six hours b
 
 - It asks your local Docker for container names.
 - For Codex it reads the token and limit numbers from the end of the session files in `~/.codex/sessions`, and skips the conversation.
-- The status line aquarium keeps one small file with where the fish were and the context and limit numbers it was given. It is in your temp folder on a Mac, and in `/run/user` or `~/.cache/bowltop` on Linux.
+- The status line aquarium keeps one small file with where the fish were and the context and limit numbers it was given. It is in your temp folder on a Mac, in `/run/user` or `~/.cache/bowltop` on Linux, and in `%LOCALAPPDATA%\bowltop` on Windows.
 - Only if you turn on `--udp` on Linux: a small helper looks at the address, port and length of packets to count bytes for each port. It never reads what is in them.
 
 ## Keys
@@ -210,7 +210,7 @@ The mouse works too: click a fish, a line in a list, or a hint at the bottom. Pr
 
 ## Little ones for the status line and menu bar
 
-`--line claude` adds a two-line aquarium to the status line of Claude Code. The big fish is Claude, and it turns orange when busy. The water level is how much context is left. Commands it runs are small fish, and servers with an open port are crabs. Take it out with `--line claude off`. It works on macOS and Linux. It is built on your computer the first time, so Linux needs `gcc`.
+`--line claude` adds a two-line aquarium to the status line of Claude Code. The big fish is Claude, and it turns orange when busy. The water level is how much context is left. Commands it runs are small fish, and servers with an open port are crabs. Take it out with `--line claude off`. On macOS and Linux it is built on your computer the first time, so Linux needs `gcc`. On Windows it comes ready-made with `uv tool install bowltop` and with the zip. It hasn't been seen inside the real Claude Code there yet.
 
 `--line agy`, `--line copilot` and `--line qwen` do the same for Antigravity CLI, Copilot CLI and Qwen Code, without the swimming commands. These follow what each tool documents. The picture was seen in a real Qwen Code on Linux, but none of the three has been tried on a Mac yet.
 
@@ -222,7 +222,7 @@ The big aquarium shows the numbers too. Pick an AI, or type `ai` after <kbd>/</k
 
 <img src="pictures/bar.png" width="560" alt="Menu bar aquarium, in dark and light">
 
-Both are built on first use. On a Mac that needs the Xcode command line tools.
+On a Mac both need the Xcode command line tools the first time.
 
 ## What works where
 
@@ -238,7 +238,7 @@ Both are built on first use. On a Mac that needs the Xcode command line tools.
 | GPU | ✓ | △ (not verified on real hardware) | ✓ |
 | What keeps the computer awake | ✓ | ✓ | – (no reliable data from the OS) |
 | Power | ✓ | – (no per-process data from the OS) | – (no per-process data from the OS) |
-| AI status line | ✓ | ✓ | – (planned) |
+| AI status line | ✓ | ✓ | △ (not yet seen in the real tools) |
 | Menu bar | ✓ | – (under consideration) | – (under consideration) |
 
 ✓ supported · △ implemented, verification pending · – not supported
@@ -265,7 +265,7 @@ Ghostty 1.2 or newer draws the finest fish, then iTerm 3.7 or newer. Other termi
 
 **Why isn't everything in the tank?** Only the ones worth seeing swim, as many as fit in your window. <kbd>/</kbd> finds the others too, and <kbd>+</kbd> lets more in.
 
-**How do I remove it?** If you turned on the status line, run `bowltop --line claude off` first. Then `brew uninstall bowltop`, `uv tool uninstall bowltop` or the same with your package manager. What `--line` and `--bar` built is in `~/Library/Application Support/bowltop` on a Mac and `~/.local/share/bowltop` on Linux, and you can delete that folder.
+**How do I remove it?** If you turned on the status line, run `bowltop --line claude off` first. Then `brew uninstall bowltop`, `uv tool uninstall bowltop` or the same with your package manager. What `--line` and `--bar` built is in `~/Library/Application Support/bowltop` on a Mac `~/.local/share/bowltop` on Linux and `%LOCALAPPDATA%\bowltop` on Windows, and you can delete that folder.
 
 ## Developing
 

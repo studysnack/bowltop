@@ -357,6 +357,8 @@ def kept(name: str) -> Path:
     """Where compiled programs go. The install folder may be read-only or vanish on upgrade (brew), so they go in the user's folder."""
     if MAC:
         return Path.home() / "Library" / "Application Support" / "bowltop" / name
+    if WINDOWS:
+        return Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local") / "bowltop" / name
     data = os.environ.get("XDG_DATA_HOME") or ""
     return (Path(data) if os.path.isabs(data) else Path.home() / ".local" / "share") / "bowltop" / name
 

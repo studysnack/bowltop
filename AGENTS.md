@@ -60,8 +60,9 @@ Calling `RealSource()` gives the right one of `mac.py`, `linux.py` and `windows.
 - **Linux**: reads `/proc`, and runs other programs only for sound (`pactl`), sleep (`busctl`, only when the list of locks changes) and NVIDIA chips (`nvidia-smi`, only while something has the chip open, because asking wakes a sleeping one). AMD and Intel chips tell through `fdinfo`. When a browser plays a video, the desktop may hold the lock without naming it, so nothing is shown. Network use comes from asking the kernel about each TCP connection (`flows`); UDP has no such count. With `--udp` the user lets a helper (`src/line/udp.c`) watch packet headers and count bytes for each port. Only the helper gets `CAP_NET_RAW`, and it gives it up once its socket is open. Building it again loses the permission, so it isn't built again by itself after an upgrade: keep what it says to bowltop the same. What a Flatpak app says its PID is holds only inside its sandbox, so `speaker` checks the name too. Orphans may be adopted by `systemd --user` rather than PID 1, and healthy apps live under it too, so they are told apart by cgroup name (`cared`). Slowing down (nice) can't be undone without admin rights, so it asks first (`sticky`).
 - The old Windows console draws `·`, `…`, `●` and the like two cells wide when its font is Korean, Japanese or Chinese. `Console.too_wide` tries each one at startup, and `Painter` sends a one-cell stand-in instead (`STAND_IN` in `draw.py`). A new character of that sort needs one there; a test checks. Wine counts even Korean as one cell, so it can't show this.
 - **Windows**: asks system functions through `ctypes`. The graphics chip and sound are in `senses.py` (PDH and COM); the network is `carried`, a function that isn't in the documents and that older Windows may lack. It counts what stays inside the computer too. Docker is asked through a named pipe (`Pipe`) with a time limit, because one that is only starting takes the call and never answers. All of it works without admin rights and hides itself when it fails, to be asked again a minute later. Wine lists no sounds of programs, so only real Windows can show that. When a parent ends, its number stays on the child and another process may take that number, so birth times are compared. There is no signal that asks a program to quit, so it sends `WM_CLOSE` if there is a window and otherwise kills at once. Tried on Windows 11 and left out on purpose: which program keeps the computer awake (`SetThreadExecutionState` leaves no trace of who called it, and an unused power request looks the same as a used one) and power per program (a guess from CPU time was off by up to 54%). Healthy apps often have no parent, so only shells and scripts without a window count as orphans. When its window closes, Windows ends the process as soon as the handler returns, so `guard` in `term.py` puts things back inside the handler. Windows freezes Store apps by itself, but only those in an app container (`boxed`).
+- **The status line on Windows** (`os_windows.h`). Few Windows computers have a compiler, so `packaging/line.py` makes the exe with Zig for the zip and the PyPI package, and `line` copies it out (`liner`). A git checkout has none. Each AI hands the command to another shell: Claude Code to Git Bash, or PowerShell without it; Antigravity and Qwen Code to `cmd`, says their documentation. No quoting works in all of them, so `calling` writes a path that needs none. In Git Bash a shell that turns into another program starts anew without a parent, as in `npm run dev`. Its family is found through the console they share (`adopt`), and `mark` in `windows.py` doesn't call it an orphan. Commands of Claude's PowerShell tool are told by being a `powershell` right under Claude, which is a guess from its documentation.
 - If the window closes, a signal ends it, or it dies from an error, there is nowhere to explain how to undo things. So it puts back what it paused or slowed by itself (`App.restore`).
-- What `--bar` and `--line` build goes into `~/Library/Application Support/bowltop`, on Linux `~/.local/share/bowltop`. Nothing is written to the install folder. With brew, that folder disappears on upgrade. After an upgrade bowltop builds the status line aquarium again by itself (`renew`), but not when run from a git checkout, so testing never replaces the one in use.
+- What `--bar` and `--line` build goes into `~/Library/Application Support/bowltop`, on Linux `~/.local/share/bowltop`, on Windows `%LOCALAPPDATA%\bowltop`. Nothing is written to the install folder. With brew, that folder disappears on upgrade. After an upgrade bowltop builds the status line aquarium again by itself (`renew`), but not when run from a git checkout, so testing never replaces the one in use.
 
 ## Must keep
 
@@ -110,14 +111,14 @@ The code is in `src/` and the tests are in `tests/`. `bowltop.py` at the root is
 | `why.py`, `diary.py`, `guide.py`, `season.py` | Why slow, ended programs, the picture guide, what sits on the floor (a treasure chest that lets out bubbles when clicked, the tree 12/15 to 12/25) |
 | `packaging/` | Packages. See "Release" below |
 | `tools/` | Screens as pictures (`shot.py`, `render.py`), README pictures (`readme.py`), key mashing (`shake.py`), measuring (`measure.py`) |
-| `src/bar/`, `src/line/` | The menu bar aquarium (Swift) and the aquarium for AI status lines (C, `--line claude`, `agy`, `copilot`, `qwen`). Compiled on first use. `udp.c` is the helper of `--udp`. What `line.c` asks the system is in `os_mac.h` and `os_linux.h` |
+| `src/bar/`, `src/line/` | The menu bar aquarium (Swift) and the aquarium for AI status lines (C, `--line claude`, `agy`, `copilot`, `qwen`). Compiled on first use. `udp.c` is the helper of `--udp`. What `line.c` asks the system is in `os_mac.h`, `os_linux.h` and `os_windows.h` |
 
 No history is saved to files. The list of ended programs and the past are gone once it quits.
 
 ## Checking a change
 
 ```bash
-python3 -m unittest                  # 269 tests, a minute or two. Running two at once makes test_real_children fail, because each counts the other's processes
+python3 -m unittest                  # 274 tests, a minute or two. Running two at once makes test_real_children fail, because each counts the other's processes
 /usr/bin/python3 -m unittest         # also on the 3.9 that comes with the Mac
 uv run tools/shot.py out.png 120x30 --quarter --seconds 9 --keys "x down space"    # as seen in the Mac's own Terminal
 uv run tools/sheet.py sheet.png 2 a.png b.gif@0.5                                  # several pictures in one
@@ -157,6 +158,7 @@ The version is written in one place, `VERSION` in `src/__init__.py`, and `CHANGE
 | `packaging/build.sh` | Source tar.gz, deb and rpm into `dist/`. Works on a Mac too, as long as there is Docker |
 | `packaging/nfpm.yaml`, `*.sh` | What goes in the deb and rpm. Installs into `/usr/share/bowltop`, with `/usr/bin/bowltop` and the link `bowl` |
 | `packaging/windows.py` | A zip that runs without Python, made with PyInstaller. `bowltop.exe` and `bowl.exe` share `_internal` |
+| `packaging/line.py` | The status line aquarium for Windows, ready-made. Called by `windows.py` and `pypi.sh` |
 | `packaging/bowltop.rb` | Template for the brew formula. `publish.py` below fills in the address and checksum |
 | `packaging/debian/`, `ppa.sh` | Source packages for the Ubuntu PPA |
 | `packaging/ppa.py` | Signs those packages (`--sign`, run it in your own terminal) and uploads them (`--send`) |
@@ -184,6 +186,7 @@ The version is written in one place, `VERSION` in `src/__init__.py`, and `CHANGE
 
 ## Not yet seen with our own eyes
 
+- `--line` in any real AI on Windows. The exe itself, the settings and commands under the real Git Bash were tried in Wine.
 - `--line` in the real Claude Code on Linux. Only the program itself and turning it on and off were tried there.
 - `--line` in the real Antigravity CLI and Copilot CLI, and in Qwen Code on a Mac. Recorded output showed both rows and all colors in Qwen Code 0.31.1 on Linux. Left out on purpose: Cursor's CLI, where a status line of your own hides the one that shows what it may do without asking, and Grok, which has room for one row only.
 - How `quarter` looks in the Mac's own Terminal. Only checked, under the same conditions, that no braille comes out.

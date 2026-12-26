@@ -57,17 +57,17 @@ def percent(x: float) -> float:
 
 
 def shelf() -> Path:
-    """Where the status line aquarium keeps its files. The same choice as keep in src/line/os_mac.h and os_linux.h."""
+    """Where the status line aquarium keeps its files. The same choice as keep in src/line/os_*.h."""
     if MAC:                                                     # 65537 is _CS_DARWIN_USER_TEMP_DIR. TMPDIR may have been changed, so ask exactly as line.c does
         return Path(os.confstr(65537) or "/tmp")
+    if WINDOWS:
+        return Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local") / "bowltop"
     mine = Path(f"/run/user/{os.getuid()}")
     return mine if mine.is_dir() and mine.stat().st_uid == os.getuid() else Path.home() / ".cache" / "bowltop"
 
 
 def noted(pid: int, born: float, now: float, old: float = OLD) -> Usage | None:
     """What the status line aquarium wrote. First line: when written, when born, three for position, context left, limit used, minutes it covers, when it resets."""
-    if WINDOWS:                                                 # No status line aquarium there yet
-        return None
     try:
         words = (shelf() / f"bowltop-line-{pid}").read_text("utf-8", "replace").partition("\n")[0].split()
         left, used, minutes, resets = map(float, words[5:9])

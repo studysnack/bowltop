@@ -166,7 +166,7 @@ python3 bowltop.py --demo
 
 - 이 컴퓨터의 Docker에게 컨테이너 이름을 묻습니다.
 - Codex가 `~/.codex/sessions`에 남기는 세션 기록의 끝에서 토큰과 한도 숫자만 읽습니다. 대화는 읽지 않습니다.
-- 상태 줄 어항은 물고기 자리와 받은 context·한도 숫자를 작은 파일 하나에 적어 둡니다. 맥은 임시 폴더, 리눅스는 `/run/user`나 `~/.cache/bowltop`입니다.
+- 상태 줄 어항은 물고기 자리와 받은 context·한도 숫자를 작은 파일 하나에 적어 둡니다. 맥은 임시 폴더, 리눅스는 `/run/user`나 `~/.cache/bowltop`, 윈도우는 `%LOCALAPPDATA%\bowltop`입니다.
 - 리눅스에서 `--udp`를 켰을 때만, 작은 도우미가 패킷의 주소, 포트, 길이를 보고 포트마다 몇 바이트인지 셉니다. 내용은 읽지 않습니다.
 
 ## 조작
@@ -210,7 +210,7 @@ python3 bowltop.py --demo
 
 ## 상태 줄과 메뉴 막대의 작은 어항
 
-`--line claude`는 Claude Code 상태 줄에 두 줄짜리 어항을 넣습니다. 큰 물고기가 클로드이고 바쁠수록 주황색이 됩니다. 물 높이는 남은 context입니다. 클로드가 돌리는 명령은 작은 물고기, 포트를 연 서버는 게로 나타납니다. 빼려면 `--line claude off`입니다. macOS와 리눅스에서 됩니다. 처음 켤 때 그 컴퓨터에서 만들기 때문에 리눅스에는 `gcc`가 있어야 합니다.
+`--line claude`는 Claude Code 상태 줄에 두 줄짜리 어항을 넣습니다. 큰 물고기가 클로드이고 바쁠수록 주황색이 됩니다. 물 높이는 남은 context입니다. 클로드가 돌리는 명령은 작은 물고기, 포트를 연 서버는 게로 나타납니다. 빼려면 `--line claude off`입니다. macOS와 리눅스에서는 처음 켤 때 그 컴퓨터에서 만들기 때문에 리눅스에는 `gcc`가 있어야 합니다. 윈도우에서는 `uv tool install bowltop`이나 zip으로 설치하면 만들어진 것이 들어 있습니다. 윈도우의 진짜 Claude Code에서는 아직 보지 못했습니다.
 
 `--line agy`, `--line copilot`, `--line qwen`은 Antigravity CLI, Copilot CLI, Qwen Code에 같은 어항을 넣습니다. 돌리는 명령은 아직 안 보입니다. 각 도구의 설명대로 만들었습니다. 리눅스의 진짜 Qwen Code에서 그림이 나오는 것은 봤지만, 셋 다 맥에서는 아직 켜 보지 않았습니다.
 
@@ -222,7 +222,7 @@ python3 bowltop.py --demo
 
 <img src="pictures/bar.png" width="560" alt="메뉴 막대 어항. 어두운 막대와 밝은 막대">
 
-둘 다 처음 쓸 때 만들어지고, 맥에서는 Xcode 명령줄 도구가 필요합니다.
+맥에서는 둘 다 처음 쓸 때 Xcode 명령줄 도구가 필요합니다.
 
 ## 어디서 무엇이 되나
 
@@ -238,7 +238,7 @@ python3 bowltop.py --demo
 | GPU | ✓ | △ (실제 하드웨어 미검증) | ✓ |
 | 절전을 막는 프로그램 | ✓ | ✓ | – (OS가 정확한 정보를 제공하지 않음) |
 | 전력 | ✓ | – (OS가 프로세스별 정보를 제공하지 않음) | – (OS가 프로세스별 정보를 제공하지 않음) |
-| AI 상태 줄 | ✓ | ✓ | – (지원 예정) |
+| AI 상태 줄 | ✓ | ✓ | △ (실제 AI 도구에서 미검증) |
 | 메뉴 막대 | ✓ | – (검토 중) | – (검토 중) |
 
 ✓ 지원 · △ 구현됨, 검증 예정 · – 미지원
@@ -265,7 +265,7 @@ Ghostty 1.2부터가 가장 곱고, 그다음은 iTerm 3.7부터입니다. 다�
 
 **왜 다 안 보이나요?** 볼 만한 것만 창 크기에 맞게 나옵니다. 나머지도 <kbd>/</kbd>로 찾을 수 있고, <kbd>+</kbd>를 누르면 더 나옵니다.
 
-**어떻게 지우나요?** 상태 줄 어항을 켰다면 먼저 `bowltop --line claude off`를 치세요. 그다음 `brew uninstall bowltop`이나 `uv tool uninstall bowltop`처럼 설치한 방법으로 지웁니다. `--line`과 `--bar`가 만든 것은 맥은 `~/Library/Application Support/bowltop`, 리눅스는 `~/.local/share/bowltop`에 있고, 폴더째 지워도 됩니다.
+**어떻게 지우나요?** 상태 줄 어항을 켰다면 먼저 `bowltop --line claude off`를 치세요. 그다음 `brew uninstall bowltop`이나 `uv tool uninstall bowltop`처럼 설치한 방법으로 지웁니다. `--line`과 `--bar`가 만든 것은 맥은 `~/Library/Application Support/bowltop`, 리눅스는 `~/.local/share/bowltop`, 윈도우는 `%LOCALAPPDATA%\bowltop`에 있고, 폴더째 지워도 됩니다.
 
 ## 개발
 
