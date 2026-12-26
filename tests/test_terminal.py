@@ -175,6 +175,20 @@ class RealTerminal(unittest.TestCase):
         self.assertEqual(self.finish(pid), 0)
         os.close(fd)
 
+    def test_screen_is_drawn_again_when_asked(self):
+        """A server started in the same terminal may write over the aquarium, and only changed cells are sent."""
+        pid, fd = self.start("--demo")
+        self.until(fd, "\x1b[2J")
+        self.read(fd, 1)
+        for key in (b"\x0c", b"\x1b[I"):
+            self.assertNotIn("\x1b[2J", self.read(fd, 0.5))
+            os.write(fd, key)
+            self.until(fd, "\x1b[2J")
+        os.write(fd, b"q")
+        self.until(fd, "\x1b[?1049l")
+        self.assertEqual(self.finish(pid), 0)
+        os.close(fd)
+
     def test_told_how_to_undo_the_whole_family(self):
         """Slowing takes the children along, so the command printed on leaving has to bring them back too."""
         source = RealSource()

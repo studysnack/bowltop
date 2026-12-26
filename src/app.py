@@ -1736,6 +1736,10 @@ def run(app: App, sampler: Sampler, fps: float, mouse: bool = True, theme: str =
                     term.due = 0.0
                     painter.tint(event == "light")
                     continue
+                if event in ("here", "\x0c"):                    # Another program may have written over the aquarium. Ctrl+L, as in other terminal programs
+                    painter.last = []
+                if event == "\x0c":
+                    continue
                 if event == "here":                              # The theme may have changed while another window was in front
                     ask()
                 app.key(event)
