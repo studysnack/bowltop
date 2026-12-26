@@ -1912,8 +1912,16 @@ def build(source: Path, made: Path, *tool: str, quiet: bool = False) -> bool:
                 old.unlink()
             except OSError:                                      # Still running
                 pass
-        made.replace(made.with_name(f"{made.name}.{os.getpid()}.old"))
-    rough.replace(made)
+        old = made.replace(made.with_name(f"{made.name}.{os.getpid()}.old"))
+        try:
+            rough.replace(made)
+        except OSError:                                          # Such as a virus scanner still looking at the new one. The old one goes back, or the status line would be empty
+            old.replace(made)
+            rough.unlink(missing_ok=True)
+            say(tr("새것으로 바꾸지 못해서 쓰던 것을 그대로 두었어요. 잠시 뒤에 다시 해 주세요", "Couldn't put the new one in place, so the old one stays. Try again in a moment"), file=sys.stderr)
+            return False
+    else:
+        rough.replace(made)
     made.with_name(made.name + ".sum").write_text(now, "utf-8")
     return True
 
@@ -1955,7 +1963,8 @@ def line(who: str, how: str) -> int:
         return 1
     try:
         old = page.read_bytes() if page.exists() else b"{}"
-        settings = json.loads(old.decode("utf-8"))
+        mark = "utf-8-sig" if old.startswith(b"\xef\xbb\xbf") else "utf-8"        # Notepad and PowerShell on Windows may put a mark in front
+        settings = json.loads(old.decode(mark).strip() or "{}")
         place = settings.setdefault("ui", {}) if who == "qwen" else settings
         now = place.get("statusLine")
     except (OSError, ValueError, AttributeError):
@@ -1981,7 +1990,7 @@ def line(who: str, how: str) -> int:
     try:
         page.parent.mkdir(parents=True, exist_ok=True)
         rough.unlink(missing_ok=True)                           # Don't write into a leftover, or a link someone else put there
-        with open(os.open(rough, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8", newline="\r\n" if b"\r\n" in old else "\n") as f:        # Settings can hold secrets. Nobody else can read them, not even during the swap
+        with open(os.open(rough, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding=mark, newline="\r\n" if b"\r\n" in old else "\n") as f:        # Settings can hold secrets. Nobody else can read them, not even during the swap
             f.write(json.dumps(settings, ensure_ascii=False, indent=2) + "\n")
         if page.exists():
             shutil.copymode(page, rough)
