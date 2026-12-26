@@ -76,8 +76,13 @@ struct Proc { let pid: Int32, ppid: Int32, uid: UInt32, mb: Double, spent: Doubl
 struct App { let name: String, uid: UInt32; var cpu = 0.0, mb = 0.0, pids: [Int32] = [], path = ""
     var key: String { "\(uid)/\(name)" }                       // So it isn't confused with someone else's of the same name
     /// Whether it may be touched. The rules are the same as Proc.system in procs.py.
-    var mine: Bool { uid == getuid() && !systemNames.contains(name) && !systemPaths.contains { path.hasPrefix($0) } && !(path.hasPrefix("/System/") && !path.contains("/Applications/")) }
+    var mine: Bool { uid == getuid() && !systemNames.contains(name) && !guarded(path) }
 }
+
+func guarded(_ path: String) -> Bool { systemPaths.contains { path.hasPrefix($0) } || path.hasPrefix("/System/") && !path.contains("/Applications/") }
+
+/// One measurement. Made in the background and handed to the main thread whole, so nothing is read while it is being written.
+struct Look { var apps: [App] = [], cpu = 0.0, used = 0.0 }
 
 func run(_ path: String, _ args: [String]) -> (Int32, String) {
     let p = Process(), pipe = Pipe()
@@ -92,7 +97,7 @@ func run(_ path: String, _ args: [String]) -> (Int32, String) {
 /// "1:02:03.45" or "2-03:04:05" to seconds.
 func seconds(_ text: Substring) -> Double {
     let days = text.split(separator: "-")
-    let clock = days.last!.split(separator: ":").reduce(0.0) { $0 * 60 + (Double($1) ?? 0) }
+    let clock = (days.last ?? "").split(separator: ":").reduce(0.0) { $0 * 60 + (Double($1) ?? 0) }       // ps may say only "-"
     return clock + (days.count > 1 ? (Double(days[0]) ?? 0) * 86400 : 0)
 }
 
@@ -157,11 +162,13 @@ final class Meter {
         }
     }
 
-    var apps: [App] = [], cpu = 0.0, used = 0.0, total = Double(ProcessInfo.processInfo.physicalMemory)
+    let total = Double(ProcessInfo.processInfo.physicalMemory)
+    private let host = mach_host_self()                       // Asked once, because every answer would have to be given back
+    private var cpu = 0.0, used = 0.0
     private var before: [Int32: (Double, String)] = [:], at = 0.0, ticks: (Double, Double) = (0, 0)
 
     /// CPU is known from the second time on. May be called in the background.
-    func sample() {
+    func sample() -> Look {
         let procs = parse(run("/bin/ps", ["-Axwwo", "pid=,ppid=,uid=,rss=,time=,comm="]).1)
         let now = ProcessInfo.processInfo.systemUptime, gone = now - at
         learn(procs)
@@ -176,29 +183,29 @@ final class Meter {
         }
         before = Dictionary(procs.map { ($0.pid, ($0.spent, $0.path)) }, uniquingKeysWith: { a, _ in a })
         at = now
-        apps = found.values.sorted { ($0.cpu, $0.mb) > ($1.cpu, $1.mb) }
         whole()
+        return Look(apps: found.values.sorted { ($0.cpu, $0.mb) > ($1.cpu, $1.mb) }, cpu: cpu, used: used)
     }
 
-    /// Excludes ones that ended and whose number went to another. Called on the same queue (work) as sample.
+    /// Excludes ones that ended and whose number went to another, and any the system needs that only share the name. Called on the same queue (work) as sample.
     func still(_ pids: [Int32]) -> [Int32] {
         parse(run("/bin/ps", ["-Axwwo", "pid=,ppid=,uid=,rss=,time=,comm="]).1)
-            .filter { p in pids.contains(p.pid) && p.uid == getuid() && before[p.pid].map { $0.1 == p.path && $0.0 <= p.spent } == true }.map(\.pid)
+            .filter { p in pids.contains(p.pid) && p.uid == getuid() && !guarded(p.path) && before[p.pid].map { $0.1 == p.path && $0.0 <= p.spent } == true }.map(\.pid)
     }
 
     private func whole() {
         var load = host_cpu_load_info(), n = mach_msg_type_number_t(MemoryLayout<host_cpu_load_info>.size / 4)
-        _ = withUnsafeMutablePointer(to: &load) { $0.withMemoryRebound(to: integer_t.self, capacity: Int(n)) { host_statistics(mach_host_self(), HOST_CPU_LOAD_INFO, $0, &n) } }
+        _ = withUnsafeMutablePointer(to: &load) { $0.withMemoryRebound(to: integer_t.self, capacity: Int(n)) { host_statistics(host, HOST_CPU_LOAD_INFO, $0, &n) } }
         let t = load.cpu_ticks, idle = Double(t.2), all = Double(t.0) + Double(t.1) + Double(t.2) + Double(t.3)
         if ticks.1 > 0, all > ticks.1 { cpu = 100 * (1 - (idle - ticks.0) / (all - ticks.1)) }
         ticks = (idle, all)
         var vm = vm_statistics64(), m = mach_msg_type_number_t(MemoryLayout<vm_statistics64>.size / 4)
-        _ = withUnsafeMutablePointer(to: &vm) { $0.withMemoryRebound(to: integer_t.self, capacity: Int(m)) { host_statistics64(mach_host_self(), HOST_VM_INFO64, $0, &m) } }
+        _ = withUnsafeMutablePointer(to: &vm) { $0.withMemoryRebound(to: integer_t.self, capacity: Int(m)) { host_statistics64(host, HOST_VM_INFO64, $0, &m) } }
         used = Double(UInt64(vm.internal_page_count) - min(UInt64(vm.internal_page_count), UInt64(vm.purgeable_count)) + UInt64(vm.wire_count) + UInt64(vm.compressor_page_count)) * Double(vm_kernel_page_size)
     }
 
     /// Reasons it may be slow, worst first.
-    func reasons() -> [String] {
+    func reasons(cpu: Double) -> [String] {
         var out: [String] = [], level: Int32 = 1, n = 4
         let hot = ProcessInfo.processInfo.thermalState
         if hot == .serious || hot == .critical { out.append(tr("The Mac is hot and slowed down")) }
@@ -288,6 +295,7 @@ extension Set where Element == Int { mutating func removeFirst(at _: Int) -> Int
 // Menu ------------------------------------------------------------------------
 final class Bar: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let item = NSStatusBar.system.statusItem(withLength: CGFloat(Tank.wide + 8)), meter = Meter(), tank = Tank(), menu = NSMenu()
+    var look = Look()                                          // The last measurement. Only the main thread touches it
     let work = DispatchQueue(label: "measure", qos: .utility)
     var slowed: Set<String> = [], asleep = false, open = false, measured = 0.0, busy = false, shown = "", timer: Timer?
 
@@ -328,10 +336,10 @@ final class Bar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if busy { return }
         busy = true
         work.async { [self] in
-            meter.sample()
+            let now = meter.sample()
             DispatchQueue.main.async { [self] in
-                busy = false
-                tank.stock(meter.apps, level: meter.used / meter.total)
+                busy = false; look = now
+                tank.stock(look.apps, level: look.used / meter.total)
                 if open { fill() }
             }
         }
@@ -367,10 +375,10 @@ final class Bar: NSObject, NSApplicationDelegate, NSMenuDelegate {
             want.append(i)
             return i
         }
-        _ = add(String(format: tr("CPU %.0f%%   RAM %.0f/%.0fGB"), meter.cpu, meter.used / 1_073_741_824, meter.total / 1_073_741_824))
-        for r in meter.reasons() { _ = add("● " + r) }
+        _ = add(String(format: tr("CPU %.0f%%   RAM %.0f/%.0fGB"), look.cpu, look.used / 1_073_741_824, meter.total / 1_073_741_824))
+        for r in meter.reasons(cpu: look.cpu) { _ = add("● " + r) }
         want.append(.separator())
-        for a in meter.apps.prefix(7) {
+        for a in look.apps.prefix(7) {
             let i = add(a.name, on: true)
             i.attributedTitle = row(a); i.image = icon(a)
             let sub = NSMenu()
@@ -401,7 +409,7 @@ final class Bar: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc func slow(_ sender: NSMenuItem) {
-        guard let name = sender.representedObject as? String, let a = meter.apps.first(where: { $0.name == name && $0.mine }) else { return }
+        guard let name = sender.representedObject as? String, let a = look.apps.first(where: { $0.name == name && $0.mine }) else { return }
         let on = !slowed.contains(name)
         work.async { [self] in for pid in meter.still(a.pids) { _ = run("/usr/sbin/taskpolicy", [on ? "-b" : "-B", "-p", String(pid)]) } }
         if on { slowed.insert(name) } else { slowed.remove(name) }
@@ -409,8 +417,11 @@ final class Bar: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// The same as ⌘Q. If there is something to save, the app asks.
     @objc func quit(_ sender: NSMenuItem) {
-        guard let name = sender.representedObject as? String, let a = meter.apps.first(where: { $0.name == name && $0.mine }) else { return }
-        NSWorkspace.shared.runningApplications.filter { a.pids.contains($0.processIdentifier) && $0.activationPolicy == .regular }.forEach { $0.terminate() }
+        guard let name = sender.representedObject as? String, let a = look.apps.first(where: { $0.name == name && $0.mine }) else { return }
+        work.async { [self] in
+            let sure = meter.still(a.pids)
+            DispatchQueue.main.async { NSWorkspace.shared.runningApplications.filter { sure.contains($0.processIdentifier) && $0.activationPolicy == .regular }.forEach { $0.terminate() } }
+        }
     }
 
     @objc func big() {
@@ -422,7 +433,7 @@ final class Bar: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// Once this is gone there is nowhere to undo it, so what was slowed here goes back to full speed.
     func applicationWillTerminate(_: Notification) {
-        work.sync { for a in meter.apps where a.mine && slowed.contains(a.name) { for pid in meter.still(a.pids) { _ = run("/usr/sbin/taskpolicy", ["-B", "-p", String(pid)]) } } }
+        work.sync { for a in look.apps where a.mine && slowed.contains(a.name) { for pid in meter.still(a.pids) { _ = run("/usr/sbin/taskpolicy", ["-B", "-p", String(pid)]) } } }
     }
 }
 
@@ -432,9 +443,9 @@ func bowltopSize(_ n: Int) -> (Int, Int) { size(of: n) }
 let args = Array(CommandLine.arguments.dropFirst())
 if args.first == "--once" {                                  // Text only
     let m = Meter()
-    m.sample(); Thread.sleep(forTimeInterval: 1.5); m.sample()
-    print(String(format: tr("CPU %.0f%% RAM %.1f/%.0fGB"), m.cpu, m.used / 1_073_741_824, m.total / 1_073_741_824), m.reasons().joined(separator: ", "))
-    for a in m.apps.prefix(7) { print(String(format: "%5.1f%%  %@  ", a.cpu, memory(a.mb)) + a.name + (a.mine ? "" : " (macOS)")) }
+    _ = m.sample(); Thread.sleep(forTimeInterval: 1.5); let now = m.sample()
+    print(String(format: tr("CPU %.0f%% RAM %.1f/%.0fGB"), now.cpu, now.used / 1_073_741_824, m.total / 1_073_741_824), m.reasons(cpu: now.cpu).joined(separator: ", "))
+    for a in now.apps.prefix(7) { print(String(format: "%5.1f%%  %@  ", a.cpu, memory(a.mb)) + a.name + (a.mine ? "" : " (macOS)")) }
 } else if args.first == "--shot", args.count > 1 {           // The picture to a file. It doesn't capture the screen
     let cases: [([App], Double)] = [([], 0.3), ([App(name: "a", uid: 501, cpu: 6)], 0.45), ([App(name: "a", uid: 501, cpu: 70), App(name: "b", uid: 501, cpu: 12), App(name: "c", uid: 501, cpu: 4)], 0.63),
                                     ([App(name: "a", uid: 501, cpu: 480), App(name: "b", uid: 501, cpu: 95), App(name: "c", uid: 501, cpu: 40)], 0.95)]
@@ -455,7 +466,7 @@ if args.first == "--once" {                                  // Text only
 } else if args.first == "--menu" {                           // Checks the text for the menu
     _ = NSApplication.shared
     let bar = Bar()
-    bar.meter.sample(); Thread.sleep(forTimeInterval: 1.5); bar.meter.sample()
+    _ = bar.meter.sample(); Thread.sleep(forTimeInterval: 1.5); bar.look = bar.meter.sample()
     for round in 0..<2 {                                      // Including changes while it is open
         bar.open = round == 1
         bar.fill()
