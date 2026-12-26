@@ -8,7 +8,7 @@ from .procs import AWAKE, PAUSED, SOUND, Proc
 from .world import Creature, World
 
 # (caption, a few more words for a roomy window, [(body size, cells to the side, rows down, process state)], where it can be seen: m macOS, l Linux, w Windows)
-# If the caption is [(text, cells to the side)], each fish gets its own.
+# If the caption is [(text, cells to the side)], each fish gets its own. Two different animals always do, and the words below then tell about both.
 HERE = "m" if MAC else "w" if WINDOWS else "l"
 PAGES = (
     (tr("크기는 메모리", "Size = memory"), tr("클수록 많이 써요", "bigger uses more"), [("fish", 0, -5, 0.4, {}), ("fish", 3, 3, 0, {})], "mlw"),
@@ -16,13 +16,13 @@ PAGES = (
     (tr("떼는 같은 앱", "School = app"), tr("이름 옆 숫자는 마릿수", "the number is how many"), [("fish", 2, 2.5, 0, {"path": "nine"}), ("mate", 0, -5, -0.7, {"path": "nine"}), ("mate", 0, -6.5, 0.6, {"path": "nine"})], "mlw"),
     ([(tr("포트 서버", "Open port"), -3.5), ("AI", 4.5)], tr("게는 서버, 문어는 AI", "crab and octopus"), [("crab", 1, -3.5, 0.3, {}), ("fish", 1, 4.5, 0.2, {"task": "claude"})], "mlw"),
     (tr("Docker 컨테이너", "Docker boxes"), tr("상자 하나가 컨테이너", "a box is a container"), [("fish", 1, 0, 0.6, {"path": "docker"})], "ml"),
-    ([(tr("느리게 함", "Slowed"), -3.5), ("DB", 4.5)], tr("DB는 끄기 전에 확인", "check before killing DB"), [("fish", 1, -3.5, 0, {"slow": True}), ("fish", 1, 4.5, -0.3, {"name": "postgres"})], "mlw"),
-    (tr("시스템, 셸", "System, shell"), tr("해파리는 끌 수 없어요", "jellyfish: can't kill"), [("jelly", 0, -5, 0, {}), ("snail", 0, 4.5, 0.3, {})], "mlw"),
+    ([(tr("느리게 함", "Slowed"), -3.5), ("DB", 4.5)], tr("거북은 느림, 해마는 DB", "turtle and seahorse"), [("fish", 1, -3.5, 0, {"slow": True}), ("fish", 1, 4.5, -0.3, {"name": "postgres"})], "mlw"),
+    ([(tr("시스템", "System"), -5), (tr("셸", "Shell"), 4.5)], tr("셸만 끌 수 있어요", "kill: shells only"), [("jelly", 0, -5, 0, {}), ("snail", 0, 4.5, 0.3, {})], "mlw"),
     (tr("인터넷 쓰는 중", "Using network"), tr("많이 쓰면 파란 점", "blue dots when heavy"), [("fish", 1, -4, 0, {"net": (3e6, 0)})], "mlw"),
-    (tr("디스크와 GPU", "Disk and GPU"), tr("모래알과 반짝임", "sand and sparkles"), [("fish", 1, -4.5, -0.8, {"disk": (0, 2e7), "path": "e"}), ("fish", 1, 4, 0, {"gpu": 80, "path": "d"})], "mlw"),
-    ([(tr("소리", "Sound"), -4), (tr("● 마이크", "● mic"), 4)], tr("소리를 내면 음표", "a note means sound"), [("fish", 1, -4, 0.4, {"holds": (SOUND,)}), ("fish", 1, 4, 0.4, {})], "mlw"),
+    ([(tr("디스크", "Disk"), -4.5), ("GPU", 4)], tr("모래알과 반짝임", "sand and sparkles"), [("fish", 1, -4.5, -0.8, {"disk": (0, 2e7), "path": "e"}), ("fish", 1, 4, 0, {"gpu": 80, "path": "d"})], "mlw"),
+    ([(tr("소리", "Sound"), -4), (tr("● 마이크", "● mic"), 4)], tr("♪ 내는 중, ● 듣는 중", "♪ playing, ● listening"), [("fish", 1, -4, 0.4, {"holds": (SOUND,)}), ("fish", 1, 4, 0.4, {})], "mlw"),
     (tr("절전을 막는 중", "Prevents sleep"), tr("컴퓨터가 안 자요", "the computer stays on"), [("fish", 1, -2, 0, {"holds": (AWAKE,), "path": "fish"})], "ml"),
-    (tr("혼자 남은 고아", "Orphans"), tr("부모가 먼저 꺼졌어요", "their parent is gone"), [("fish", 1, -5, 0.4, {"orphan": True, "path": "fish"}), ("snail", 0, 4.5, 0.8, {"orphan": True})], "mlw"),
+    ([(tr("고아", "Orphan"), -5), (tr("고아 셸", "Shell"), 4.5)], tr("부모가 먼저 꺼졌어요", "their parent is gone"), [("fish", 1, -5, 0.4, {"orphan": True, "path": "fish"}), ("snail", 0, 4.5, 0.8, {"orphan": True})], "mlw"),
     (tr("멈춘 것", "Stopped"), tr("f로 다시 움직여요", "f lets it go on"), [("fish", 1, 0, 0, {"stat": "T", "path": "f"})], "mlw"),
     (tr("디스크 기다림", "Waiting on disk"), tr("숨을 참고 있어요", "holding its breath"), [("fish", 1, 0, 0, {"stat": "U"})], "ml"),
     (tr("안 치워진 좀비", "Zombie"), tr("끝났는데 남아 있어요", "ended, still listed"), [("bone", 0, 0, 0, {})], "ml"),
