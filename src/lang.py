@@ -1,12 +1,16 @@
-"""The language of the screen. Korean if the system language is Korean, English otherwise. Decided once at startup and never changed while running."""
+"""The language of the screen. The system language if there are words for it, English otherwise. Decided once at startup and never changed while running.
+
+Korean and English are written side by side in the code, as in tr("한국어", "English"). Every other language is one file, lang_<code>.py, made by tools/words.py."""
 from __future__ import annotations
 
+import importlib
 import os
 import re
 import subprocess
 import sys
 
 MAC, WINDOWS = sys.platform == "darwin", sys.platform == "win32"
+LANGS = ("ko", "en")            # To add one, put its code here, such as "ja" or "pt_br"
 
 
 def asked(args: list[str], env) -> str:
@@ -33,12 +37,25 @@ def system(env) -> str:
             pass
     if WINDOWS:
         import ctypes
-        return "ko" if ctypes.windll.kernel32.GetUserDefaultUILanguage() & 0x3FF == 0x12 else "en"
+        import locale
+        return locale.windows_locale.get(ctypes.windll.kernel32.GetUserDefaultUILanguage(), "en")
     return env.get("LC_MESSAGES") or env.get("LANG") or "en"
 
 
-KOREAN = (asked(sys.argv[1:], os.environ) or system(os.environ)).lower().startswith("ko")
+def choose(said: str) -> str:
+    """The closest one we have: pt-BR gives pt_br, or else pt. English if there is none."""
+    code = re.split(r"[.@]", said)[0].replace("-", "_").lower()
+    while code and code not in LANGS:
+        code = code.rpartition("_")[0]
+    return code or "en"
 
 
-def tr(ko: str, en: str) -> str:
-    return ko if KOREAN else en
+LANG = choose(asked(sys.argv[1:], os.environ) or system(os.environ))
+KOREAN = LANG == "ko"
+WORDS = {} if LANG in ("ko", "en") else importlib.import_module(f"{__package__}.lang_{LANG}").WORDS
+
+
+def tr(ko: str, en: str, /, **at) -> str:
+    """What to show. Values go in by name, as in tr("포트 {port}", "port {port}", port=80), never as f"...": then nobody could look the words up."""
+    said = ko if KOREAN else WORDS.get(en) or en                # Not translated yet, so English
+    return said.format(**at) if at else said

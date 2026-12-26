@@ -1,6 +1,7 @@
 """python3 -m unittest   (tests that really catch something only touch a sleep started right here)"""
 import base64
 import ctypes
+import importlib.util
 import json
 import os
 import re
@@ -2897,8 +2898,53 @@ class English(unittest.TestCase):
         self.assertNotIn(b"Traceback", done.stderr, done.stderr.decode("utf-8", "replace"))
         return (done.stdout + done.stderr).decode("utf-8", "replace")
 
+    def words(self):
+        spec = importlib.util.spec_from_file_location("words", HERE / "tools" / "words.py")
+        words = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(words)
+        return words
+
+    def test_language_files(self):
+        """Every text can be looked up, and every language file is listed and fits the code."""
+        from src.lang import LANGS
+        words = self.words()
+        texts = words.collect()
+        self.assertGreater(len(texts), 400)
+        self.assertEqual(sorted(p.stem[5:] for p in CODE.glob("lang_*.py")), sorted(set(LANGS) - {"ko", "en"}))
+        for path in CODE.glob("lang_*.py"):
+            self.assertEqual(words.wrong(words.read(path), texts), [], path.name)
+        en = "{caught} killed"
+        self.assertIn(en, texts)
+        self.assertEqual(words.wrong({en: "«{caught}»", "Pick": ""}, texts), [])
+        for bad in ({en: "{cought}"}, {en: "{caught"}, {en: " {caught}"}, {en: "{caught}\n"}, {"gone": "x"}):
+            self.assertEqual(len(words.wrong(bad, texts)), 1, bad)
+
+    def test_another_language(self):
+        """A made-up one goes through every screen. What isn't translated yet is in English."""
+        words = self.words()
+        with tempfile.TemporaryDirectory() as home:
+            shutil.copytree(CODE, Path(home, "src"), ignore=shutil.ignore_patterns("__pycache__"))
+            lang = Path(home, "src", "lang.py")
+            lang.write_text(lang.read_text("utf-8").replace('LANGS = ("ko", "en"', 'LANGS = ("ko", "en", "xx"'), "utf-8")
+            texts, path = words.collect(Path(home, "src")), Path(home, "src", "lang_xx.py")
+            made = {en: re.sub(r"\S(?:.*\S)?", lambda m: f"«{m[0]}»", en) for en in texts}
+            made["orphan"], made["why is it slow?"] = "verwaist", ""
+            words.write(path, made, texts)
+            self.assertEqual((words.read(path), words.wrong(made, texts)), (made, []))
+            with mock.patch.dict(globals(), HERE=Path(home)):
+                text = self.run_in(self.SCREENS.replace("(44, 14)", "(60, 16)"), BOWLTOP_LANG="xx-YY.UTF-8")
+                found = self.run_in("from src.app import App, DemoSource\napp = App(DemoSource(), 110, 32, demo=True, seed=3)\napp.receive(app.source.sample())\nfor q in ('verwaist', '«server»', 'orphan'):\n app.query = q\n print(len(app.matches()))", BOWLTOP_LANG="xx")
+        self.assertIn("«Don't kill»", text)
+        self.assertIn("why is it slow?", text)
+        self.assertNotIn("«why is it slow?»", text)
+        self.assertEqual([line for line in text.splitlines() if re.search("[가-힣ㄱ-ㅎ]", line)], [])
+        orphans, servers, same = map(int, found.split())
+        self.assertTrue(orphans and servers and orphans == same, found)
+
     def test_which_language(self):
-        from src.lang import asked, system
+        from src.lang import asked, choose, system
+        with mock.patch("src.lang.LANGS", ("ko", "en", "pt", "pt_br", "zh_tw")):
+            self.assertEqual([choose(x) for x in ("ko_KR.UTF-8", "ko", "kok-IN", "pt-BR", "pt_PT@euro", "zh_TW.Big5", "zh-CN", "C", "", "fr")], ["ko", "ko", "en", "pt_br", "pt", "zh_tw", "en", "en", "en", "en"])
         self.assertEqual([asked(a.split(), e) for a, e in (("--lang en", {}), ("--demo --lang=ko", {"BOWLTOP_LANG": "en"}), ("--demo", {"BOWLTOP_LANG": "en"}), ("--lang", {}))], ["en", "ko", "en", ""])
         self.assertEqual(system({"LC_ALL": "ko_KR.UTF-8", "LANG": "en_US.UTF-8"}), "ko_KR.UTF-8")
         with mock.patch("src.lang.MAC", False), mock.patch("src.lang.WINDOWS", False):
@@ -2915,8 +2961,7 @@ class English(unittest.TestCase):
         for typed in ("orph", "orphan", "고아"):
             self.assertEqual({p.trouble for p in app.search(typed)}, {"고아"}, typed)
 
-    def test_every_screen(self):
-        code = """
+    SCREENS = """
 import sys, time
 from src import procs
 from dataclasses import replace
@@ -2952,7 +2997,9 @@ for p in app.everyone():
     look(app, p.name)
     print(app.source.protected(p, app.everyone()), app.warning([p]))
 """
-        text = self.run_in(code, BOWLTOP_LANG="en")
+
+    def test_every_screen(self):
+        text = self.run_in(self.SCREENS, BOWLTOP_LANG="en")
         self.assertIn("Don't kill", text)
         self.assertIn("Family tree", text)
         self.assertEqual([line for line in text.splitlines() if re.search("[가-힣ㄱ-ㅎ]", line)], [])

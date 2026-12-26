@@ -182,7 +182,7 @@ def always(p: Proc, now: float) -> bool:
 
 def lasting(seconds: float) -> str:
     s = int(seconds)
-    return tr(f"{s // 60}분째", f"for {s // 60}m") if s < 3600 else tr(f"{s // 3600}시간째", f"for {s // 3600}h") if s < 86400 else tr(f"{s // 86400}일째", f"for {s // 86400}d")
+    return tr("{minutes}분째", "for {minutes}m", minutes=s // 60) if s < 3600 else tr("{hours}시간째", "for {hours}h", hours=s // 3600) if s < 86400 else tr("{days}일째", "for {days}d", days=s // 86400)
 
 
 SIGNS = ["↓", "↑"] if MAC or WINDOWS else ["↓ ", "↑ "]        # Receiving, sending. On Linux a Korean or Japanese font may draw them over the next cell too. Words where the console can't draw arrows in one cell

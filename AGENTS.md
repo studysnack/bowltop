@@ -4,7 +4,7 @@ A terminal aquarium where running processes swim as fish. How to use it and what
 
 - Runs on macOS, Linux and Windows. Python 3.9 or later, standard library only. The menu bar aquarium is Swift and the status line aquarium is C.
 - The name is **bowltop**, and both `bowltop` and `bowl` are commands. The top left of the screen and notifications say `bowltop` too. When Korean text refers to the thing itself, it says "어항" (aquarium).
-- **Write comments, docstrings and this file in English.** Text on screen is written in both Korean and English (see "Two languages").
+- **Write comments, docstrings and this file in English.** Text on screen is written in both Korean and English (see "Languages").
 - The README is in English by default (`README.md`), with a link to Korean at the top. Change both when you change one. Don't claim that something works if it hasn't been run.
 - Instructions live only in this file. `CLAUDE.md` just loads it. If `CLAUDE.local.md` exists (notes kept only on this computer), read it as well before starting.
 - The only `.md` files committed are the exceptions listed in `.gitignore`. To commit a new one, add it there.
@@ -45,9 +45,12 @@ Terminals differ in which dots they can draw. When fixing something on screen, f
 - One cell holds at most two colors, text and background.
 - Colors are chosen for a dark background. For a light one, `sunlit` in `draw.py` changes them just before sending, so drawing code never asks which it is. The terminal is asked for its background (`ASK`), and the answer arrives among the keys: `parse_keys` must swallow all of it, because it holds letters such as `f`. Not asked on Windows. Seen working in a white GNOME Terminal.
 
-## Two languages
+## Languages
 
 - Everything shown on screen is written as `tr("한국어", "English")` (`lang.py`). It is decided once at startup and doesn't change while running. The order is `--lang`, `BOWLTOP_LANG`, then the system language. On a Mac the system settings win even when `LANG` is English.
+- Every other language is one file, `src/lang_<code>.py`, looked up by the English text. What isn't in it shows in English. `python3 tools/words.py ja` makes the file or brings it up to date, and without a code it checks them all. Then add the code to `LANGS` in `lang.py`. Nothing else has to change, packages included. There is none yet.
+- So values go in by name: `tr("포트 {port}", "port {port}", port=80)`, never `f"..."`. Words that change with a condition get a `tr` each, because other languages put them elsewhere. A test sends a made-up language through every screen.
+- The status line and menu bar aquariums know only Korean and English, and show English for the others.
 - State names (`ORPHAN` and so on) are constants in the current language, so compare with the constants. Never compare with the words written out. Search understands both languages (`STATES`, `says`).
 - `src/bar/bar.swift` and `src/line/line.c` have a `tr` too.
 - English is longer. Always look at 80×24 with `BOWLTOP_LANG=en`. In the guide, two different animals in one picture each get their own name, and the second line tells about both. Captions there fit up to 15 cells, the second line shown in roomy windows up to 22, and help up to 18. At 60 columns a help entry of 18 cells touches the next one, so keep it to 17; a test checks both languages.
@@ -110,7 +113,7 @@ The code is in `src/` and the tests are in `tests/`. `bowltop.py` at the root is
 | `tape.py` | Looking back. Written only to memory, every 5 seconds (about 13 MB for 6 hours) |
 | `why.py`, `diary.py`, `guide.py`, `season.py` | Why slow, ended programs, the picture guide, what sits on the floor (a treasure chest that lets out bubbles when clicked, the tree 12/15 to 12/25) |
 | `packaging/` | Packages. See "Release" below |
-| `tools/` | Screens as pictures (`shot.py`, `render.py`), README pictures (`readme.py`), key mashing (`shake.py`), measuring (`measure.py`) |
+| `tools/` | Language files (`words.py`), screens as pictures (`shot.py`, `render.py`), README pictures (`readme.py`), key mashing (`shake.py`), measuring (`measure.py`) |
 | `src/bar/`, `src/line/` | The menu bar aquarium (Swift) and the aquarium for AI status lines (C, `--line claude`, `agy`, `copilot`, `qwen`). Compiled on first use. `udp.c` is the helper of `--udp`. What `line.c` asks the system is in `os_mac.h`, `os_linux.h` and `os_windows.h` |
 
 No history is saved to files. The list of ended programs and the past are gone once it quits.
@@ -118,7 +121,7 @@ No history is saved to files. The list of ended programs and the past are gone o
 ## Checking a change
 
 ```bash
-python3 -m unittest                  # 279 tests, a minute or two. Running two at once makes test_real_children fail, because each counts the other's processes
+python3 -m unittest                  # 281 tests, a minute or two. Running two at once makes test_real_children fail, because each counts the other's processes
 /usr/bin/python3 -m unittest         # also on the 3.9 that comes with the Mac
 uv run tools/shot.py out.png 120x30 --quarter --seconds 9 --keys "x down space"    # as seen in the Mac's own Terminal
 uv run tools/sheet.py sheet.png 2 a.png b.gif@0.5                                  # several pictures in one

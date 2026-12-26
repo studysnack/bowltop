@@ -26,8 +26,8 @@ class Usage:
     limits: tuple[tuple[float, int], ...] = ()     # (% used, how many minutes the limit covers, 0 if unknown)
 
     def facts(self) -> list[str]:
-        return ([tr(f"context {self.left:.0f}% 남음", f"{self.left:.0f}% context left")] if self.left is not None else []) + [
-            tr(f"{span(minutes)}한도 {used:.0f}% 씀", f"{used:.0f}% of {span(minutes)}limit used") for used, minutes in self.limits]
+        return ([tr("context {left:.0f}% 남음", "{left:.0f}% context left", left=self.left)] if self.left is not None else []) + [
+            tr("{span}한도 {used:.0f}% 씀", "{used:.0f}% of {span}limit used", span=span(minutes), used=used) for used, minutes in self.limits]
 
 
 def span(minutes: int) -> str:
@@ -36,8 +36,8 @@ def span(minutes: int) -> str:
     if minutes == 10080:
         return tr("주간 ", "weekly ")
     if minutes >= 1440:
-        return tr(f"{round(minutes / 1440)}일 ", f"{round(minutes / 1440)}-day ")
-    return tr(f"{max(1, round(minutes / 60))}시간 ", f"{max(1, round(minutes / 60))}-hour ")
+        return tr("{round}일 ", "{round}-day ", round=round(minutes / 1440))
+    return tr("{max}시간 ", "{max}-hour ", max=max(1, round(minutes / 60)))
 
 
 def flat(path: str) -> str:

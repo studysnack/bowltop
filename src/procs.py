@@ -333,7 +333,7 @@ def bones(procs: list[Proc]) -> list[Proc]:
     if not any(p.zombie and p.name == "<defunct>" for p in procs):
         return procs
     up = {p.pid: p.name for p in procs if not p.zombie}
-    return [replace(p, name=(who := tr(f"{up[p.ppid]}의 좀비", f"bones of {up[p.ppid]}")), app=who) if p.zombie and p.name == "<defunct>" and p.ppid in up else p for p in procs]
+    return [replace(p, name=(who := tr("{up}의 좀비", "bones of {up}", up=up[p.ppid])), app=who) if p.zombie and p.name == "<defunct>" and p.ppid in up else p for p in procs]
 
 
 class Pace:
@@ -759,7 +759,7 @@ class Sampler(threading.Thread):
                 self.latest = self.source.sample()
                 self.error = ""
             except Exception as exc:      # noqa: BLE001 - the aquarium goes on even if one read fails
-                self.error = tr(f"프로세스를 읽지 못했어요: {type(exc).__name__}", f"Couldn't read processes: {type(exc).__name__}")
+                self.error = tr("프로세스를 읽지 못했어요: {name__}", "Couldn't read processes: {name__}", name__=type(exc).__name__)
             self.wake.wait(self.every * self.rest)
             self.wake.clear()
 

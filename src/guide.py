@@ -22,7 +22,7 @@ PAGES = (
     ([(tr("디스크", "Disk"), -4.5), ("GPU", 4)], tr("모래알과 반짝임", "sand and sparkles"), [("fish", 1, -4.5, -0.8, {"disk": (0, 2e7), "path": "e"}), ("fish", 1, 4, 0, {"gpu": 80, "path": "d"})], "mlw"),
     ([(tr("소리", "Sound"), -4), (tr("● 마이크", "● mic"), 4)], tr("♪ 내는 중, ● 듣는 중", "♪ playing, ● listening"), [("fish", 1, -4, 0.4, {"holds": (SOUND,)}), ("fish", 1, 4, 0.4, {})], "mlw"),
     (tr("절전을 막는 중", "Prevents sleep"), tr("컴퓨터가 안 자요", "the computer stays on"), [("fish", 1, -2, 0, {"holds": (AWAKE,), "path": "fish"})], "ml"),
-    ([(tr("고아", "Orphan"), -5), (tr("고아 셸", "Shell"), 4.5)], tr("부모가 먼저 꺼졌어요", "their parent is gone"), [("fish", 1, -5, 0.4, {"orphan": True, "path": "fish"}), ("snail", 0, 4.5, 0.8, {"orphan": True})], "mlw"),
+    ([(tr("고아", "Orphan"), -5), (tr("고아 셸", "Lost shell"), 4.5)], tr("부모가 먼저 꺼졌어요", "their parent is gone"), [("fish", 1, -5, 0.4, {"orphan": True, "path": "fish"}), ("snail", 0, 4.5, 0.8, {"orphan": True})], "mlw"),
     (tr("멈춘 것", "Stopped"), tr("f로 다시 움직여요", "f lets it go on"), [("fish", 1, 0, 0, {"stat": "T", "path": "f"})], "mlw"),
     (tr("디스크 기다림", "Waiting on disk"), tr("숨을 참고 있어요", "holding its breath"), [("fish", 1, 0, 0, {"stat": "U"})], "ml"),
     (tr("안 치워진 좀비", "Zombie"), tr("끝났는데 남아 있어요", "ended, still listed"), [("bone", 0, 0, 0, {})], "ml"),

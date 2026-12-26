@@ -4,7 +4,7 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass, field
 
-from .lang import MAC, tr
+from .lang import tr
 from .procs import LOOPING, Proc, Sample, leader_of
 from .world import lasting, size, speed
 
@@ -66,29 +66,29 @@ def reasons(sample: Sample, gains: dict, cores: int | None = None, toiled: dict 
     if sample.tight:
         out.append(Reason(BAD if sample.tight > 1 else SOME, tr("메모리가 모자라요", "Memory has run short") if sample.tight > 1 else tr("메모리가 빠듯해요", "Memory is tight"), most(procs, lambda p: p.mb, size, 200), tr("모자라면 디스크를 대신 써서 전부 느려져요. 안 쓰는 큰 프로그램을 꺼 보세요", "When it runs out, the disk fills in and everything slows. Try closing a big program you don't need")))
     if share >= 50:
-        out.append(Reason(BAD if share >= 80 else SOME, tr(f"CPU를 {'거의 다' if share >= 80 else '많이'} 쓰고 있어요 ({share:.0f}%)", f"{'Nearly all' if share >= 80 else 'A lot'} of the CPU is in use ({share:.0f}%)"), cpu(procs), tr("급하지 않은 것은 s로 늦추면 다른 일이 빨라져요", "Slow down what can wait with s, and the rest speeds up")))
+        out.append(Reason(BAD if share >= 80 else SOME, tr("CPU를 거의 다 쓰고 있어요 ({share:.0f}%)", "Nearly all of the CPU is in use ({share:.0f}%)", share=share) if share >= 80 else tr("CPU를 많이 쓰고 있어요 ({share:.0f}%)", "A lot of the CPU is in use ({share:.0f}%)", share=share), cpu(procs), tr("급하지 않은 것은 s로 늦추면 다른 일이 빨라져요", "Slow down what can wait with s, and the rest speeds up")))
     if sample.disk >= 0.9:
-        out.append(Reason(BAD if sample.disk >= 0.95 else SOME, tr(f"디스크가 {sample.disk:.0%} 찼어요", f"The disk is {sample.disk:.0%} full"), [], tr(f"빈자리가 적으면 {'맥' if MAC else '컴퓨터'} 전체가 느려져요. 큰 파일부터 지워 보세요", "With little room left, everything slows down. Start by deleting big files")))
+        out.append(Reason(BAD if sample.disk >= 0.95 else SOME, tr("디스크가 {disk:.0%} 찼어요", "The disk is {disk:.0%} full", disk=sample.disk), [], tr("빈자리가 적으면 컴퓨터 전체가 느려져요. 큰 파일부터 지워 보세요", "With little room left, everything slows down. Start by deleting big files")))
     dug = sum(sum(p.disk) for p in procs)
     if dug >= 3e8:
-        out.append(Reason(BAD if dug >= 1.5e9 else SOME, tr(f"디스크를 쉴 새 없이 읽고 써요 ({speed(dug)})", f"The disk is read and written nonstop ({speed(dug)})"), most(procs, lambda p: sum(p.disk), speed, 1e6), tr("파일을 여닫는 일이 느려져요", "Opening and saving files gets slow")))
+        out.append(Reason(BAD if dug >= 1.5e9 else SOME, tr("디스크를 쉴 새 없이 읽고 써요 ({speed})", "The disk is read and written nonstop ({speed})", speed=speed(dug)), most(procs, lambda p: sum(p.disk), speed, 1e6), tr("파일을 여닫는 일이 느려져요", "Opening and saving files gets slow")))
     drawn = sum(p.gpu for p in procs)
     if drawn >= 85:
-        out.append(Reason(SOME, tr(f"GPU가 바빠요 ({min(100, drawn):.0f}%)", f"The graphics chip is busy ({min(100, drawn):.0f}%)"), most(procs, lambda p: p.gpu, lambda n: f"{n:.0f}%", 3), tr("화면이 끊길 수 있어요", "The screen may stutter")))
+        out.append(Reason(SOME, tr("GPU가 바빠요 ({min:.0f}%)", "The graphics chip is busy ({min:.0f}%)", min=min(100, drawn)), most(procs, lambda p: p.gpu, lambda n: f"{n:.0f}%", 3), tr("화면이 끊길 수 있어요", "The screen may stutter")))
     if sample.saving:
         out.append(Reason(SOME, tr("저전력 모드라서 천천히 돌아요", "Low power mode makes everything run slower"), [], tr("시스템 설정의 배터리에서 끌 수 있어요", "You can turn it off in the battery settings")))
     if share < 50:
         full = [p for p in procs if p.cpu >= 90 and not p.slow]
         if full:
             long = max((toiled or {}).get(p.key, 0) for p in full)
-            out.append(Reason(NOTE, tr(f"{lasting(long) + ' ' if long else ''}코어 하나를 다 쓰는 것이 있어요", f"Something has used up a whole core{' ' + lasting(long) if long else ''}"), cpu(full), tr(f"{'맥은' if MAC else '컴퓨터는'} 괜찮고, 이 프로그램만 답답할 수 있어요", "The computer is fine. Only this program may feel slow")))
+            out.append(Reason(NOTE, tr("{lasting} 코어 하나를 다 쓰는 것이 있어요", "Something has used up a whole core {lasting}", lasting=lasting(long)) if long else tr("코어 하나를 다 쓰는 것이 있어요", "Something has used up a whole core"), cpu(full), tr("컴퓨터는 괜찮고, 이 프로그램만 답답할 수 있어요", "The computer is fine. Only this program may feel slow")))
     growing = [p for p in procs if p.school in gains]
     if growing and not sample.tight:
         out.append(Reason(NOTE, tr("메모리가 계속 느는 것이 있어요", "Something keeps taking more memory"), [(name, f"+{size(gains[ps[0].school])}", ps) for name, _, ps in most(growing, lambda p: p.mb, size)], tr("한참 뒤에도 늘고 있으면 메모리 누수예요. 껐다 켜면 돌아와요", "If it still grows much later, it's a leak. Restarting it gives the memory back")))
     looping = [name for name, how in sample.boxes if how == LOOPING]
     if looping:
-        out.append(Reason(NOTE, tr("컨테이너가 켜지다 말고 자꾸 다시 켜져요", "A container keeps restarting") + f" ({', '.join(looping[:3])}{'…' if len(looping) > 3 else ''})", [], tr(f"docker logs {looping[0]} 로 이유를 볼 수 있어요", f"docker logs {looping[0]} shows why")))
+        out.append(Reason(NOTE, tr("컨테이너가 켜지다 말고 자꾸 다시 켜져요", "A container keeps restarting") + f" ({', '.join(looping[:3])}{'…' if len(looping) > 3 else ''})", [], tr("docker logs {looping} 로 이유를 볼 수 있어요", "docker logs {looping} shows why", looping=looping[0])))
     net = sum(sum(p.net) for p in procs)
     if net >= 2e6:
-        out.append(Reason(NOTE, tr(f"인터넷을 많이 쓰고 있어요 ({speed(net)})", f"The network is busy ({speed(net)})"), most(procs, lambda p: sum(p.net), speed, 5e4), tr("인터넷만 느리면 이것 때문일 수 있어요", "If only the internet is slow, this may be why")))
+        out.append(Reason(NOTE, tr("인터넷을 많이 쓰고 있어요 ({speed})", "The network is busy ({speed})", speed=speed(net)), most(procs, lambda p: sum(p.net), speed, 5e4), tr("인터넷만 느리면 이것 때문일 수 있어요", "If only the internet is slow, this may be why")))
     return sorted(out, key=lambda r: -r.level)

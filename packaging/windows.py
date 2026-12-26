@@ -13,7 +13,8 @@ version = re.search(r'^VERSION = "([^"]+)"', Path("src/__init__.py").read_text("
 chip = "arm64" if "ARM64" in sys.version.upper() else "x64"
 small = Path("build/bowltop-line.exe").resolve()                 # The status line aquarium (--line)
 subprocess.run([sys.executable, "packaging/line.py", chip, str(small)], check=True)
-subprocess.run([sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--console", "--name", "bowltop", "--workpath", "build", "--specpath", "build", "--add-data", f"{small}{os.pathsep}src/line", "bowltop.py"], check=True)
+subprocess.run([sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--console", "--name", "bowltop", "--workpath", "build", "--specpath", "build", "--add-data", f"{small}{os.pathsep}src/line",
+                *(f"--hidden-import=src.{p.stem}" for p in sorted(Path("src").glob("lang_*.py"))), "bowltop.py"], check=True)        # Only one language is loaded, by name, so PyInstaller can't see them
 made = Path("dist/bowltop")
 shutil.copy2(made / "bowltop.exe", made / "bowl.exe")
 shutil.copy2("LICENSE", made / "LICENSE.txt")
