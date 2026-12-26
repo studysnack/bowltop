@@ -1059,7 +1059,11 @@ class App:
     @per_sample
     def topics(self) -> list[tuple[str, list[Proc]]]:
         """Words to show before anything is typed. Only the ones that match something now."""
-        return [(word, found) for word in TOPICS if (found := self.search(word.casefold()))]
+        return [(word, found) for word in TOPICS if (found := [p for p in self.search(word.casefold()) if self.means(p, word.casefold())])]
+
+    def means(self, p: Proc, q: str) -> bool:
+        """Whether the word says what this one is or does, rather than being somewhere in its name."""
+        return bool(p.agent if q == "ai" else p.trouble and says(q, *(word for word, state in STATES.items() if state == p.trouble)) or self.measure(p, q)[0] or any(q in HOLDS[hold][1] for hold in p.holds))
 
     @per_sample
     def search(self, q: str) -> list[Proc]:
@@ -1072,19 +1076,19 @@ class App:
             porter = self.world.porter() or next((p.key for p in sorted(self.everyone(), key=lambda p: -p.rss) if p.virtual), None)
         for p in self.everyone():
             name, app = p.title.casefold(), p.app.casefold()
-            rank = (0 if port in p.ports else 1 if q == str(p.pid) else 2 if p.trouble and says(q, *(word for word, state in STATES.items() if state == p.trouble)) or name.startswith(q)
+            rank = (0 if port in p.ports else 1 if q == str(p.pid) else 2 if name.startswith(q)
                     else 3 if q in name or q in app or q in p.name.casefold() else 4 if len(q) > 1 and (q in p.args.casefold() or q in places.get(p.pid, "")) else None)
-            how, much = self.measure(p, q)
-            if how or any(q in HOLDS[hold][1] for hold in p.holds):
+            much = self.measure(p, q)[1]
+            if self.means(p, q):
+                if q in ("ai", "db"):                            # So short that many names have it in the middle. AIs go busiest first
+                    found.append((-1, -p.cpu if q == "ai" else -much, -p.rss, p.pid, p))
+                    continue
                 rank = 2
             if p.key == porter and rank is None:
                 rank = 2
-            if q == "ai" and p.agent:                            # Only running AIs, busiest first
-                found.append((-1, -p.cpu, -p.rss, p.pid, p))
-                continue
             if rank is not None:
                 found.append((rank, -much if rank == 2 else 0, -p.rss, p.pid, p))
-        if found and min(f[0] for f in found) < 0:               # Names containing "ai" only when there is no AI at all
+        if found and min(f[0] for f in found) < 0:               # Names containing "ai" or "db" only when there is no AI or database at all
             found = [f for f in found if f[0] < 0]
         return [p for *_, p in sorted(found, key=lambda f: (not self.near(f[4].key), f[:4]))]        # Inside the current scope first
 

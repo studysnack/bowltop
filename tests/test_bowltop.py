@@ -1751,6 +1751,18 @@ class Fishing(unittest.TestCase):
         now = {p.key: p for p in app.source.procs}
         self.assertEqual((now[a.key].stopped, now[b.key].slow, list(app.iced), app.slowed), (False, False, [c.key], {}))
 
+    def test_words_are_about_what_it_does(self):
+        """db is in the middle of sandboxed too. Only real databases count, and a word nothing fits isn't offered."""
+        app = App(DemoSource(), 100, 30, demo=True)
+        names = [replace(proc(5, "SandboxedWorker"), start=time.time()), replace(proc(6, "WindowServer"), start=time.time()), proc(7, "mailbox", start=time.time())]
+        app.receive(Sample(names, 0, 0))
+        self.assertEqual(app.topics(), [])
+        self.assertEqual([[p.pid for p in app.search(q)] for q in ("db", "ai", "server")], [[5], [7], [6]])       # Typed, they are still names
+        app.receive(Sample([*names, proc(8, "postgres", start=time.time()), replace(proc(9, "web", start=time.time()), ports=(3000,)), replace(proc(10, "claude", start=time.time()), task="claude shop")], 0, 0))
+        found = {word: [p.pid for p in ps] for word, ps in app.topics()}
+        self.assertEqual((found["DB"], found["서버"], found["AI"]), ([8], [9], [10]))
+        self.assertEqual([[p.pid for p in app.search(q)] for q in ("db", "ai", "server")], [[8], [10], [9, 6]])
+
     def test_find_offers_words_first(self):
         """With nothing typed, it shows the words that match something now, and picking one is the same as typing it."""
         app = self.app()
