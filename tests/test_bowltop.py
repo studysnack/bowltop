@@ -3917,6 +3917,8 @@ class Rewind(unittest.TestCase):
               replace(proc(4, "node"), args="node shop.js"), replace(proc(5, "a"), args="a 3000"), replace(proc(6, "b"), ports=(3000,))]
         self.assertEqual([p.pid for p in exact("shop", us[:3], us)], [4])
         self.assertEqual([p.pid for p in exact("zsh", [us[1]], us)], [3])       # Unless it is what was asked for
+        first = replace(proc(1, "init"), args="init sh -c 'bowltop shop'")
+        self.assertEqual(exact("shop", [first, *us[:2]], [first, us[0], replace(us[1], ppid=1)]), [])
         self.assertEqual([p.pid for p in exact(":3000", us, us)], [6])
         self.assertEqual(exact("3000", us[:4], us), [])
         self.assertRegex(listing(DemoSource(), "3000"), r"^ *\d+  dev-server :3000  \d+MB  .+$")

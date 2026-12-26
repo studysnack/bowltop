@@ -1792,7 +1792,7 @@ def exact(q: str, found: list[Proc], everyone: list[Proc]) -> list[Proc]:
     if port is not None:
         return [p for p in found if port in p.ports] or [p for p in found if p.pid == port]
     parents, mine, pid = {p.pid: p.ppid for p in everyone}, set(), os.getpid()
-    while pid > 1 and pid not in mine:
+    while pid > 0 and pid not in mine:                           # In a container number 1 may be what started us
         mine.add(pid)
         pid = parents.get(pid, 0)
     return [p for p in found if p.pid not in mine or p.pid != os.getpid() and any(q in name.casefold() for name in (p.title, p.app, p.name))]
