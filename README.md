@@ -230,7 +230,7 @@ Both are built on first use. On a Mac that needs the Xcode command line tools.
 | CPU, memory, ports, folders | ✓ | ✓ | ✓ |
 | Kill, slow down, pause, orphans | ✓ | ✓ | ✓ |
 | Docker containers | ✓ | ✓ | ✓ |
-| Notifications | ✓ | △ (not verified on a desktop) | ✓ |
+| Notifications | ✓ | ✓ | ✓ |
 | Disk use | ✓ | ✓ | ✓ |
 | Network | ✓ | ✓ (TCP by default, UDP with `--udp`) | ✓ |
 | Sound and microphone | ✓ | △ (verified with virtual devices only) | ✓ |
@@ -245,7 +245,7 @@ Both are built on first use. On a Mac that needs the Xcode command line tools.
 **How far it was tested**
 
 - **macOS**: used every day.
-- **Linux**: the tests pass on Ubuntu, and the real screen ran in Debian and Alpine containers, but not yet on a desktop.
+- **Linux**: the tests pass on Ubuntu. The real screen was seen on an Xfce desktop, in GNOME Terminal, Konsole and Xfce Terminal, and in Debian and Alpine containers. The desktop ran on a virtual screen, not on a PC.
 - **Windows**: tried on a Windows 11 PC, in Windows Terminal and in the old console window. The tests pass on Windows Server 2025 too.
 
 On Linux, network use counts TCP only, so video calls, games and some browser traffic (HTTP/3) are missing. To count those too, run `bowltop --udp`. It builds a small helper (needs `gcc`) and shows one `sudo setcap` line for you to run. Only the helper gets that permission, not bowltop. `bowltop --udp off` removes it.

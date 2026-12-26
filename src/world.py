@@ -11,7 +11,7 @@ from . import dots
 from . import fish as art
 from .draw import ACCENT, FAINT, FROZEN, GRAIN, GRAY, ICE, LAMP, LEAF, PAST, SAND, SHELL, SPARK, WATER, Canvas, fit, heat, ink, pale, width
 from .season import CHESTS, box, layers, season, shell
-from .lang import tr
+from .lang import MAC, WINDOWS, tr
 from .procs import PAUSED, BUSY_DISK, BUSY_GPU, BUSY_NET, SHELLS, Proc, Sample, choose, gather, leader_of, AWAKE, MIC, SOUND
 
 TIERS = {True: (110, 400, 1100), False: (60, 260)}       # MB. Where the body size of leaders and followers grows
@@ -158,7 +158,7 @@ class Creature:
             count += f" :{self.ports[0]}"
         return [(fit(p.title if self.boss is not None or not social or p.alone or self.apart else p.app, max(24, self.room) if p.agent else self.room), FAINT if self.asleep else GRAY), (count, FAINT),
                 (f" +{size(self.gain)}" if self.gain and self.boss is None else "", LAMP),
-                (tr(" ●마이크", " ●mic") if MIC in self.holds and self.boss is None else "", ACCENT),
+                (tr(" ● 마이크", " ● mic") if MIC in self.holds and self.boss is None else "", ACCENT),
                 (f" {traffic(self.net)}" if max(self.net) >= BUSY_NET else "", WATER), (f" {digging(self.disk)}" if max(self.disk) >= BUSY_DISK else "", GRAIN),
                 (f" GPU {self.gpu:.0f}%" if self.gpu >= BUSY_GPU else "", SPARK), (f" {self.cpu:.0f}%" if self.cpu > 60 else "", heat(self.cpu)), (f" {lasting(self.toil)}" if self.toil else "", FAINT)]
 
@@ -185,7 +185,7 @@ def lasting(seconds: float) -> str:
     return tr(f"{s // 60}분째", f"for {s // 60}m") if s < 3600 else tr(f"{s // 3600}시간째", f"for {s // 3600}h") if s < 86400 else tr(f"{s // 86400}일째", f"for {s // 86400}d")
 
 
-SIGNS = ["↓", "↑"]        # Receiving, sending. Words where the console can't draw arrows in one cell
+SIGNS = ["↓", "↑"] if MAC or WINDOWS else ["↓ ", "↑ "]        # Receiving, sending. On Linux a Korean or Japanese font may draw them over the next cell too. Words where the console can't draw arrows in one cell
 
 
 def traffic(net: tuple) -> str:

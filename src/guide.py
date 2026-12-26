@@ -20,7 +20,7 @@ PAGES = (
     (tr("시스템, 셸", "System, shell"), tr("해파리는 끌 수 없어요", "jellyfish: can't kill"), [("jelly", 0, -5, 0, {}), ("snail", 0, 4.5, 0.3, {})], "mlw"),
     (tr("인터넷 쓰는 중", "Using network"), tr("많이 쓰면 파란 점", "blue dots when heavy"), [("fish", 1, -4, 0, {"net": (3e6, 0)})], "mlw"),
     (tr("디스크와 GPU", "Disk and GPU"), tr("모래알과 반짝임", "sand and sparkles"), [("fish", 1, -4.5, -0.8, {"disk": (0, 2e7), "path": "e"}), ("fish", 1, 4, 0, {"gpu": 80, "path": "d"})], "mlw"),
-    ([(tr("소리", "Sound"), -4), (tr("●마이크", "●mic"), 4)], tr("소리를 내면 음표", "a note means sound"), [("fish", 1, -4, 0.4, {"holds": (SOUND,)}), ("fish", 1, 4, 0.4, {})], "mlw"),
+    ([(tr("소리", "Sound"), -4), (tr("● 마이크", "● mic"), 4)], tr("소리를 내면 음표", "a note means sound"), [("fish", 1, -4, 0.4, {"holds": (SOUND,)}), ("fish", 1, 4, 0.4, {})], "mlw"),
     (tr("절전을 막는 중", "Prevents sleep"), tr("컴퓨터가 안 자요", "the computer stays on"), [("fish", 1, -2, 0, {"holds": (AWAKE,), "path": "fish"})], "ml"),
     (tr("혼자 남은 고아", "Orphans"), tr("부모가 먼저 꺼졌어요", "their parent is gone"), [("fish", 1, -5, 0.4, {"orphan": True, "path": "fish"}), ("snail", 0, 4.5, 0.8, {"orphan": True})], "mlw"),
     (tr("멈춘 것", "Stopped"), tr("f로 다시 움직여요", "f lets it go on"), [("fish", 1, 0, 0, {"stat": "T", "path": "f"})], "mlw"),

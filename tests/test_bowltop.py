@@ -44,7 +44,7 @@ from src.mac import NetMeter, parse_net, parse_ports, parse_ps
 from src.procs import AWAKE, MIC, SOUND, DemoSource, Proc, RealSource, Sample, choose, descendants, mark_orphans, names, task_of
 from src.season import season
 from src.tape import GAP, Tape
-from src.world import BOX, MUG, Creature, World, lasting
+from src.world import BOX, MUG, SIGNS, Creature, World, lasting
 
 HERE = Path(__file__).resolve().parent.parent
 CODE = HERE / "src"
@@ -404,7 +404,7 @@ Kernel Assertions: 0x104=USB,MAGICWAKE
             app.tick(1 / 12)
             heard += bool(app.world.notes)
         text = "\n".join("".join(c for c, _ in line) for line in app.draw().cells)
-        self.assertIn("●마이크", text)
+        self.assertIn("● 마이크", text)
         self.assertTrue(heard)
         self.assertEqual([p.title for p in app.search("잠")], ["train.py"])
         self.assertEqual({p.app for p in app.search("소리")}, {"Music", "Browser"})
@@ -942,8 +942,8 @@ class Living(unittest.TestCase):
         app = App(DemoSource(), 120, 34, demo=True, seed=1)
         app.receive(app.source.sample())
         text = "\n".join("".join(c for c, _ in row) for row in app.draw().cells)
-        self.assertIn("Browser 14 ↓3.4MB/s", text)
-        self.assertIn("↑620KB/s", text)
+        self.assertIn(f"Browser 14 {SIGNS[0]}3.4MB/s", text)
+        self.assertIn(f"{SIGNS[1]}620KB/s", text)
         app.key("/")
         for c in "인터":
             app.key(c)
@@ -3368,7 +3368,7 @@ class Season(unittest.TestCase):
         from src.world import SIGNS, traffic
         with mock.patch.object(sys.modules["src.world"], "SIGNS", ["받기 ", "보내기 "]):
             self.assertEqual((traffic((3.4e6, 1)), traffic((1, 6.2e5))), ("받기 3.4MB/s", "보내기 620KB/s"))
-        self.assertEqual(SIGNS, ["↓", "↑"])
+        self.assertEqual([sign.strip() for sign in SIGNS], ["↓", "↑"])
         self.assertEqual([narrow("♪", wide), narrow("♪", wide - {"♫"})], ["#", "♫"])
         for cols, key in ((60, "w"), (80, "t"), (120, "w"), (120, "t")):                # Not ^v, which reads as Ctrl+V
             app = App(DemoSource(), cols, 30, demo=True, seed=3)
@@ -4257,7 +4257,7 @@ class Insides(unittest.TestCase):
         app.draw()
         for word, want in (("디스크", ["backup", "encode"]), ("gpu", ["Game"]), ("그래픽", ["Game"])):
             self.assertEqual([p.title for p in app.search(word)][:2], want)
-        for word, want in (("디스크", "읽기 120MB/s"), ("gpu", "74%"), ("인터넷", "↓3.4MB/s"), ("game", "")):
+        for word, want in (("디스크", "읽기 120MB/s"), ("gpu", "74%"), ("인터넷", f"{SIGNS[0]}3.4MB/s"), ("game", "")):
             app.query = word
             self.assertEqual(app.why(app.search(word)[0]), want)
 

@@ -40,8 +40,9 @@ Terminals differ in which dots they can draw. When fixing something on screen, f
 - A new character or shape has to be drawn in both `fish.py` and `quad.py`. `test_quarter_art` compares their sizes.
 - The status line aquarium has only two kinds: Ghostty's dots, and quarter blocks everywhere else (`BIG4`, `SMALL4`, `CRAB4` in `line.c`). Its water uses `▂▄▆`.
 - Never write the number 4 for the dots in a cell's height; use `dots.TALL`. If `lru_cache` keeps a picture that depends on the kind of dot, add `@dots.redraw` too.
+- Some signs (`↓`, `↑`, `●`) come from the Korean or Japanese font on Linux and are drawn over the next cell, though they count as one. Leave a space after them.
 - One cell holds at most two colors, text and background.
-- Colors are chosen for a dark background. For a light one, `sunlit` in `draw.py` changes them just before sending, so drawing code never asks which it is. The terminal is asked for its background (`ASK`), and the answer arrives among the keys: `parse_keys` must swallow all of it, because it holds letters such as `f`. Not asked on Windows. No real light terminal has been seen yet, only pictures.
+- Colors are chosen for a dark background. For a light one, `sunlit` in `draw.py` changes them just before sending, so drawing code never asks which it is. The terminal is asked for its background (`ASK`), and the answer arrives among the keys: `parse_keys` must swallow all of it, because it holds letters such as `f`. Not asked on Windows. Seen working in a white GNOME Terminal.
 
 ## Two languages
 
@@ -187,7 +188,7 @@ The version is written in one place, `VERSION` in `src/__init__.py`, and `CHANGE
 - How `quarter` looks in the Mac's own Terminal. Only checked, under the same conditions, that no braille comes out.
 - How `sixth` looks in iTerm.
 - The opened menu of the menu bar aquarium. Only seen as an image file.
-- The screen and notifications (`notify`) on a Linux desktop.
+- GNOME and KDE themselves. An Xfce desktop on a virtual screen (Xvfb in a container) showed the screen in GNOME Terminal, Konsole and Xfce Terminal, and the notification arrived.
 - GPU use on Linux. Only tried with made-up files and a made-up `nvidia-smi`.
 
 ## Worth trying next
