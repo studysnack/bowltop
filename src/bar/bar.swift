@@ -146,6 +146,13 @@ func footprint(_ pid: Int32) -> Double? {
     return failed == 0 ? Double(info.ri_phys_footprint) / 1_048_576 : nil
 }
 
+/// When it started, in microseconds. A number used again belongs to one that started later.
+func born(_ pid: Int32) -> UInt64 {
+    var info = proc_bsdinfo()
+    let size = Int32(MemoryLayout<proc_bsdinfo>.size)
+    return proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size ? info.pbi_start_tvsec * 1_000_000 + info.pbi_start_tvusec : 0
+}
+
 final class Meter {
     private var scripts: [Int32: (String, String)] = [:]      // For each process (path, script name)
 
@@ -165,7 +172,7 @@ final class Meter {
     let total = Double(ProcessInfo.processInfo.physicalMemory)
     private let host = mach_host_self()                       // Asked once, because every answer would have to be given back
     private var cpu = 0.0, used = 0.0
-    private var before: [Int32: (Double, String)] = [:], at = 0.0, ticks: (Double, Double) = (0, 0)
+    private var before: [Int32: (Double, String, UInt64)] = [:], at = 0.0, ticks: (Double, Double) = (0, 0)
 
     /// CPU is known from the second time on. May be called in the background.
     func sample() -> Look {
@@ -181,7 +188,7 @@ final class Meter {
             app.mb += (p.uid == getuid() ? footprint(p.pid) : nil) ?? p.mb; app.pids.append(p.pid)
             found[key] = app
         }
-        before = Dictionary(procs.map { ($0.pid, ($0.spent, $0.path)) }, uniquingKeysWith: { a, _ in a })
+        before = Dictionary(procs.map { ($0.pid, ($0.spent, $0.path, born($0.pid))) }, uniquingKeysWith: { a, _ in a })
         at = now
         whole()
         return Look(apps: found.values.sorted { ($0.cpu, $0.mb) > ($1.cpu, $1.mb) }, cpu: cpu, used: used)
@@ -190,7 +197,7 @@ final class Meter {
     /// Excludes ones that ended and whose number went to another, and any the system needs that only share the name. Called on the same queue (work) as sample.
     func still(_ pids: [Int32]) -> [Int32] {
         parse(run("/bin/ps", ["-Axwwo", "pid=,ppid=,uid=,rss=,time=,comm="]).1)
-            .filter { p in pids.contains(p.pid) && p.uid == getuid() && !guarded(p.path) && before[p.pid].map { $0.1 == p.path && $0.0 <= p.spent } == true }.map(\.pid)
+            .filter { p in pids.contains(p.pid) && p.uid == getuid() && !guarded(p.path) && before[p.pid].map { $0.1 == p.path && $0.0 <= p.spent && $0.2 == born(p.pid) } == true }.map(\.pid)
     }
 
     private func whole() {
