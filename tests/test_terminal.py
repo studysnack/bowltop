@@ -189,6 +189,15 @@ class RealTerminal(unittest.TestCase):
         self.assertEqual(self.finish(pid), 0)
         os.close(fd)
 
+    def test_any_key_ends_the_screen_saver(self):
+        for key in (b"\x0c", b"a"):
+            pid, fd = self.start("--demo", "--saver")
+            self.until(fd, "\x1b[2J")
+            os.write(fd, key)
+            self.until(fd, "\x1b[?1049l")
+            self.assertEqual(self.finish(pid), 0)
+            os.close(fd)
+
     def test_told_how_to_undo_the_whole_family(self):
         """Slowing takes the children along, so the command printed on leaving has to bring them back too."""
         source = RealSource()
