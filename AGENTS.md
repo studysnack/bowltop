@@ -101,6 +101,7 @@ The code is in `src/` and the tests are in `tests/`. `bowltop.py` at the root is
 | File | What it does |
 |---|---|
 | `app.py` | Screen, keys, bottom panels (`foot_*`), killing and the net (`suspects`, `others`, `catch`), command line options |
+| `install.py` | What goes outside the main screen: building and placing the menu bar and status line aquariums, and the UDP helper (`--bar`, `--line`, `--udp`) |
 | `procs.py` | Process reading shared by all systems (`RealSource`), choosing (`choose`, `gather`), checks before killing, fakes for practice (`DemoSource`) |
 | `mac.py`, `linux.py`, `windows.py` | How each system reads and kills. `unix.py` holds the signals macOS and Linux share |
 | `senses.py` | The graphics chip, sound and the microphone on Windows |
@@ -121,7 +122,10 @@ No history is saved to files. The list of ended programs and the past are gone o
 
 ## Checking a change
 
+Tests are split by subject, one file each in `tests/`. What they share is in `common.py`, which has to be imported before anything from `src`.
+
 ```bash
+python3 -m unittest tests.test_language          # only one subject
 python3 -m unittest                  # 287 tests, a minute or two. Running two at once makes test_real_children fail, because each counts the other's processes
 /usr/bin/python3 -m unittest         # also on the 3.9 that comes with the Mac
 uv run tools/shot.py out.png 120x30 --quarter --seconds 9 --keys "x down space"    # as seen in the Mac's own Terminal

@@ -50,7 +50,7 @@ def noise():
 
 
 def crowd():
-    from tests.test_bowltop import proc                         # This changes the kind of dot, so choose again
+    from tests.common import proc                         # This changes the kind of dot, so choose again
     dots.use(getattr(dots, args.dots.upper()))
     pairs = []
     for seed in range(40):

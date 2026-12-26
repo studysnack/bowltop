@@ -1,0 +1,1184 @@
+"""Keys, panels, finding and killing. Tests that really kill something only touch a sleep started right here"""
+import os
+import re
+import shlex
+import signal
+import struct
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from pathlib import Path
+from dataclasses import replace
+from unittest import mock
+
+from tests.common import finish_off, HERE, proc, unix, WINDOWS, WINE
+from src import dots
+from src import procs
+from src.draw import width
+from src.app import App, parse_keys
+from src.only import Want
+from src import fish as art
+from src.fish import COATS, sprite
+from src.diary import Diary
+from src.mac import NetMeter
+from src.procs import DemoSource, Proc, RealSource, Sample, descendants
+from src.season import season
+from src.term import browse
+
+if not WINDOWS:
+    import pty
+    import resource
+
+
+class Handy(unittest.TestCase):
+    def app(self, cols: int, rows: int) -> App:
+        app = App(DemoSource(), cols, rows, demo=True, seed=1)
+        app.receive(app.source.sample())
+        app.draw()
+        return app
+
+    def test_caps_lock(self):
+        app = self.app(100, 30)
+        app.key("X")
+        self.assertEqual(app.mode, "net")
+        app.key("esc")
+        app.key("/")
+        app.key("X")
+        self.assertEqual(app.query, "X")                        # Typed text stays as is
+        app.key("esc")
+        app.key("Q")
+        self.assertTrue(app.quit)
+
+    def test_narrow_windows_keep_the_way_to_help(self):
+        app = self.app(60, 18)
+        for _ in range(2):                                      # With and without a selection
+            last = "".join(ch for ch, _ in app.draw().cells[-1])
+            self.assertIn("? ", last)
+            self.assertIn("x ", last)
+            app.key("down")
+
+    def test_a_closed_pipe_is_not_an_error(self):
+        done = subprocess.run(f"{shlex.quote(sys.executable)} bowltop.py --demo --why | true", shell=True, capture_output=True, cwd=Path(__file__).resolve().parent.parent) if os.name != "nt" else None
+        self.assertEqual(done.stderr if done else b"", b"")
+
+
+class Fishing(unittest.TestCase):
+    def app(self):
+        app = App(DemoSource(), 100, 30, demo=True, seed=1)
+        app.receive(app.source.sample())
+        return app
+
+    def pick(self, app, name):
+        for key in ["/", *name, "enter"]:
+            app.key(key)
+        self.assertEqual(app.world.creatures[app.selected].proc.name, name)
+        return app.selected
+
+    def test_needs_a_yes(self):
+        app = self.app()
+        key = self.pick(app, "Notes")
+        for no in ("n", "esc", "q", "enter", "tab"):
+            app.mode = "watch"
+            app.key("x")
+            app.asked_at -= 1
+            app.key(no)
+            self.assertNotEqual(app.world.creatures[key].state, "hooked", no)
+            self.assertFalse(app.quit)
+        app.key("x")
+        app.key("enter")
+        app.asked_at -= 1
+        app.key("enter")                                    # The default is not to kill
+        self.assertEqual(app.mode, "watch")
+        self.assertNotEqual(app.world.creatures[key].state, "hooked")
+        app.key("x")
+        app.key("y")                                        # A y right after the question is ignored
+        self.assertEqual(app.mode, "confirm")
+        app.asked_at -= 1
+        app.key("ㅛ")
+        self.assertEqual(app.world.creatures[key].state, "hooked")
+        app.receive(app.source.sample())
+        self.assertEqual(app.world.creatures[key].state, "caught")
+        for _ in range(40):
+            app.tick(0.1)
+        self.assertEqual(app.world.caught, 1)
+
+    def test_freeze_and_thaw(self):
+        app = self.app()
+        key = self.pick(app, "Music")
+        app.key("f")
+        app.asked_at -= 1
+        app.key("enter")                                    # The default is not to kill
+        self.assertFalse(app.world.creatures[key].proc.stopped or app.iced)
+        app.key("ㄹ")
+        app.asked_at -= 1
+        app.key("y")
+        app.receive(app.source.sample())
+        c = app.world.creatures[key]
+        self.assertTrue(c.proc.stopped and app.iced and c.state != "hooked")
+        app.key("f")                                        # Thawing doesn't ask
+        self.assertEqual(app.mode, "watch")
+        app.receive(app.source.sample())
+        self.assertFalse(app.world.creatures[key].proc.stopped)
+        app.source.freeze(c.proc, True)                      # If it stops again after thawing, say so
+        app.thawed[key] -= 2
+        app.receive(app.source.sample())
+        self.assertIn("fg", app.message)
+
+    def test_family(self):
+        app = self.app()
+        self.pick(app, "python3")
+        self.assertIn("부모 bash", "".join(c[0] for c in app.draw().cells[-3]))
+        app.key("p")
+        me = app.world.creatures[app.selected]
+        self.assertEqual(me.proc.name, "bash")
+        self.assertIn("python3", {child.proc.name for parent, child in app.world.family(me.key) if parent is me})
+        app.key("p")
+        self.assertIn("시스템", app.message)
+
+    def test_find_by_port(self):
+        app = self.app()
+        for query in ("3000", ":3000"):
+            app.key("/")
+            for c in query:
+                app.key(c)
+            self.assertEqual(app.matches()[0].name, "dev-server")
+            app.key("enter")
+            text = "".join("".join(c[0] for c in line) for line in app.draw().cells)
+            self.assertIn("포트 3000", text)
+            self.assertIn("dev-server :3000", text)
+            self.assertIn("./dev-server --port 3000 --watch", text)
+        app.key("/")
+        for c in "epochs":                                  # Also finds words inside the command
+            app.key(c)
+        self.assertEqual([p.title for p in app.matches()], ["train.py"])
+
+    def test_diary(self):
+        d = Diary(501)
+        old, job, blink = proc(5, "old", start=10.0), proc(6, "job", start=1001.0, cpu=90), proc(7, "blink", start=1001.0)
+        helper = Proc(**{**proc(8, "Helper", start=1001.0, path="/Applications/A.app/Contents/Helper").__dict__, "app": "A"})
+        d.update([old], 1000.0, set())
+        self.assertEqual(d.rows(), [])                      # What was already there is noted only when it ends
+        d.update([old, job, blink, helper, proc(9, "zsh", start=1001.0)], 1002.0, set())
+        d.update([old, job], 1062.0, set())
+        self.assertEqual([(e.proc.name, e.how) for e in d.rows()], [("job", "")])
+        ended = d.update([], 1100.0, {old.key})
+        self.assertEqual({(e.proc.name, e.how) for e in ended}, {("old", "껐음"), ("job", "끝남")})
+        job_entry = next(e for e in d.rows() if e.proc.name == "job")
+        self.assertEqual((job_entry.lived, job_entry.busy, job_entry.cpu), (99.0, 60.0, 90))
+        app = self.app()
+        app.diary = d
+        for size in ((40, 12), (80, 24), (120, 40)):
+            app.resize(*size)
+            app.key("d")
+            text = "".join("".join(c[0] for c in line) for line in app.draw().cells)
+            self.assertTrue("끝난 프로그램" in text and "job" in text and "껐음" in text, size)
+            app.key("down")
+            self.assertEqual(app.mode, "diary")
+            app.key("ㅇ")
+            self.assertEqual(app.mode, "watch")
+
+    def test_history_is_kept_for_everyone(self):
+        app = self.app()
+        for _ in range(60):
+            app.receive(app.source.sample())
+        self.assertEqual({len(app.world.trails[p.key]) for p in app.everyone() if p.app == "Browser"}, {40})
+        self.assertEqual(set(app.world.trails), {p.key for p in app.everyone()})
+        before = [len(v) for v in app.world.trails.values()]
+        self.pick(app, "Notes")                             # Bringing it in through search doesn't note it twice
+        self.assertEqual(before, [len(v) for v in app.world.trails.values()])
+
+    def test_stubborn_needs_force(self):
+        app = self.app()
+        key = self.pick(app, "Game")
+        for force in (False, True):
+            app.key("x")
+            self.assertEqual(app.force, force)
+            app.asked_at -= 1
+            app.key("y")
+            app.receive(app.source.sample())
+            for _ in range(70):
+                app.tick(0.1)
+        self.assertNotIn(key, app.world.creatures)
+
+    def test_start_again_what_was_killed(self):
+        """The command is noted while the program is alive, because nobody can tell once it is gone."""
+        app = self.app()
+        key = self.pick(app, "dev-server")
+        app.key("x")
+        app.asked_at -= 1
+        app.key("y")
+        self.assertIn("다시 켤 명령은 d", app.message)
+        app.receive(app.source.sample())
+        for _ in range(30):
+            app.tick(0.1)
+        text = lambda: "\n".join("".join(ch for ch, _ in row) for row in app.draw().cells)
+        app.key("d")
+        self.assertRegex(text(), r"❯ \d\d:\d\d  dev-server .*껐음")
+        self.assertIn("c 다시 켤 명령 복사", text())
+        app.key("c")
+        self.assertEqual((app.mode, app.clipboard), ("watch", f"cd {procs.HOME}/projects/dev-server && ./dev-server --port 3000 --watch"))
+        self.pick(app, "encode")
+        app.key("x")
+        app.asked_at -= 1
+        app.key("y")
+        self.assertNotIn("다시 켤", app.message)                                  # Told only once
+        last = next(e for e in app.diary.entries.values() if not e.end and app.recipes[e.proc.key][1])
+        kept, last.proc = app.recipes[last.proc.key][1], replace(last.proc, args="")
+        with mock.patch.object(app.source, "command", lambda proc: ""):         # Just before it ends, its command can no longer be read
+            app.remember()
+        self.assertEqual(app.recipes[last.proc.key][1], kept)
+        app.source.command = lambda proc: ""                                    # One that can't be kept exact is never offered
+        app.recipes = {}
+        app.remember()
+        app.clipboard = ""
+        app.key("d")
+        self.assertNotIn("명령 복사", text())
+        app.key("c")
+        self.assertEqual((app.clipboard, "복사하지 않았어요" in app.message), ("", True))
+        self.assertLessEqual(app.recipes.keys(), app.diary.entries.keys())
+
+    def test_net(self):
+        app = self.app()
+        app.key("g")
+        groups = {(name, why): len(ps) for name, why, ps in app.suspects()}
+        self.assertEqual(groups, {("zsh", "고아"): 3, ("dev-server", "고아"): 1, ("vim", "멈춤"): 1, ("train.py", "계속 바쁨"): 1})
+        app.key("down"), app.key("enter")                   # If none were added, ask about the one pointed at
+        self.assertEqual((app.mode, [p.name for p in app.caged]), ("confirm", ["dev-server"]))
+        app.key("esc"), app.key("g")
+        app.key(" ")                                        # Only the top group (zsh)
+        app.key("enter")
+        self.assertEqual((app.mode, app.action, app.answer), ("confirm", "net", 0))
+        text = "".join("".join(c[0] for c in line) for line in app.draw().cells)
+        for word in ("프로세스 3개를 끌까요", "zsh 3마리", "❯ 끄지 않기"):
+            self.assertIn(word, text)
+        before = len(app.source.procs)
+        app.asked_at -= 1
+        app.key("enter")                                    # The default is not to kill
+        self.assertEqual((app.mode, len(app.source.procs)), ("watch", before))
+        for key in ("g", " ", "enter", "down"):
+            app.key(key)
+        app.asked_at -= 1
+        app.key("enter")
+        self.assertEqual(before - len(app.source.procs), 3)
+        self.assertTrue(any(p.name == "dev-server" for p in app.source.procs) and any(p.name == "vim" for p in app.source.procs))
+        app.receive(app.source.sample())
+        for _ in range(100):
+            app.tick(0.1)
+        self.assertEqual((app.world.net, app.world.netted), (None, {}))
+        self.assertFalse(any(c.proc.name == "zsh" and c.proc.orphan for c in app.world.creatures.values()))
+        app.haul = (app.haul[0], app.haul[1] - 10)
+        app.tick(0.1)
+        self.assertEqual(app.world.caught, 3)
+        self.assertIn("3개를 껐어요", app.message)
+
+    def test_net_kills_are_noted_as_killed(self):
+        app = self.app()
+        for key in ("g", "down", "enter", "down"):
+            app.key(key)
+        app.asked_at -= 1
+        app.key("enter")
+        app.receive(app.source.sample())
+        self.assertEqual([(e.proc.name, e.how) for e in app.diary.rows()], [("dev-server", "껐음")])
+
+    def test_season_changes_at_midnight(self):
+        app = self.app()
+        app.world.day, app.world.season = (0, 0), "없음"
+        app.receive(app.source.sample())
+        self.assertEqual((app.world.day, app.world.season), (time.localtime()[1:3], season(*time.localtime()[1:3])))
+
+    def test_folder_shown_follows_the_program(self):
+        app = self.app()
+        self.pick(app, "Game")
+        for place in ("/tmp/one", "/tmp/two"):
+            with mock.patch.object(app.source, "folder", return_value=place):
+                app.receive(app.source.sample())
+                app.draw()
+            self.assertEqual(list(app.folders.values()), [place])
+
+    def test_numbers_are_never_cut(self):
+        """162% cut to 16… reads as another number."""
+        fixed = mock.patch.object(os, "cpu_count", return_value=8)                 # With many cores the same load is no reason to be slow
+        fixed.start()
+        self.addCleanup(fixed.stop)
+        app = self.app()
+        app.key("w")
+        for cols in range(40, 130):
+            app.resize(cols, 24)
+            rows = ["".join(c[0] for c in row).rstrip() for row in app.draw().cells[app.edge:]]
+            for row in rows:
+                if "●" in row or "○" in row:
+                    self.assertNotRegex(row, r"\d[\d.]*…|\d$", cols)
+        app.resize(100, 24)
+        self.assertRegex("".join(c[0] for row in app.draw().cells for c in row), r"Game \d+%   train\.py \d+%   \w+ \d+%")
+
+    def test_what_matters_is_not_cut_when_narrow(self):
+        """Being at work and the column names stay whole. Age and the note make way."""
+        app = self.app()
+        for cols in range(66, 100):
+            app.resize(cols, 24)
+            app.key("g")
+            rows = ["".join(c[0] for c in row).rstrip() for row in app.draw().cells[app.edge + 2:app.edge + 6]]
+            self.assertFalse([row for row in rows if row.endswith("…")], cols)
+            app.key("esc")
+            self.pick(app, "Browser")
+            app.key("t")
+            self.assertTrue("".join(c[0] for c in app.draw().cells[app.edge + 1]).rstrip().endswith("PID" if cols >= 72 else ("memory", "메모리")), cols)
+            app.key("esc")
+
+    def test_search_with_nothing_found_stays_open(self):
+        app = self.app()
+        for key in ("/", "z", "z", "z", "enter"):
+            app.key(key)
+        text = "".join(c[0] for row in app.draw().cells for c in row)
+        self.assertEqual((app.mode, app.query, "Enter" in text), ("search", "zzz", False))
+
+    def test_pointer_never_leaves_the_list(self):
+        app = self.app()
+        app.key("/")
+        app.cursor = 99                                     # The list got shorter while pointing at its end
+        rows = ["".join(c[0] for c in row) for row in app.draw().cells[app.edge:]]
+        self.assertEqual((sum(row.startswith("  ❯") for row in rows), app.cursor), (1, len(app.topics()) - 1))
+
+    def test_one_being_killed_is_not_picked_from_another_scope(self):
+        app = self.app()
+        game = self.pick(app, "Game")
+        app.key("x")
+        app.asked_at -= 1
+        app.key("y")
+        app.narrow([Want("Browser", exact=True)])
+        self.assertIn(game, app.world.creatures)
+        self.assertNotIn(game, [c.key for c in app.world.pickable()])
+
+    def test_app_name_keeps_its_spelling(self):
+        zen = replace(proc(5, "zen"), app="Zen")
+        self.assertEqual((zen.title, replace(zen, name="gpu-helper").title, replace(zen, task="job.py").title), ("Zen", "gpu-helper", "job.py"))
+
+    def test_page_keys(self):
+        self.assertEqual(parse_keys("\x1b[5~\x1b[6~\x1b[3~"), (["pageup", "pagedown"], ""))
+        app = self.app()
+        app.key("pagedown")                                 # Does nothing outside lists
+        self.assertEqual((app.mode, app.selected), ("watch", None))
+        app.key("g")
+        app.key("pagedown")
+        self.assertEqual(app.cursor, 8)
+        app.key("pageup")
+        self.assertEqual(app.cursor, 0)
+
+    def test_net_holds_everything(self):
+        """Can be picked without being an orphan. Only an app's main process is added, and rows don't swap while choosing."""
+        now = time.time()
+        path = lambda p, app: replace(p, path=f"/Applications/{app}.app/Contents/MacOS/{p.name}", app=app)
+        mine = [path(proc(10, "Zen", mb=900, start=now - 50), "Zen"), path(proc(11, "tab", mb=300, ppid=10, start=now - 40), "Zen"), proc(20, "node", mb=200, start=now - 30),
+                proc(21, "node", mb=100, ppid=20, start=now - 20), proc(30, "node", mb=10, start=now - 20), replace(proc(40, "lost", mb=5, start=now - 20), orphan=True), proc(50, "root-thing", uid=0)]
+        app = App(DemoSource(), 110, 32, seed=1)
+        app.receive(Sample(mine, 0, 0))
+        app.key("x")
+        self.assertEqual([(name, why, [p.pid for p in ps]) for name, why, ps in app.catch()], [("lost", "고아", [40]), ("Zen", "", [10]), ("node", "", [20, 30])])
+        app.key("a")
+        self.assertEqual([p.pid for p in app.basketful()], [40])               # Adding all takes only the likely ones
+        app.key("a"), app.key("down"), app.key("down"), app.key(" ")
+        app.receive(Sample([replace(p, rss=p.rss * 90) if p.name == "node" else p for p in mine[:5]], 0, 0))
+        self.assertEqual([g[0] for g in app.catch()], ["Zen", "node"])         # Even if it grows heavier, or one before it vanishes
+        self.assertEqual((app.catch()[app.cursor][0], [p.pid for p in app.basketful()]), ("node", [20, 30]))
+        text = "".join(c for row in app.draw().cells for c, _ in row)
+        self.assertIn("프로세스 2개", text)
+        app.key("enter")
+        self.assertIn("프로세스 2개를 끌까요?", "".join(c for row in app.draw().cells for c, _ in row).replace("  ", " "))
+
+    def test_every_terminal_gets_solid_dots(self):
+        for name, version, want in (("ghostty", "1.3.1", "SOLID"), ("iTerm.app", "3.7.10", "SIXTH"), ("iTerm.app", "3.4.20", "QUARTER"), ("Apple_Terminal", "470", "QUARTER"), ("", "", "QUARTER")):
+            with mock.patch.dict(os.environ, {"TERM_PROGRAM": name, "TERM_PROGRAM_VERSION": version}):
+                self.assertIs(dots.pick(), getattr(dots, want), name)
+        self.assertEqual((len(set(dots.SIXTH)), dots.SIXTH[1], dots.SIXTH[21], dots.SIXTH[42], dots.SIXTH[62], dots.SIXTH[63]), (64, "\U0001fb00", "▌", "▐", "\U0001fb3b", "█"))
+        was = dots.GLYPHS
+        self.addCleanup(dots.use, was)
+        self.assertEqual([dots.QUARTER[n] for n in (0, 1, 4, 5, 16, 64, 170, 240, 255)], [" ", "▘", "▘", "▘", "▖", "▖", "▐", "▄", "█"])
+        for glyphs, tall in ((dots.SIXTH, 3), (dots.SOLID, 4), (dots.QUARTER, 4), (dots.BRAILLE, 4)):
+            dots.use(glyphs)
+            for cols, rows in ((110, 32), (80, 24), (60, 16), (30, 8)):
+                app = App(DemoSource(), cols, rows, seed=2)
+                app.receive(app.source.sample())
+                for key in ("", "?", "esc", "tab", "x", "esc", "r", "esc", "g", " ", "esc", "v"):
+                    app.key(key) if key else None
+                    for _ in range(20):
+                        app.tick(0.1)
+                    seen = {c for row in app.draw().cells for c, _ in row if 0x1CC00 <= ord(c or " ") <= 0x1FBFF or 0x2580 <= ord(c or " ") <= 0x259F or 0x2800 <= ord(c or " ") <= 0x28FF}
+                    self.assertTrue(seen <= set(glyphs), (tall, cols, key, seen - set(glyphs)))
+
+    def test_quarter_art(self):
+        """Art for the Mac's own Terminal: rows are equally wide, dots come in pairs, and each has one eye. About as many cells as the original art."""
+        was = dots.GLYPHS
+        self.addCleanup(dots.use, was)
+        kinds = [(f"fish/{coat}".rstrip("/"), size) for coat in COATS for size in range(5)] + [("jelly", 0), ("jelly", 1), ("crab", 0), ("crab", 1), *((kind, size) for kind in ("octopus", "seahorse") for size in range(5)),
+                 *((k, 0) for k in ("snail", "slug", "puff", "turtle", "bone", "whale")), ("whale", 1)]
+        dots.use(dots.SOLID)
+        fine = {at: art.dots_of(*at) for at in kinds}
+        dots.use(dots.QUARTER)
+        for at in kinds:
+            for frame in range(8):
+                rows = art.bitmap(*at, frame, False)
+                self.assertEqual(len({len(row) for row in rows}), 1, at)
+                self.assertEqual(rows[::2], rows[1::2])
+                self.assertLessEqual(len(art.underside(*at)), len(rows))
+                self.assertEqual(sprite(*at, frame, False, False, False, 1, 2).w, (len(rows[0]) + 2) // 2)
+            wide, tall = art.dots_of(*at)
+            self.assertLessEqual(abs(wide - fine[at][0]), 1, at)
+            self.assertLessEqual(abs(tall - fine[at][1]), 3, at)
+            if at[0].startswith("fish") and at[1]:
+                self.assertGreater(sum(map(sum, art.bitmap(*at, 0, True))), sum(map(sum, art.bitmap(*at, 0, False))), at)       # Eyes close when asleep
+
+    def test_it_is_calm(self):
+        """Easy on the eyes: slow even when busy, name tags don't tremble, and several are resting."""
+        app = App(DemoSource(), 150, 40, seed=4)
+        app.receive(app.source.sample())
+        for _ in range(150):
+            app.tick(1 / 15)
+        was, signs, still, fast = {}, 0, 0, 0.0
+        for i in range(15 * 20):
+            app.tick(1 / 15)
+            app.draw()
+            for c in app.world.creatures.values():
+                if c.boss is None and c.state == "swim":
+                    x, sign = was.get(c.key, (c.x, c.sign))
+                    fast, signs = max(fast, abs(c.x - x) * 15), signs + (sign != c.sign)
+                    still += c.resting
+                    was[c.key] = c.x, c.sign
+        self.assertLess(fast, 6)
+        self.assertLess(signs / 20 / len(was), 0.5)                            # One name tag moves less than once in 2 seconds
+        self.assertGreater(still / 300 / len(was), 0.25)
+
+    def test_nobody_rests_on_the_way_home(self):
+        """When "show only this" changes the zones, it doesn't rest before reaching its own."""
+        app = App(DemoSource(), 110, 32, seed=1)
+        app.receive(app.source.sample())
+        for _ in range(90):
+            app.tick(1 / 15)
+        for key in ["o", *"ter", "enter"]:
+            app.key(key)
+        for _ in range(15 * 25):
+            app.tick(1 / 15)
+        for c in app.world.creatures.values():
+            if c.boss is None and c.alive and not c.floor and c.state == "swim":
+                self.assertTrue(c.span[0] * 110 - 2 <= c.x <= c.span[1] * 110 + 2, (c.proc.title, c.x, c.span))
+                self.assertFalse(c.resting and app.world.touching(c), c.proc.title)
+
+    def test_net_leaves_the_busy_ones(self):
+        app = self.app()
+        app.source.procs.append(proc(5000, "sh", start=time.time() - 900))
+        app.source.procs[-1] = Proc(**{**app.source.procs[-1].__dict__, "orphan": True, "args": "sh -c zip.py"})
+        app.source.procs.append(proc(5001, "zip.py", cpu=80, ppid=5000, start=time.time() - 900))
+        app.receive(app.source.sample())
+        app.key("g")
+        text = "".join("".join(c[0] for c in line) for line in app.draw().cells)
+        self.assertIn("zip.py 돌리는 중", text)
+        app.key("a")                                        # Adding all leaves out those at work
+        self.assertNotIn(5000, {p.pid for p in app.basketful()})
+        self.assertNotIn("dev-server", {p.name for p in app.basketful()})
+        self.assertEqual(len(app.basketful()), 4)
+        while app.catch()[app.cursor][0] != "sh":
+            app.key("down")
+        app.key(" ")
+        app.key("enter")
+        text = "".join("".join(c[0] for c in line) for line in app.draw().cells)
+        self.assertIn("지금 zip.py 일을 하고 있어요", text)
+        self.assertIn("딸린 1마리", text)
+
+    def test_mouse_on_words(self):
+        """Hints and lists can be clicked. Still, one click never kills."""
+        app = self.app()
+
+        def click(word, nth=0):
+            lines = ["".join(c or "\0" for c, _ in row) for row in app.draw().cells]
+            y = [y for y, line in enumerate(lines) if word in line.replace("\0", "")][nth]
+            app.key(("click", next(x for x in range(len(lines[y])) if lines[y][x:].replace("\0", "").startswith(word)), y))
+        before = len(app.source.procs)
+        click("x 끄기")
+        self.assertEqual(app.mode, "net")
+        names = [g[0] for g in app.catch()]
+        click("○ " + names[2], -1)
+        self.assertEqual((app.cursor, app.catch()[app.cursor][0], app.basket), (2, names[2], set()))
+        click("○ " + names[2], -1)                                     # Clicking the pointed row again adds it
+        self.assertEqual({name for name, _ in app.basket}, {names[2]})
+        click("Enter 끄기")
+        self.assertEqual((app.mode, app.answer), ("confirm", 0))
+        app.asked_at -= 1
+        click("끄기", -1)
+        click("끄기", -1)                                   # However many clicks, it only picks
+        self.assertEqual((app.mode, app.answer, len(app.source.procs)), ("confirm", 1, before))
+        click("Esc 취소")
+        self.assertEqual((app.mode, len(app.source.procs)), ("watch", before))
+        click("고아 ")
+        self.assertEqual((app.mode, app.query), ("search", "고아"))
+        app.key("esc")
+        app.key("g")
+        app.draw()
+        app.key("wheeldown")
+        self.assertEqual(app.cursor, 1)
+        app.key("esc")
+        app.key("wheeldown")                                # Nothing happens in the aquarium
+        self.assertEqual((app.mode, app.selected), ("watch", None))
+        self.assertEqual(parse_keys("\x1b[<64;5;5M\x1b[<65;5;5M"), (["wheelup", "wheeldown"], ""))
+
+    def test_fewer_or_more_fish(self):
+        app = App(DemoSource(), 120, 32, seed=3)
+        app.receive(app.source.sample())
+        living = lambda: sum(c.alive and c.state != "leave" for c in app.world.creatures.values())
+        app.key("tab")
+        chosen, usual = app.selected, living()
+        for _ in range(9):
+            app.key("-")
+        self.assertIn("더 줄일 수 없어요", app.message)
+        self.assertLess(living(), usual / 2)
+        self.assertIn(chosen, app.world.creatures)          # The selection stays
+        for _ in range(9):
+            app.key("+")
+        self.assertIn("더 늘릴 수 없어요", app.message)
+        self.assertGreater(living(), usual)
+        app.resize(100, 30)                                 # What was picked carries over when the panel changes
+        self.assertGreater(app.world.cap, 100 * 25 // 105)
+
+    def test_screen_saver(self):
+        for event in ("x", " ", "wheelup", ("click", 5, 5)):
+            app = App(DemoSource(), 100, 30, seed=3)
+            app.saver = True
+            app.view(True)
+            app.receive(app.source.sample())
+            app.key("away")                                 # Going to another window isn't pressing a key
+            self.assertFalse(app.quit)
+            app.key(event)
+            self.assertEqual((app.quit, app.mode, len(app.world.food)), (True, "watch", 0))
+        app = App(DemoSource(), 100, 30, seed=3)
+        app.saver = True
+        app.view(True)
+        app.receive(app.source.sample())
+        app.resize(30, 8)                                   # Still no text after the window was tiny for a while
+        app.resize(100, 30)
+        self.assertNotIn("bowltop", "".join(c for row in app.draw().cells for c, _ in row))
+
+    def test_moss(self):
+        """Something running for over a day grows moss on its back, and more after a week. Always on the top edge only, so it doesn't look like an eye."""
+        from src.world import MOSS
+        was = dots.GLYPHS
+        self.addCleanup(dots.use, was)
+        for glyphs in (dots.SOLID, dots.SIXTH, dots.QUARTER):
+            dots.use(glyphs)
+            many = []
+            for days in (0.5, 2, 9):
+                app = App(DemoSource(), 80, 24, seed=1)
+                app.receive(Sample([proc(5, "old", mb=900, start=time.time() - days * 86400)], 0, 0))
+                app.tick(0.1)
+                many.append(sum(MOSS in style or MOSS.replace("38", "48", 1) in style for row in app.draw().cells for _, style in row))
+            self.assertEqual(many[0], 0)
+            self.assertTrue(0 < many[1] <= many[2], many)
+            for size in range(5):
+                rows = art.bitmap("fish", size, 0, True)
+                for x, y in art.moss("fish", size, True):
+                    self.assertTrue(rows[y][x] and not any(rows[k][x] for k in range(y)))
+
+    def test_the_pointed_fish_is_not_hidden(self):
+        """The fish a list points at isn't hidden by the bottom panel."""
+        app = App(DemoSource(), 120, 30, seed=3)
+        app.receive(app.source.sample())
+        for _ in range(60):
+            app.tick(0.1)
+        app.key("/")
+        for name in ("Game", "bash", "vim", "Browser"):
+            app.query, app.cursor = name.casefold(), 0
+            canvas, key = app.draw(), app.matches()[0].key
+            if key in app.world.creatures:
+                rule = next(y for y, row in enumerate(canvas.cells) if row[0][0] == row[50][0] == "─" and y > 6)
+                body = [y for y, row in enumerate(canvas.cells[:rule]) for c, style in row if c in dots.GLYPHS and c != " " and (style == "" or style.startswith("48;"))]
+                self.assertTrue(body, name)
+
+    def test_net_catches_only_what_was_shown(self):
+        """A new orphan that appears while the question is up is left alone, even with the same name."""
+        app = self.app()
+        for key in ("g", " ", "enter", "down"):
+            app.key(key)
+        late = Proc(**{**next(p for p in app.source.procs if p.name == "zsh" and p.orphan).__dict__, "pid": 7777})
+        app.source.procs.append(late)
+        app.receive(app.source.sample())
+        self.assertIn(late.key, {p.key for p in app.basketful()})
+        app.asked_at -= 1
+        app.key("enter")
+        self.assertIn(late.key, {p.key for p in app.source.procs})
+        self.assertEqual(sum(p.name == "zsh" and p.orphan for p in app.source.procs), 1)
+
+    def test_copy(self):
+        app = self.app()
+        app.key("c")
+        self.assertEqual(app.clipboard, "")
+        self.pick(app, "python3")
+        app.source.folder = lambda p: "/tmp/내 폴더"
+        app.key("ㅊ")
+        self.assertTrue(app.clipboard.startswith("cd '/tmp/내 폴더' && python"), app.clipboard)
+        app.clipboard, c = "", app.world.creatures[app.selected]
+        c.proc = Proc(**{**c.proc.__dict__, "args": "rm " + "a" * 700})
+        app.key("c")
+        self.assertEqual((app.clipboard, "너무 길어서" in app.message), ("", True))
+
+    @unix
+    def test_copy_keeps_the_words_apart(self):
+        code = "import time; print('a > b'); time.sleep(20)"           # Without the quotes, what follows ; becomes another command
+        job = subprocess.Popen([sys.executable, "-c", code, "두 낱말", "$HOME"], stdout=subprocess.DEVNULL)
+        self.addCleanup(lambda: (job.kill(), job.wait()))
+        source = RealSource()
+        for _ in range(50):                                            # Until exec is done
+            if "time.sleep" in " ".join(source.argv(job.pid)):
+                break
+            time.sleep(0.05)
+        said = source.command(next(p for p in source.again() if p.pid == job.pid))
+        self.assertEqual(shlex.split(said)[1:], ["-c", code, "두 낱말", "$HOME"])
+
+    @unittest.skipUnless(sys.platform == "darwin", "macOS")
+    def test_launchd_is_asked_only_about_new_children(self):
+        from src import mac
+        source, me = mac.MacSource(), os.getuid()
+        one = lambda pid, start=1.0, ppid=1: replace(proc(pid), ppid=ppid, uid=me, start=start, pgid=pid, stat="S", tty="")
+        lost = lambda *procs: [p.pid for p in source.mark(list(procs)) if p.orphan]
+        with mock.patch("src.mac.managed", return_value={501}) as ask:
+            self.assertEqual((lost(one(501), one(502, ppid=501)), ask.call_count), ([], 1))
+            self.assertEqual((lost(one(501), one(502, ppid=501)), ask.call_count), ([], 1))       # Nothing new
+            self.assertEqual((lost(one(501), one(502)), ask.call_count), ([502], 2))              # Its parent ended: noticed at once
+            self.assertEqual((lost(one(502)), ask.call_count), ([502], 2))
+            ask.return_value = {502}
+            self.assertEqual((lost(one(502, start=9.0)), ask.call_count), ([], 3))                # Another process with the same number
+            ask.return_value = None
+            source.cared_at = 0
+            self.assertEqual((lost(one(502, start=9.0)), ask.call_count), ([], 4))                # No answer: call nobody an orphan, and ask again
+            lost(one(502, start=9.0))
+            self.assertEqual(ask.call_count, 5)
+
+    @unittest.skipUnless(sys.platform == "darwin", "macOS")
+    def test_memory_is_what_vm_stat_says(self):
+        from src import mac
+        said = subprocess.run(["vm_stat"], capture_output=True, text=True).stdout
+        many = lambda word: int(re.search(re.escape(word) + r":\s+(\d+)", said)[1])
+        pages = many("Anonymous pages") - many("Pages purgeable") + many("Pages wired down") + many("Pages occupied by compressor")
+        used, total = mac.memory()
+        self.assertAlmostEqual(used / total, pages * int(re.search(r"page size of (\d+)", said)[1]) / total, delta=0.05)
+
+    @unittest.skipUnless(sys.platform == "darwin", "맥의 KERN_PROCARGS2")
+    def test_an_empty_first_word_does_not_leak_the_environment(self):
+        job = subprocess.Popen(["", "20"], executable="/bin/sleep", env={"SECRET": "LEAKED"})
+        self.addCleanup(lambda: (job.kill(), job.wait()))
+        source = RealSource()
+        for _ in range(50):
+            if (words := source.argv(job.pid)) == ["", "20"]:
+                break
+            time.sleep(0.05)
+        self.assertEqual(words, ["", "20"])
+
+    @unix                                                               # Windows has its own rules, tested with the rest of Windows
+    def test_copy_refuses_what_it_cannot_keep(self):
+        source = RealSource()
+        source.argv = lambda pid: []                                   # When it couldn't be found out
+        said = lambda args: source.command(replace(proc(5, "x"), args=args))
+        self.assertEqual(said("node server.js --port 3000"), "node server.js --port 3000")
+        self.assertEqual([said("x; rm -rf ~"), said("x $(id)"), said("x `id`"), said("PATH=/tmp x"), said("nginx: worker process")], [""] * 5)
+        self.assertEqual(said("ssh me@host:22 -p 5"), "ssh me@host:22 -p 5")
+        app_, there = "/Applications/My App.app/My App", replace(proc(5, "x"), uid=source.uid, args="")
+        self.assertEqual(source.command(replace(there, path=app_)), f"'{app_}'")
+        self.assertEqual(source.command(replace(there, path=app_, args=app_ + " -v")), "")
+        for words, want in (([app_], f"'{app_}'"), (["rm -rf /tmp/x"], ""), (["title", "", ""], ""), (["", "-v"], ""), (["node"], "node"), (["a", "\ufffd"], "")):
+            source.argv = lambda pid, words=words: words
+            self.assertEqual(source.command(replace(there, path=app_)), want, words)
+        app = self.app()
+        self.pick(app, "python3")
+        app.source.command = lambda p: ""
+        app.key("c")
+        self.assertEqual((app.clipboard, "그대로 옮길 수 없는" in app.message), ("", True))
+
+    def test_net_never_offers_what_is_protected(self):
+        app = App(RealSource(), 100, 30)
+        app.receive(app.source.sample())
+        app.key("x")                                        # Pressed with nothing selected, it picks from the list
+        self.assertEqual(app.mode, "net")
+        for _, _, ps in app.catch():
+            for p in ps:
+                self.assertIsNone(app.source.protected(p, app.everyone()))
+
+    def test_searching_for_ai(self):
+        app = self.app()
+        make = lambda pid, where, cpu: replace(proc(pid, "claude", cpu=cpu), task="claude " + where, app="claude " + where)
+        app.receive(Sample([make(5, "web", 0.0), proc(6, "maild", mb=900), make(7, "api", 4.0), proc(8, "vim")], 0, 0))
+        self.assertEqual([p.title for p in app.search("ai")], ["claude api", "claude web"])
+        app.mode, app.query = "search", "ai"
+        rows = ["".join(cell[0] for cell in row) for row in app.draw().cells]
+        found = [r for r in rows if "claude" in r and "중" in r]
+        self.assertEqual((len(found), len({width(r[:r.index("MB")]) for r in found})), (2, 1))         # Rows line up even with Korean mixed in
+        self.assertEqual([app.why(p) for p in app.search("ai")], ["일하는 중", "쉬는 중"])
+        self.assertEqual([p.title for p in app.search("web")], ["claude web"])
+        app.receive(Sample([proc(6, "maild", mb=900)], 0, 0))
+        self.assertEqual([p.title for p in app.search("ai")], ["maild"])
+
+    def test_bell_on_an_agent_rings_when_it_rests(self):
+        app = self.app()
+        agent, kid = replace(proc(5, "claude", start=time.time() - 900), task="claude web", app="claude web"), proc(6, "clang", ppid=5, start=time.time() - 90)
+        show = lambda cpu, load=0.0: Sample([replace(agent, cpu=cpu), replace(kid, cpu=load)], 0, 0)
+        app.receive(show(0.0))
+        app.selected = agent.key
+        app.key("b")
+        self.assertIn("일을 마치면", app.message)
+        with mock.patch("src.app.time.time") as clock:
+            at = time.monotonic() + 1e6
+            #      idle                     working                a command runs       briefly quiet works again    rest
+            for cpu, load, secs, rang in ((0.0, 0, 60, 0), (3.0, 0, 30, 0), (0.0, 90, 60, 0), (0.0, 0, 16, 0), (2.0, 0, 4, 0), (0.2, 0, 16, 0), (0.0, 0, 8, 1), (3.0, 0, 30, 1), (0.0, 0, 60, 1)):
+                for _ in range(secs // 2):
+                    at += 2
+                    clock.return_value = at
+                    app.receive(show(cpu, load))
+                self.assertEqual(len(app.alarms), rang, (cpu, load, secs))
+        self.assertEqual((app.alarms, app.world.bells, app.working), (["claude web: 1분 일하고 쉬고 있어요"], set(), {}))
+        self.assertEqual([big for _, big in app.world.gifts[2:]], [False])          # One on the floor as well, if it worked over a minute. Not for the 28-second one
+
+    def test_a_server_opens_in_the_browser(self):
+        app = self.app()
+        mine = dict(start=time.time() - 60)
+        web, db, other = replace(proc(5, "vite", **mine), ports=(3000, 9229)), replace(proc(6, "postgres", **mine), ports=(5432,)), replace(proc(7, "nginx", uid=0, **mine), ports=(80,))
+        app.receive(Sample([web, db, other, proc(8, "calm", **mine)], 0, 0))
+        for p, url in ((web, "http://localhost:3000"), (db, ""), (other, ""), (proc(8, "calm", **mine), "")):
+            app.selected, app.address = p.key, ""
+            app.demo = False
+            app.key("enter")
+            self.assertEqual(app.address, url, p.name)
+            text = "".join("".join(c[0] for c in line) for line in app.draw().cells)
+            self.assertEqual("Enter 열기" in text, bool(url), p.name)
+        app.selected, app.address, app.demo = web.key, "", True
+        app.key("enter")
+        self.assertEqual(app.address, "")                   # Practice never opens anything
+        self.assertIn("localhost:3000", app.message)
+
+    @unix
+    def test_copies_with_what_the_computer_has(self):
+        """Many terminals ignore a request to copy, so it is only called copied when a tool here did it."""
+        from src.term import copy
+        with tempfile.TemporaryDirectory() as home:
+            for name in ("pbcopy", "wl-copy", "xclip", "xsel", "tmux"):
+                Path(home, name).write_text(f'#!/bin/sh\nPATH=/usr/bin:/bin\n[ -e "{home}/no-$(basename "$0")" ] && exit 1\necho "$(basename "$0") $*: $(cat)" >> "{home}/log"\n')
+                Path(home, name).chmod(0o755)
+
+            def tried(text="cd ~/내 폴더", broken=(), system="linux", **env):
+                for old in Path(home).glob("no-*"):
+                    old.unlink()
+                for name in broken:
+                    Path(home, f"no-{name}").touch()
+                Path(home, "log").write_text("")
+                with mock.patch.dict(os.environ, {"PATH": home, **env}, clear=True), mock.patch("src.term.sys.platform", system):
+                    worked = copy(text)
+                return worked, Path(home, "log").read_text("utf-8").splitlines()
+            self.assertEqual(tried(system="darwin", TMUX="x"), (True, ["pbcopy : cd ~/내 폴더"]))
+            self.assertEqual(tried(WAYLAND_DISPLAY="w", DISPLAY=":0"), (True, ["wl-copy : cd ~/내 폴더"]))
+            self.assertEqual(tried(DISPLAY=":0", broken=["xclip"]), (True, ["xsel -ib: cd ~/내 폴더"]))
+            self.assertEqual(tried(), (False, []))                                        # No desktop
+            self.assertEqual(tried(DISPLAY=":0", SSH_TTY="x", TMUX="x"), (False, ["tmux load-buffer -w -: cd ~/내 폴더"]))        # Not into the clipboard of the far computer
+            self.assertEqual(tried(system="darwin", SSH_CONNECTION="x"), (False, []))
+
+    @unittest.skipUnless(WINE or WINDOWS and os.environ.get("CI"), "쓰는 사람의 클립보드를 덮지 않는다")
+    def test_copies_on_windows(self):
+        from src.term import copy
+        self.assertTrue(copy("cd C:/내 폴더 && python x.py é"))
+        got = subprocess.run([sys.executable, "-c", "import ctypes; from src.windows import user, kernel, PTR; user.GetClipboardData.restype = PTR; user.OpenClipboard(None); print(ascii(ctypes.wstring_at(kernel.GlobalLock(user.GetClipboardData(13)))))"], capture_output=True, text=True, cwd=HERE)
+        self.assertEqual(got.stdout.strip(), ascii("cd C:/내 폴더 && python x.py é"), got.stderr)
+
+    def test_says_copied_only_when_it_was(self):
+        from src.app import clip
+        app, term = self.app(), mock.Mock()
+        with mock.patch("src.app.copy", return_value=True):
+            app.say("복사했어요")
+            clip(term, app, "x")
+        self.assertEqual((app.message, term.write.called), ("복사했어요", False))
+        with mock.patch("src.app.copy", return_value=False):
+            clip(term, app, "x")
+        self.assertIn("맡겼어요", app.message)
+        self.assertIn("]52;c;eA==", term.write.call_args[0][0])
+
+    @unix
+    def test_a_browser_that_does_not_open(self):
+        """Without a browser xdg-open fails a moment later. One that is closed hours later doesn't count."""
+        for code, slow, want in ((3, 0, ["http://x"]), (0, 0, []), (1, 60, [])):
+            lost, clock = [], iter((100.0, 100.0 + slow))
+            with mock.patch("src.term.subprocess.Popen") as opened, mock.patch("src.term.time.monotonic", lambda: next(clock)), mock.patch.dict(os.environ, {"DISPLAY": ":0"}):
+                os.environ.pop("SSH_CONNECTION", None), os.environ.pop("SSH_TTY", None)
+                opened.return_value.wait.return_value = code
+                with mock.patch("src.term.threading.Thread", lambda target, daemon: mock.Mock(start=target)):
+                    self.assertTrue(browse("http://x", lost))
+            self.assertEqual(lost, want)
+
+    @unix
+    def test_promises_a_notification_only_if_it_can(self):
+        from src.term import notifies
+        with tempfile.TemporaryDirectory() as home:
+            for system, env, tool, want in (("darwin", {}, False, True), ("darwin", {"SSH_TTY": "x"}, False, False), ("linux", {"DISPLAY": ":0"}, True, True), ("linux", {"DISPLAY": ":0"}, False, False), ("linux", {}, True, False)):
+                Path(home, "notify-send").unlink(missing_ok=True)
+                if tool:
+                    Path(home, "notify-send").touch(0o755)
+                with mock.patch.dict(os.environ, {"PATH": home, **env}, clear=True), mock.patch("src.term.sys.platform", system):
+                    self.assertEqual(notifies(), want, (system, env, tool))
+        app = self.app()
+        self.pick(app, "python3")
+        app.demo = False
+        for can in (True, False):
+            app.world.bells.clear()
+            with mock.patch("src.app.notifies", return_value=can):
+                app.key("b")
+            self.assertEqual(("알림으로" in app.message, "소리" in app.message), (can, True))
+
+    @unix
+    def test_browser_is_not_opened_far_away(self):
+        with mock.patch("src.term.subprocess.Popen") as opened:
+            with mock.patch.dict(os.environ, {"SSH_CONNECTION": "1 2 3 4", "DISPLAY": ":0"}):
+                self.assertFalse(browse("http://localhost:1", []))
+            opened.assert_not_called()
+            with mock.patch.dict(os.environ, {"DISPLAY": ":0"}):
+                os.environ.pop("SSH_CONNECTION", None), os.environ.pop("SSH_TTY", None)
+                self.assertTrue(browse("http://localhost:1", []))
+            opened.assert_called_once()
+
+    def test_slow_and_bell(self):
+        app = self.app()
+        key = self.pick(app, "python3")
+        app.key("s")
+        app.receive(app.source.sample())
+        self.assertEqual(app.world.creatures[key].look[0], "turtle")
+        self.assertIn(key, app.slowed)
+        app.key("s")
+        app.receive(app.source.sample())
+        self.assertFalse(app.world.creatures[key].proc.slow or app.slowed)
+        app.key("ㅠ")                                       # b on the Korean keyboard
+        self.assertIn(key, app.world.bells)
+        app.receive(app.source.sample())
+        self.assertEqual(app.alarms, [])
+        app.source.procs = [p for p in app.source.procs if p.key != key]
+        app.receive(app.source.sample())
+        self.assertEqual((len(app.alarms), app.world.bells), (1, set()))
+        self.assertIn("train.py", app.alarms[0])
+
+    def test_undoes_everything_when_the_window_closes(self):
+        """If the window closes there is no way to say how to undo it, so what was paused or slowed is put back on its own."""
+        app = self.app()
+        ps = {p.name: p for p in app.source.procs}
+        a, b, c = ps["Game"], ps["Notes"], ps["Mail"]
+        self.assertEqual([app.source.freeze(a, True), app.source.freeze(c, True), app.source.slow(b, True)], [None] * 3)
+        app.iced, app.slowed = {a.key: (a, 0.0), c.key: (c, 0.0)}, {b.key: b}
+        real = app.source.freeze
+        with mock.patch.object(app.source, "freeze", side_effect=lambda p, on: "안 돼요" if p.key == c.key else real(p, on)):
+            app.restore()
+        now = {p.key: p for p in app.source.procs}
+        self.assertEqual((now[a.key].stopped, now[b.key].slow, list(app.iced), app.slowed), (False, False, [c.key], {}))
+
+    def test_words_are_about_what_it_does(self):
+        """db is in the middle of sandboxed too. Only real databases count, and a word nothing fits isn't offered."""
+        app = App(DemoSource(), 100, 30, demo=True)
+        names = [replace(proc(5, "SandboxedWorker"), start=time.time()), replace(proc(6, "WindowServer"), start=time.time()), proc(7, "mailbox", start=time.time())]
+        app.receive(Sample(names, 0, 0))
+        self.assertEqual(app.topics(), [])
+        self.assertEqual([[p.pid for p in app.search(q)] for q in ("db", "ai", "server")], [[5], [7], [6]])       # Typed, they are still names
+        app.receive(Sample([*names, proc(8, "postgres", start=time.time()), replace(proc(9, "web", start=time.time()), ports=(3000,)), replace(proc(10, "claude", start=time.time()), task="claude shop")], 0, 0))
+        found = {word: [p.pid for p in ps] for word, ps in app.topics()}
+        self.assertEqual((found["DB"], found["서버"], found["AI"]), ([8], [9], [10]))
+        self.assertEqual([[p.pid for p in app.search(q)] for q in ("db", "ai", "server")], [[8], [10], [9, 6]])
+
+    def test_find_offers_words_first(self):
+        """With nothing typed, it shows the words that match something now, and picking one is the same as typing it."""
+        app = self.app()
+        app.key("/")
+        words = {word: len(ps) for word, ps in app.topics()}
+        self.assertEqual((words["고아"], words["멈춤"], words["좀비"]), (4, 1, 1))
+        self.assertIn("4마리  ", "".join(c for row in app.draw().cells for c, _ in row))
+        for _ in range(list(words).index("멈춤")):
+            app.key("down")
+        app.key("enter")
+        self.assertEqual((app.mode, app.query, [p.name for p in app.matches()]), ("search", "멈춤", ["vim"]))
+        app.key("enter")
+        self.assertEqual((app.mode, app.world.creatures[app.selected].proc.name), ("watch", "vim"))
+        app.key("/")
+        app.receive(Sample([proc(5, "quiet", mb=1)], 1 << 30, 16 << 30))
+        app.key("enter")                                        # Fine even when nothing matches
+        self.assertEqual((app.mode, app.query), ("search", ""))
+
+    def test_acts_right_from_the_lists(self):
+        """Slows or kills right from "why slow" and the family tree. Killing asks first there too."""
+        app = self.app()
+        app.key("w")
+        app.key("x")
+        first = app.target
+        self.assertEqual((app.mode, app.action, app.answer, app.selected), ("confirm", "kill", 0, first.key))
+        app.key("esc")
+        app.key("w")
+        app.key("s")
+        self.assertEqual((app.mode, list(app.slowed)), ("watch", [first.key]))
+        app.key("t")
+        app.key("x")
+        self.assertEqual((app.mode, app.action, app.answer), ("confirm", "kill", 0))
+        app.key("esc")
+        self.assertIn(first.key, {p.key for p in app.source.procs})
+
+    def test_first_screen_points_at_what_could_go(self):
+        app = self.app()
+        line = lambda: "".join(c for row in app.draw().cells for c, _ in row)
+        app.world.time = 0
+        self.assertIn("골라 보세요", line())                    # First of all, how to pick
+        app.world.time = 60
+        self.assertIn(f"꺼도 될 만한 것이 {len(app.suspects())}개 있어요", line())
+        app.key("n")
+        self.assertIn("n을 누르면 다시 나와요", line())
+
+    def test_asks_first_when_slowing_cannot_be_undone(self):
+        app = self.app()
+        app.demo, key = False, self.pick(app, "python3")
+        with mock.patch.object(app.source, "sticky", return_value=True):
+            app.key("s")
+            self.assertEqual((app.mode, app.action, app.answer), ("confirm", "slow", 0))
+            self.assertIn("관리자 권한", "".join(c for row in app.draw().cells for c, _ in row))
+            app.asked_at -= 1
+            app.key("enter")                                    # The default is not to kill
+            self.assertFalse(app.slowed)
+            app.key("s")
+            app.asked_at -= 1
+            app.key("down")
+            app.key("enter")
+        self.assertIn(key, app.slowed)
+        app.receive(app.source.sample())
+        self.assertTrue(app.world.creatures[key].proc.slow)
+        app.key("s")                                            # Putting it back doesn't ask
+        self.assertEqual((app.mode, app.slowed), ("watch", {}))
+
+    def test_other_keys_work_in_every_window(self):
+        """Keys of other features work without closing a panel. Except panels where you type, and the one that asks before killing."""
+        opens = {"x": "net", "w": "why", "d": "diary", "?": "help", "/": "search", "r": "back"}
+        for first in "xwtd?r":
+            for then, mode in opens.items():
+                app = self.app()
+                for _ in range(8):
+                    app.receive(app.source.sample())
+                    app.tape.frames.extend(list(app.tape.frames)[:1] * (6 - len(app.tape.frames)))
+                if first not in "xr":                       # With a selection, x asks right away
+                    self.pick(app, "Game")
+                app.key(first)
+                self.assertNotEqual(app.mode, "watch", first)
+                app.key(then)
+                app.draw()
+                want = "watch" if first == then else "back" if first + then == "rx" else "confirm" if then == "x" and first in "wtd?" else mode
+                self.assertEqual(app.mode, want, (first, then))
+        for first, mode in (("x", "net"), ("w", "why")):         # Keys that only change the view leave the panel open
+            app = self.app()
+            app.key(first)
+            app.key("n")
+            self.assertEqual((app.mode, app.labels), (mode, False))
+        app = self.app()
+        app.key("w")
+        app.key("o")                                        # Shows only the one pointed at
+        self.assertEqual((app.mode, len(app.only.tops)), ("watch", 1))
+
+    def test_messages_leave_the_buttons(self):
+        """The buttons below stay while a message is up, and clicking the message doesn't lose the selection."""
+        for cols, rows in ((120, 30), (80, 24), (80, 20)):
+            app = App(DemoSource(), cols, rows, demo=True, seed=1)
+            app.receive(app.source.sample())
+            self.pick(app, "Game")
+            app.key("b")
+            lines = ["".join(c for c, _ in row) for row in app.draw().cells]
+            self.assertIn("알려 줄게요", "".join(lines[-3:]))
+            self.assertIn("x 끄기", lines[-1])
+            chosen = app.selected
+            for y in (*range(app.edge, rows), 0):
+                app.draw()
+                app.key(("click", cols - 1, y))
+                self.assertEqual((app.selected, app.mode), (chosen, "watch"))
+
+    def test_click_on_water_feeds(self):
+        app = self.app()
+        spot = next((x, y) for y in range(4, 20) for x in range(100) if app.world.at(x, y - app.top) is None)
+        app.key(("click", *spot))
+        self.assertEqual(len(app.world.food), 9)
+        self.pick(app, "Game")
+        app.key(("click", *spot))                           # With a selection, it only lets go
+        self.assertEqual((len(app.world.food), app.selected), (9, None))
+
+    def test_folder_and_descendants(self):
+        self.assertEqual(os.path.realpath(RealSource().folder_at(os.getpid())), os.path.realpath(os.getcwd()))
+        self.assertEqual(RealSource().folder_at(99999999), "")
+        tree = [proc(2), proc(3, ppid=2), proc(4, ppid=3), proc(5, ppid=1), proc(6, ppid=7), proc(7, ppid=6)]
+        self.assertEqual({p.pid for p in descendants(tree, 2)}, {3, 4})
+        self.assertEqual({p.pid for p in descendants(tree, 6)}, {7})       # Ends even if they are each other's parent
+
+    @unittest.skipUnless(sys.platform == "darwin", "taskpolicy가 있어야 한다")
+    def test_really_slows_the_whole_family(self):
+        src = RealSource()
+        pid = self.spawn("exec sh -c 'sleep 301 & wait'")
+        family = lambda: [p for p in src.sample().procs if pid in (p.pid, p.ppid)]
+        self.assertEqual([p.slow for p in family()], [False, False])
+        self.assertIsNone(src.slow(self.find(src, pid), True))
+        self.assertEqual([p.slow for p in family()], [True, True])
+        self.assertIsNone(src.slow(self.find(src, pid), False))
+        self.assertEqual([p.slow for p in family()], [False, False])
+        subprocess.run(["pkill", "-P", str(pid)])
+
+    @unittest.skipUnless(sys.platform == "darwin", "nettop이 있어야 한다")
+    def test_net_meter_is_cheap(self):
+        used = lambda: sum(resource.getrusage(resource.RUSAGE_CHILDREN)[:2])
+        meter, before = NetMeter(), used()
+        meter.read()
+        for _ in range(100):
+            if meter.job.poll() is not None:
+                break
+            time.sleep(0.1)
+        meter.read()
+        self.assertFalse(meter.broken)
+        self.assertLess(used() - before, 0.5)                   # With the wrong input it takes 4 seconds
+        meter.stop()
+        self.assertIsNotNone(meter.job.returncode)
+
+    @unittest.skipUnless(sys.platform == "darwin", "taskpolicy가 있어야 한다")
+    def test_says_so_when_macos_slowed_it(self):
+        src = RealSource()
+        pid = self.spawn("exec taskpolicy -c background sleep 302")
+        time.sleep(0.2)
+        self.assertTrue(self.find(src, pid).slow)
+        self.assertIn("macOS", src.slow(self.find(src, pid), False))
+
+    @unittest.skipUnless(Path("/bin/zsh").exists(), "zsh가 있어야 한다")
+    def test_really_closes_a_shell(self):
+        pid, fd = pty.fork()
+        if pid == 0:
+            os.execl("/bin/zsh", "zsh", "-f", "-i")
+        threading.Thread(target=self.drain, args=(fd,), daemon=True).start()       # If nobody reads it, it stalls while ending
+        try:
+            time.sleep(0.6)
+            src = RealSource()
+            src.me = 0
+            p = self.find(src, pid)
+            os.kill(pid, signal.SIGTERM)                    # This alone doesn't make a shell leave
+            time.sleep(0.4)
+            self.assertIsNotNone(self.find(src, pid))
+            self.assertEqual(src.kill_all([p, proc(999999)]), {p.key: None, (999999, 1000.0): "이미 사라졌어요"})
+            time.sleep(0.6)
+            self.assertIsNone(self.find(src, pid))
+        finally:
+            try:
+                os.kill(pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            os.waitpid(pid, 0)
+            os.close(fd)
+
+    @staticmethod
+    def drain(fd):
+        try:
+            while os.read(fd, 4096):
+                pass
+        except OSError:
+            pass
+
+    @unix
+    def test_protected(self):
+        src = RealSource()
+        everyone = src.sample().procs
+        table = {p.pid: p for p in everyone}
+        for pid in (1, os.getpid(), os.getppid()):
+            self.assertIsNotNone(src.protected(table[pid], everyone), pid)
+        for p in everyone:
+            if p.uid != os.getuid() or p.name == "loginwindow":
+                self.assertIsNotNone(src.protected(p, everyone), p)
+
+    def spawn(self, script):
+        """Starts one process that isn't a child of this test."""
+        out = subprocess.run(["/bin/sh", "-c", f"{script} >/dev/null 2>&1 & echo $!"], capture_output=True, text=True)
+        pid = int(out.stdout)
+        self.addCleanup(finish_off, pid)
+        time.sleep(0.5)
+        return pid
+
+    def find(self, src, pid):
+        return next((p for p in src.sample().procs if p.pid == pid and not p.zombie), None)
+
+    @unix
+    def test_really_kills_only_the_right_one(self):
+        src = RealSource()
+        pid = self.spawn("exec sleep 300")
+        p = self.find(src, pid)
+        impostor = Proc(**{**p.__dict__, "start": p.start - 50})
+        self.assertEqual(src.kill(impostor, False), "이미 사라졌어요")     # A stranger that only shares the PID
+        self.assertIsNotNone(self.find(src, pid))
+        self.assertIsNone(src.kill(p, False))
+        time.sleep(0.5)
+        self.assertIsNone(self.find(src, pid))
+
+    @unix
+    def test_real_orphan_and_frozen(self):
+        src = RealSource()
+        first = next(p.name for p in src.sample().procs if p.pid == 1)
+        lone = "고아" if first in ("launchd", "systemd", "init") else ""        # Containers often have nothing that adopts orphans
+        if sys.platform == "linux":
+            from src.linux import cared
+            if any(cared(line.partition("::")[2], 0) for line in Path("/proc/self/cgroup").read_text().splitlines()):
+                lone = ""                                                       # Started inside a systemd service, as on GitHub: systemd looks after it
+        out = subprocess.run(["/bin/sh", "-c", "exec 2>/dev/null; sleep 300 >/dev/null & echo $!"], capture_output=True, text=True, preexec_fn=os.setpgrp)
+        pid = int(out.stdout)
+        self.addCleanup(finish_off, pid)
+        time.sleep(0.5)
+        self.assertEqual(self.find(src, pid).trouble, lone)
+        os.kill(pid, signal.SIGSTOP)
+        time.sleep(0.3)
+        p = self.find(src, pid)
+        self.assertEqual(p.trouble, "멈춤")
+        self.assertIsNone(src.freeze(p, False))
+        time.sleep(0.3)
+        self.assertEqual(self.find(src, pid).trouble, lone)
+        self.assertIsNone(src.freeze(p, True))
+        time.sleep(0.3)
+        p = self.find(src, pid)
+        self.assertTrue(p.stopped)
+        self.assertIsNone(src.kill(p, False))              # Caught in one go even when stopped
+        time.sleep(0.5)
+        self.assertIsNone(self.find(src, pid))
+
+    @unix
+    def test_gone_at_the_first_signal(self):
+        src, sent = RealSource(), []
+        src.me = 999_999                                    # In a container this test itself may be PID 5 or 6
+        for p, first in ((replace(proc(5, "zsh"), uid=src.uid), signal.SIGHUP), (replace(proc(6, "node"), uid=src.uid, stat="T"), signal.SIGTERM)):
+            def kill(pid, sign):
+                sent.append(sign)
+                if sign != first:
+                    raise ProcessLookupError
+            with mock.patch.object(src, "again", return_value=[p]), mock.patch("os.kill", kill):
+                self.assertIsNone(src.kill(p, False))           # If the first signal made it leave, it was caught
+            self.assertEqual(sent[0], first)
+            sent.clear()
+            with mock.patch.object(src, "again", return_value=[p]), mock.patch("os.kill", side_effect=ProcessLookupError):
+                self.assertEqual(src.kill(p, False), "이미 사라졌어요")
+
+    @unix
+    def test_force(self):
+        src = RealSource()
+        pid = self.spawn(f"exec {sys.executable} -c 'import signal,time; signal.signal(15, signal.SIG_IGN); time.sleep(300)'")
+        p = self.find(src, pid)
+        self.assertIsNone(src.kill(p, False))
+        time.sleep(0.5)
+        self.assertIsNotNone(self.find(src, pid))
+        self.assertIsNone(src.kill(p, True))
+        time.sleep(0.5)
+        self.assertIsNone(self.find(src, pid))
+
+
+class Keys(unittest.TestCase):
+    def test_windows_console_records(self):
+        """Only the characters pressed, from the INPUT_RECORDs the Windows console gives."""
+        from src.term import typed
+        key = lambda c, down=1, times=1: struct.pack("<HxxiHHHHI", 1, down, times, 0, 0, c, 0)
+        records = key(0x1B) + key(0x5B) + key(0x41) + key(0x41, 0) + struct.pack("<Hxx16x", 4) + key(0xAC00) + key(0) + key(0x78, times=2)
+        self.assertEqual(typed(records).decode("utf-16-le"), "\x1b[A가xx")
+        self.assertEqual(parse_keys(typed(records).decode("utf-16-le"))[0], ["up", "가", "x", "x"])
+
+    def test_parse(self):
+        self.assertEqual(parse_keys("\x1b[A\x1bOBq\t"), (["up", "down", "q", "tab"], ""))
+        self.assertEqual(parse_keys("\x1b[<0;5;7M\x1b[<0;5;7m"), ([("click", 4, 6)], ""))
+        self.assertEqual(parse_keys("a\x1b["), (["a"], "\x1b["))
+        self.assertEqual(parse_keys("\x1b", final=True), (["esc"], ""))
+        self.assertEqual(parse_keys("\x1b[200~xy\x1b[201~n"), (["n"], ""))        # Pasting doesn't catch anything
+        self.assertEqual(parse_keys("\x1b[200~xy")[0], [])
