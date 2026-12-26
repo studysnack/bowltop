@@ -1659,6 +1659,9 @@ class App:
             why = self.why(p)
             right = " " * max(0, 13 - width(why)) + why + (f"  CPU {p.cpu:>3.0f}%" if room >= 60 else "") + f"  {size(p.mb):>7}  {p.pid:>6}"
             left = p.title if p.app in p.title else f"{p.title} ({p.app})"
+            q = self.query.strip().casefold()
+            if p.virtual and q not in left.casefold():           # It is here because of a container on its back, so say which
+                left += "".join(f" · {name}" for name, _ in self.world.boxes if q in name.casefold())
             left = fit(left + "".join(f" :{port}" for port in p.ports[:2]), room - width(right) - 1)
             on = i == self.cursor
             lines.append([self.pointer(on, i), (left + " " * (room - width(right) - width(left)), ACCENT if on else INK), (right, ACCENT if on else GRAY)])

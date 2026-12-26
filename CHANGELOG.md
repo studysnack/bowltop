@@ -4,6 +4,7 @@
 
 - After closing several programs at once, you are told as soon as they are all gone, not 6 seconds later
 - What a server prints into the same terminal no longer stays on the aquarium. The screen is drawn again every 3 seconds while something else runs there
+- Searching for a container by name says which one was found, as in `Docker · web`
 
 ## 0.1.6
 

@@ -122,6 +122,12 @@ class Fishing(unittest.TestCase):
         self.assertIsNone(app.haul)
         self.assertIn("껐어요", app.message)
 
+    def test_says_which_container_was_found(self):
+        app = App(DemoSource(), 80, 24, demo=True, seed=3)
+        app.receive(app.source.sample())
+        app.seek("web")
+        self.assertIn("Docker · web", "\n".join("".join(c for c, _ in row) for row in app.draw().cells))
+
     def test_knows_when_the_terminal_is_shared(self):
         app = App(DemoSource(), 110, 32, seed=3)
         me = replace(proc(os.getpid(), "python3", ppid=60), tty="5")
