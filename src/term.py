@@ -55,6 +55,7 @@ class Terminal:
         self.decoder = codecs.getincrementaldecoder("utf-8")("replace")
         self.saved = termios.tcgetattr(self.fd)
         tty.setcbreak(self.fd)
+        self.ours = termios.tcgetattr(self.fd)
 
     def give_back(self) -> None:
         import termios
@@ -63,8 +64,18 @@ class Terminal:
         except termios.error:
             pass
 
+    def hold(self) -> None:
+        """Takes the terminal again if a program changed it. Node puts it back the way it found it when it ends, even from the background, and then keys wait for Enter."""
+        import termios
+        try:
+            if termios.tcgetattr(self.fd) != self.ours:
+                termios.tcsetattr(self.fd, termios.TCSANOW, self.ours)
+        except termios.error:                                    # The terminal has closed. Reading tells
+            pass
+
     def wait(self, seconds: float) -> bool:
         """Whether anything was pressed within that time."""
+        self.hold()
         return bool(select.select([self.fd], [], [], seconds)[0])
 
     def read(self) -> str | None:
