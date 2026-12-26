@@ -1,5 +1,16 @@
 // Made by tools/words.py from src/locales. Don't change it here
 static const char *const WORDS[][3] = {
+    {"en", "%lds", "%lds"},
+    {"en", "%ldm %lds", "%ldm %lds"},
+    {"en", "%ldm", "%ldm"},
+    {"en", "%ldh %ldm", "%ldh %ldm"},
+    {"en", "command", "command"},
+    {"en", "%.0f%% context left", "%.0f%% context left"},
+    {"en", "%s done, %s", "%s done, %s"},
+    {"en", "%.0f%% of 5-hour limit used", "%.0f%% of 5-hour limit used"},
+    {"en", "%.0f%% of weekly limit used", "%.0f%% of weekly limit used"},
+    {"en", "%.0f%% of limit used", "%.0f%% of limit used"},
+    {"en", ", back in %s", ", back in %s"},
     {"ko", "%lds", "%ld초"},
     {"ko", "%ldm %lds", "%ld분 %ld초"},
     {"ko", "%ldm", "%ld분"},

@@ -3,7 +3,7 @@
     python3 tools/words.py ja       makes src/locales/ja.json, or adds what is new to it and drops what is gone
     python3 tools/words.py          only checks
 
-The code holds the English. See a new language with: python3 bowltop.py --demo --lang ja"""
+English is a file too, en.json, and is always brought up to date: a new text starts as it is in the code. See a new language with: python3 bowltop.py --demo --lang ja"""
 from __future__ import annotations
 
 import ast
@@ -55,7 +55,7 @@ def wrong(book: dict, texts: dict) -> list[str]:
     out = [f"no such part: {part!r}" for part in book if part not in texts]
     for part, keys in texts.items():
         for key, said in book.get(part, {}).items():
-            en = re.sub(r" \[[^\[\]]+\]$", "", key)                  # Without the note that tells two apart
+            en = plain(key)
             if key not in keys and part != "search":
                 out.append(f"no longer in the code: {key!r}")
             if not said or part == "search":
@@ -76,9 +76,15 @@ def wrong(book: dict, texts: dict) -> list[str]:
     return out
 
 
+def plain(key: str) -> str:
+    """The English alone, without the [note] that tells two apart."""
+    return re.sub(r" \[[^\[\]]+\]$", "", key)
+
+
 def write(path: Path, book: dict, texts: dict) -> None:
-    """Keeps the order of the code. What isn't translated yet is left empty."""
-    full = {part: {key: book.get(part, {}).get(key, "") for key in dict.fromkeys([*keys, *(book.get(part, {}) if part == "search" else ())])} for part, keys in texts.items()}
+    """Keeps the order of the code. What isn't translated yet is left empty, and in English it is as in the code."""
+    new = plain if path.stem == "en" else lambda key: ""
+    full = {part: {key: book.get(part, {}).get(key) or new(key) for key in dict.fromkeys([*keys, *(book.get(part, {}) if part == "search" else ())])} for part, keys in texts.items()}
     path.parent.mkdir(exist_ok=True)
     path.write_bytes((json.dumps(full, ensure_ascii=False, indent=2) + "\n").encode())
 
@@ -94,13 +100,15 @@ def table(folder: Path = SRC) -> str:
 def main() -> int:
     texts, bad, home = collect(), 0, SRC / "locales"
     every = sum(map(len, texts.values()))
-    if len(sys.argv) > 1:
-        code = sys.argv[1].replace("-", "_").lower()
-        if not re.fullmatch(r"[a-z]{2,3}(_[a-z0-9]+)*", code) or code == "en":
+    for code in dict.fromkeys(["en", *(arg.replace("-", "_").lower() for arg in sys.argv[1:])]):
+        if not re.fullmatch(r"[a-z]{2,3}(_[a-z0-9]+)*", code):
             raise SystemExit("Give the code of a language, such as ja or pt_br")
         path = home / f"{code}.json"
         old = read(path) if path.exists() else {}
+        before = path.read_bytes() if path.exists() else b""
         write(path, old, texts)
+        if path.read_bytes() == before:
+            continue
         gone = [(en, said) for part, words in old.items() if part != "search" for en, said in words.items() if said and en not in texts.get(part, ())]
         print(f"{path.relative_to(SRC.parent)}: {every} texts" + "".join(f"\n  dropped {en!r}: {said!r}" for en, said in gone))
     for path in sorted(home.glob("*.json")):

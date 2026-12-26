@@ -35,7 +35,7 @@ class English(unittest.TestCase):
         words = self.words()
         texts = words.collect()
         self.assertGreater(len(texts["screen"]), 400)
-        self.assertEqual(LANGS, ("en", *sorted(p.stem for p in (CODE / "locales").iterdir())))
+        self.assertEqual(LANGS, tuple(sorted(p.stem for p in (CODE / "locales").iterdir())))
         for path in (CODE / "locales").iterdir():
             self.assertEqual(words.wrong(words.read(path), texts), [], path.name)
         self.assertEqual((CODE / "line" / "words.h").read_text("utf-8"), words.table(), "run python3 tools/words.py")
@@ -74,6 +74,17 @@ class English(unittest.TestCase):
             for text, want in (("", {}), ('{"screen": {"a', {}), ("[]", {}), ('{"screen": []}', {}), ('\ufeff{"screen": {"a": "b"}}', {"screen": {"a": "b"}}), (None, {})):
                 Path(home, "xx.json").write_text(text, "utf-8") if text is not None else Path(home, "xx.json").unlink()
                 self.assertEqual(lang.book.__wrapped__("xx"), want, text)
+
+    def test_english_is_read_from_its_file(self):
+        """What the file says is shown, not what the code calls it. It also stands in for what another language lacks."""
+        with tempfile.TemporaryDirectory() as home:
+            shutil.copytree(CODE, Path(home, "src"), ignore=shutil.ignore_patterns("__pycache__"))
+            page = Path(home, "src", "locales", "en.json")
+            page.write_text(page.read_text("utf-8").replace('"orphan": "orphan"', '"orphan": "left behind"'), "utf-8")
+            Path(home, "src", "locales", "xx.json").write_text('{"screen": {"orphan": ""}}', "utf-8")
+            with mock.patch.dict(globals(), HERE=Path(home)):
+                for code in ("en", "xx"):
+                    self.assertIn("left behind", self.run_in("from src.procs import ORPHAN; print(ORPHAN)", BOWLTOP_LANG=code), code)
 
     def test_which_language(self):
         from src.lang import asked, choose, system
@@ -161,8 +172,9 @@ print(*why.CHORES.values())
         """The code holds no Korean to show, and nothing is missing from the file that does."""
         import ast
         words = self.words()
-        book = words.read(CODE / "locales" / "ko.json")
-        self.assertEqual([key for part, keys in words.collect().items() for key in keys if not book[part].get(key)], [])
+        for code in ("en", "ko"):
+            book = words.read(CODE / "locales" / f"{code}.json")
+            self.assertEqual([key for part, keys in words.collect().items() for key in keys if not book[part].get(key)], [], code)
         hangul = "[\uac00-\ud7a3]"                              # Whole letters. Single ones are the keys of the Korean keyboard
         for path in sorted(CODE.glob("*.py")):
             self.assertEqual([n.value for n in ast.walk(ast.parse(path.read_text("utf-8"))) if isinstance(n, ast.Constant) and re.search(hangul, str(n.value))], [], path.name)

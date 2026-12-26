@@ -47,8 +47,8 @@ Terminals differ in which dots they can draw. When fixing something on screen, f
 
 ## Languages
 
-- The code holds only English, as in `tr("English")` (`lang.py`). Every other language is one file, such as `src/locales/ko.json`. A test fails if Korean is written into the code again. It is decided once at startup and doesn't change while running. The order is `--lang`, `BOWLTOP_LANG`, then the system language. On a Mac the system settings win even when `LANG` is English.
-- Texts are looked up by the English, and what isn't in the file shows in English. Where one English text needs two translations, `tr("paused", "container")` looks up `paused [container]`. After changing a text, run `python3 tools/words.py ko` and fill in what is empty: a changed English text is a new one, and its Korean is dropped and printed. `python3 tools/words.py ja` makes a new language. Nothing else has to change, packages included.
+- Every language is one file, `src/locales/en.json` and `ko.json` for now. The code names a text by its English, as in `tr("English")` (`lang.py`), and shows what the file says. A test fails if Korean is written into the code again. It is decided once at startup and doesn't change while running. The order is `--lang`, `BOWLTOP_LANG`, then the system language. On a Mac the system settings win even when `LANG` is English.
+- To change only how the English reads, change `en.json`. The name in the code may stay. What a language lacks shows in English. Where one English text needs two translations, `tr("paused", "container")` looks up `paused [container]`. After adding a text or changing its name, run `python3 tools/words.py ko` and fill in what is empty: `en.json` fills itself. A changed name counts as a new text, and its old Korean is dropped and printed. `python3 tools/words.py ja` makes a new language. Nothing else has to change, packages included.
 - Why JSON: it is data, so a translation from a stranger runs nothing, translation tools read it, and Python 3.9 does too without compiling it first as gettext needs.
 - So values go in by name: `tr("port {port}", port=80)`, never `f"..."`. Words that change with a condition get a `tr` each, because other languages put them elsewhere. A test sends a made-up language through every screen.
 - State names (`ORPHAN` and so on) are constants in the current language, so compare with the constants. Never compare with the words written out. Search understands every language there is (`also`): it takes the words on screen and `search` in the language files.
@@ -126,7 +126,7 @@ Tests are split by subject, one file each in `tests/`. What they share is in `co
 
 ```bash
 python3 -m unittest tests.test_language          # only one subject
-python3 -m unittest                  # 287 tests, a minute or two. Running two at once makes test_real_children fail, because each counts the other's processes
+python3 -m unittest                  # 288 tests, a minute or two. Running two at once makes test_real_children fail, because each counts the other's processes
 /usr/bin/python3 -m unittest         # also on the 3.9 that comes with the Mac
 uv run tools/shot.py out.png 120x30 --quarter --seconds 9 --keys "x down space"    # as seen in the Mac's own Terminal
 uv run tools/sheet.py sheet.png 2 a.png b.gif@0.5                                  # several pictures in one

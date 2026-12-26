@@ -31,14 +31,14 @@ A few rules keep it safe and calm:
 - **Try killing things only in `--demo`,** or on a process you started yourself.
 - Killing always asks first, and the default answer stays "Don't kill".
 - No new dependencies.
-- Text on the screen is written in English in the code, as in `tr("port {port}", port=80)`, never as `f"..."`. Then run `python3 tools/words.py ko` and fill in the Korean in `src/locales/ko.json`. If you don't know Korean, leave it empty and say so in the pull request.
+- Text on the screen is named by its English in the code, as in `tr("port {port}", port=80)`, never as `f"..."`. Then run `python3 tools/words.py ko` which adds it to `src/locales/en.json` and `ko.json`, and fill in the Korean. If you don't know Korean, leave it empty and say so in the pull request.
 - A new fish needs two drawings, one in `fish.py` and one in `quad.py`, because terminals differ in how fine they can draw.
 - Look at the screen at 80×24 too. English text is longer and runs out of room first.
 - Keep movement and color low. Color always means something: orange is busy, blue is network.
 
 ## Adding a language
 
-Each language besides English is one file, such as `src/locales/ko.json` for Korean. For Japanese:
+Each language is one file in `src/locales`, such as `en.json` and `ko.json`. For Japanese:
 
 1. `python3 tools/words.py ja` makes `src/locales/ja.json` with every English text in it. Codes look like `ja` or `pt_br`.
 2. Fill in as many as you like. The empty ones show in English. Leave names in braces such as `{port}` as they are, and keep spaces at the ends. A `[note]` after the English only says where the text is used, so don't translate it. `search` holds more words to find things by.

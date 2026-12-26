@@ -1,6 +1,6 @@
 """The language of the screen. The system language if there are words for it, English otherwise. Decided once at startup and never changed while running.
 
-The code holds only the English, as in tr("English"), which is also what a text is looked up by. Every other language is one file in locales, such as ko.json. tools/words.py makes them and brings them up to date."""
+Every language is one file in locales, such as en.json and ko.json. The code names a text by its English, as in tr("English"), and looks it up there. tools/words.py makes the files and brings them up to date."""
 from __future__ import annotations
 
 import json
@@ -13,7 +13,7 @@ from pathlib import Path
 
 MAC, WINDOWS = sys.platform == "darwin", sys.platform == "win32"
 LOCALES = Path(__file__).resolve().parent / "locales"
-LANGS = ("en", *sorted(p.stem for p in LOCALES.glob("*.json")))          # Putting a file there is all it takes
+LANGS = tuple(sorted({"en", *(p.stem for p in LOCALES.glob("*.json"))}))          # Putting a file there is all it takes
 
 
 def asked(args: list[str], env) -> str:
@@ -58,21 +58,21 @@ LANG = choose(asked(sys.argv[1:], os.environ) or system(os.environ))
 
 @lru_cache(maxsize=None)
 def book(code: str) -> dict[str, dict[str, str]]:
-    """What is in a language file. English has none, and a broken one counts as none: better in English than not at all."""
+    """What is in a language file. A broken one counts as empty: better in English than not at all."""
     try:
-        found = {} if code == "en" else json.loads((LOCALES / f"{code}.json").read_text("utf-8-sig"))        # Notepad may put a mark in front
+        found = json.loads((LOCALES / f"{code}.json").read_text("utf-8-sig"))        # Notepad may put a mark in front
         return {part: words for part, words in found.items() if isinstance(words, dict)}
     except (OSError, ValueError, AttributeError):
         return {}
 
 
-WORDS = book(LANG).get("screen", {})
+WORDS = {**book("en").get("screen", {}), **{key: said for key, said in book(LANG).get("screen", {}).items() if said}}        # Not translated yet, so English
 
 
 def tr(en: str, about: str = "", /, **at) -> str:
     """What to show. Values go in by name, as in tr("port {port}", port=80), never as f"...": then nobody could look the words up.
     When one English text needs different words elsewhere, about tells them apart: tr("paused", "container") is "paused [container]" in the files."""
-    said = WORDS.get(f"{en} [{about}]" if about else en) or en                # Not translated yet, so English
+    said = WORDS.get(f"{en} [{about}]" if about else en) or en
     return said.format(**at) if at else said
 
 
