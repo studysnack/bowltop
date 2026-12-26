@@ -1,17 +1,19 @@
 """The language of the screen. The system language if there are words for it, English otherwise. Decided once at startup and never changed while running.
 
-The code holds only the English, as in tr("English"), which is also what a text is looked up by. Every other language is one file, lang_<code>.py: Korean is lang_ko.py. tools/words.py makes them and brings them up to date."""
+The code holds only the English, as in tr("English"), which is also what a text is looked up by. Every other language is one file in locales, such as ko.json. tools/words.py makes them and brings them up to date."""
 from __future__ import annotations
 
-import importlib
+import json
 import os
 import re
 import subprocess
 import sys
 from functools import lru_cache
+from pathlib import Path
 
 MAC, WINDOWS = sys.platform == "darwin", sys.platform == "win32"
-LANGS = ("ko", "en")            # To add one, put its code here, such as "ja" or "pt_br"
+LOCALES = Path(__file__).resolve().parent / "locales"
+LANGS = ("en", *sorted(p.stem for p in LOCALES.glob("*.json")))          # Putting a file there is all it takes
 
 
 def asked(args: list[str], env) -> str:
@@ -52,15 +54,15 @@ def choose(said: str) -> str:
 
 
 LANG = choose(asked(sys.argv[1:], os.environ) or system(os.environ))
-KOREAN = LANG == "ko"             # The status line and menu bar aquariums know only this and English
 
 
-def book(code: str, part: str = "WORDS") -> dict[str, str]:
-    """One part of a language file. English has none."""
-    return {} if code == "en" else getattr(importlib.import_module(f"{__package__}.lang_{code}"), part, {})
+@lru_cache(maxsize=None)
+def book(code: str) -> dict[str, dict[str, str]]:
+    """What is in a language file. English has none."""
+    return {} if code == "en" else json.loads((LOCALES / f"{code}.json").read_text("utf-8"))
 
 
-WORDS = book(LANG)
+WORDS = book(LANG).get("screen", {})
 
 
 def tr(en: str, about: str = "", /, **at) -> str:
@@ -75,7 +77,7 @@ def also(*words: str) -> tuple[str, ...]:
     """These English words to search by, and the same in every language there is. The files are read only once somebody searches."""
     out = list(words)
     for code in LANGS:
-        shown, more = book(code), book(code, "SEARCH")
+        shown, more = (book(code).get(part, {}) for part in ("screen", "search"))
         for word in words:
             out += filter(None, (shown.get(word, "").casefold(), shown.get(word.upper(), "").casefold(), *more.get(word, "").casefold().split()))
     return tuple(dict.fromkeys(out))

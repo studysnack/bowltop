@@ -209,26 +209,13 @@ final class Meter {
     }
 }
 
-/// Korean if the system language is Korean, English otherwise. The same rule as lang.py.
-let korean = (ProcessInfo.processInfo.environment["BOWLTOP_LANG"].flatMap { $0.isEmpty ? nil : $0 } ?? Locale.preferredLanguages.first ?? "en").lowercased().hasPrefix("ko")
-/// What to show, looked up by the English. The Korean is all here, because this is built from one file
-func tr(_ en: String) -> String { korean ? words[en] ?? en : en }
-let words = [
-    "The Mac is hot and slowed down": "뜨거워서 맥이 속도를 낮췄어요",
-    "Memory has run short": "메모리가 모자라요",
-    "Memory is tight": "메모리가 빠듯해요",
-    "Nearly all of the CPU is in use": "CPU를 거의 다 쓰고 있어요",
-    "Low power mode makes everything run slower": "저전력 모드라서 천천히 돌아요",
-    "CPU %.0f%%   RAM %.0f/%.0fGB": "CPU %.0f%%   메모리 %.0f/%.0fGB",
-    "Back to full speed": "원래 속도로",
-    "Slow down": "느리게 돌리기",
-    "Quit": "끝내기",
-    "macOS needs this one, so it's left alone": "macOS가 쓰는 것이라 손대지 않아요",
-    "Open the big aquarium": "큰 어항 열기",
-    "Remove from menu bar": "메뉴 막대에서 치우기",
-    "CPU %.0f%% RAM %.1f/%.0fGB": "CPU %.0f%% 메모리 %.1f/%.0fGB",
-    " (text only)": " (글만)",
-]
+/// The words of the language bowltop runs in, from its file in src/locales. bowltop says where that is. Without one it is English.
+let words: [String: String] = {
+    guard let path = ProcessInfo.processInfo.environment["BOWLTOP_WORDS"], let data = FileManager.default.contents(atPath: path) else { return [:] }
+    return (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["menu bar"] as? [String: String] ?? [:]
+}()
+/// What to show, looked up by the English
+func tr(_ en: String) -> String { words[en].flatMap { $0.isEmpty ? nil : $0 } ?? en }
 
 func memory(_ mb: Double) -> String { mb >= 1000 ? String(format: "%.1fGB", mb / 1024) : String(format: "%.0fMB", mb) }
 

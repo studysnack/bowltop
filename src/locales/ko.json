@@ -1,7 +1,5 @@
-"""The words of the screen in ko. An empty one is shown in English. Leave names in braces such as {port} as they are, and don't translate a [note] at the end:
-it only says where the text is used. After the code changes, run: python3 tools/words.py ko"""
-WORDS = {
-    # app.py
+{
+  "screen": {
     "Space": "스페이스",
     "recent CPU": "최근 CPU",
     "Pick": "고르기",
@@ -351,12 +349,8 @@ WORDS = {
     ". In Git Bash, put winpty in front": ". Git Bash에서는 앞에 winpty를 붙이세요",
     "Some programs are still paused. To let them go on:": "아직 멈춰 있는 프로그램이 있어요. 다시 돌리려면:",
     "Some programs are still slowed down. To bring them back:": "아직 느리게 도는 프로그램이 있어요. 되돌리려면:",
-
-    # diary.py
     "ended": "끝남",
     "killed": "껐음",
-
-    # guide.py
     "Size = memory": "크기는 메모리",
     "bigger uses more": "클수록 많이 써요",
     "Color = CPU": "색은 CPU",
@@ -390,14 +384,8 @@ WORDS = {
     "holding its breath": "숨을 참고 있어요",
     "Zombie": "안 치워진 좀비",
     "ended, still listed": "끝났는데 남아 있어요",
-
-    # linux.py
     "Undoing this needs admin rights: ": "되돌리려면 관리자 권한이 필요해요: ",
-
-    # mac.py
     "macOS slowed this one down itself, so it can't be undone": "macOS가 늦춰 둔 것이라 되돌릴 수 없어요",
-
-    # procs.py
     "paused [container]": "멈춤",
     "unhealthy": "비정상",
     "restarting": "재시작 반복",
@@ -411,15 +399,11 @@ WORDS = {
     "Not allowed to do that": "권한이 없어서 할 수 없어요",
     "That didn't work": "하지 못했어요",
     "Couldn't read processes: {name__}": "프로세스를 읽지 못했어요: {name__}",
-
-    # usage.py
     "{left:.0f}% context left": "context {left:.0f}% 남음",
     "{used:.0f}% of {span}limit used": "{span}한도 {used:.0f}% 씀",
     "weekly ": "주간 ",
     "{round}-day ": "{round}일 ",
     "{max}-hour ": "{max}시간 ",
-
-    # why.py
     "Spotlight is indexing files": "Spotlight가 파일을 인덱싱하는 중",
     "Time Machine is backing up": "Time Machine이 백업하는 중",
     "Photos is analyzing pictures and videos": "사진 앱이 사진과 영상을 분석하는 중",
@@ -463,25 +447,49 @@ WORDS = {
     "docker logs {looping} shows why": "docker logs {looping} 로 이유를 볼 수 있어요",
     "The network is busy ({speed})": "인터넷을 많이 쓰고 있어요 ({speed})",
     "If only the internet is slow, this may be why": "인터넷만 느리면 이것 때문일 수 있어요",
-
-    # windows.py
     "open bowltop again, find PID {pid} and press {key}": "bowltop을 다시 켜고 PID {pid}번을 찾아 {key}",
-
-    # world.py
     " ● mic": " ● 마이크",
     "for {minutes}m": "{minutes}분째",
     "for {hours}h": "{hours}시간째",
     "for {days}d": "{days}일째",
     "read ": "읽기 ",
-    "write ": "쓰기 ",
-}
-
-# More words to find things by, with spaces between. The ones above, such as "server", work already
-SEARCH = {
+    "write ": "쓰기 "
+  },
+  "search": {
     "port": "포트",
     "graphics": "그래픽",
     "power": "전력",
     "sweat": "땀",
     "speaker": "스피커",
-    "coffee": "커피",
+    "coffee": "커피"
+  },
+  "menu bar": {
+    "The Mac is hot and slowed down": "뜨거워서 맥이 속도를 낮췄어요",
+    "Memory has run short": "메모리가 모자라요",
+    "Memory is tight": "메모리가 빠듯해요",
+    "Nearly all of the CPU is in use": "CPU를 거의 다 쓰고 있어요",
+    "Low power mode makes everything run slower": "저전력 모드라서 천천히 돌아요",
+    "CPU %.0f%%   RAM %.0f/%.0fGB": "CPU %.0f%%   메모리 %.0f/%.0fGB",
+    "Back to full speed": "원래 속도로",
+    "Slow down": "느리게 돌리기",
+    "Quit": "끝내기",
+    "macOS needs this one, so it's left alone": "macOS가 쓰는 것이라 손대지 않아요",
+    "Open the big aquarium": "큰 어항 열기",
+    "Remove from menu bar": "메뉴 막대에서 치우기",
+    "CPU %.0f%% RAM %.1f/%.0fGB": "CPU %.0f%% 메모리 %.1f/%.0fGB",
+    " (text only)": " (글만)"
+  },
+  "status line": {
+    "%lds": "%ld초",
+    "%ldm %lds": "%ld분 %ld초",
+    "%ldm": "%ld분",
+    "%ldh %ldm": "%ld시간 %ld분",
+    "command": "명령",
+    "%.0f%% context left": "context %.0f%% 남음",
+    "%s done, %s": "%s 끝남, %s",
+    "%.0f%% of 5-hour limit used": "5시간 한도 %.0f%% 씀",
+    "%.0f%% of weekly limit used": "주간 한도 %.0f%% 씀",
+    "%.0f%% of limit used": "한도 %.0f%% 씀",
+    ", back in %s": ", %s 뒤 다시"
+  }
 }

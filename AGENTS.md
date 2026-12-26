@@ -47,12 +47,12 @@ Terminals differ in which dots they can draw. When fixing something on screen, f
 
 ## Languages
 
-- The code holds only English, as in `tr("English")` (`lang.py`), and the Korean is in `src/lang_ko.py`. A test fails if Korean is written into the code again. It is decided once at startup and doesn't change while running. The order is `--lang`, `BOWLTOP_LANG`, then the system language. On a Mac the system settings win even when `LANG` is English.
-- Every language is one file, `src/lang_<code>.py`, looked up by the English text. What isn't in it shows in English. Where one English text needs two translations, `tr("paused", "container")` looks up `paused [container]`. After changing a text, run `python3 tools/words.py ko` and fill in what is empty: a changed English text is a new one, and its Korean is dropped and printed. `python3 tools/words.py ja` makes the file or brings it up to date, and without a code it checks them all. Then add the code to `LANGS` in `lang.py`. Nothing else has to change, packages included.
+- The code holds only English, as in `tr("English")` (`lang.py`). Every other language is one file, such as `src/locales/ko.json`. A test fails if Korean is written into the code again. It is decided once at startup and doesn't change while running. The order is `--lang`, `BOWLTOP_LANG`, then the system language. On a Mac the system settings win even when `LANG` is English.
+- Texts are looked up by the English, and what isn't in the file shows in English. Where one English text needs two translations, `tr("paused", "container")` looks up `paused [container]`. After changing a text, run `python3 tools/words.py ko` and fill in what is empty: a changed English text is a new one, and its Korean is dropped and printed. `python3 tools/words.py ja` makes a new language. Nothing else has to change, packages included.
+- Why JSON: it is data, so a translation from a stranger runs nothing, translation tools read it, and Python 3.9 does too without compiling it first as gettext needs.
 - So values go in by name: `tr("port {port}", port=80)`, never `f"..."`. Words that change with a condition get a `tr` each, because other languages put them elsewhere. A test sends a made-up language through every screen.
-- The status line and menu bar aquariums know only Korean and English, and show English for the others.
-- State names (`ORPHAN` and so on) are constants in the current language, so compare with the constants. Never compare with the words written out. Search understands every language there is (`also`): it takes the words on screen and `SEARCH` in the language files.
-- `src/bar/bar.swift` and `src/line/line.c` have a `tr` too. Their Korean is in `words` right below `tr` in `bar.swift` and in `src/line/words.h`.
+- State names (`ORPHAN` and so on) are constants in the current language, so compare with the constants. Never compare with the words written out. Search understands every language there is (`also`): it takes the words on screen and `search` in the language files.
+- `src/bar/bar.swift` and `src/line/line.c` have a `tr` too, and their words are in the same files. The menu bar one reads the file that `BOWLTOP_WORDS` names. The status line one has them compiled in from `src/line/words.h`, which `tools/words.py` makes: never change that one by hand.
 - English is longer. Always look at 80×24 with `BOWLTOP_LANG=en`. In the guide, two different animals in one picture each get their own name, and the second line tells about both. Captions there fit up to 15 cells, the second line shown in roomy windows up to 22, and help up to 18. At 60 columns a help entry of 18 cells touches the next one, so keep it to 17; a test checks both languages.
 - The `English` tests open every screen in English and check that no Korean is left.
 
@@ -105,7 +105,7 @@ The code is in `src/` and the tests are in `tests/`. `bowltop.py` at the root is
 | `mac.py`, `linux.py`, `windows.py` | How each system reads and kills. `unix.py` holds the signals macOS and Linux share |
 | `senses.py` | The graphics chip, sound and the microphone on Windows |
 | `term.py` | Reading keys from the terminal, notifications, receiving signals |
-| `lang.py`, `lang_ko.py` | The language of the screen, and the Korean words |
+| `lang.py`, `locales/` | The language of the screen, and the words of each one |
 | `world.py` | Giving out places (`lanes`, `formation`), movement (`_move`), drawing (`draw`) |
 | `draw.py` | Colors, character cells (`Canvas`), sending only changed cells (`Painter`) |
 | `fish.py`, `quad.py`, `dots.py` | Character art and dots |

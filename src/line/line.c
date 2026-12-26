@@ -31,9 +31,9 @@
 typedef struct { int r, g, b; } Ink;
 static const Ink WATER = {38, 58, 74}, GRAY = {142, 151, 159}, FAINT = {105, 114, 125}, CORAL = {224, 122, 85}, LAMP = {190, 140, 45}, SHELL = {207, 142, 122};
 
-static bool english;                                // English if called with en at the end. --line writes it there after checking the system language
-static const char *tr(const char *en) {              // What to show, looked up by the English. The Korean is in words.h
-    for (size_t i = 0; !english && i < sizeof WORDS / sizeof *WORDS; i++) if (!strcmp(WORDS[i][0], en)) return WORDS[i][1];
+static const char *lang = "ko";                      // The language, given at the end. --line writes it there after checking the system language
+static const char *tr(const char *en) {              // What to show, looked up by the English
+    for (size_t i = 0; i < sizeof WORDS / sizeof *WORDS; i++) if (!strcmp(WORDS[i][0], lang) && !strcmp(WORDS[i][1], en)) return WORDS[i][2];
     return en;
 }
 
@@ -383,7 +383,7 @@ static int by_age(const void *a, const void *b) { double d = ((const Fish *)a)->
 
 int main(int argc, char **argv) {
     const char *env;
-    for (int i = 1; i < argc; i++) if (!strcmp(argv[i], "en")) english = true;
+    if (argc > 1) lang = argv[1];
     if ((env = getenv("TERM_PROGRAM")) && !strcasecmp(env, "ghostty")) {
         int big = 0, small = 0;                     // 1.10 is newer than 1.2, so don't read it as a decimal
         solid = !(env = getenv("TERM_PROGRAM_VERSION")) || (sscanf(env, "%d.%d", &big, &small) > 0 && (big > 1 || (big == 1 && small >= 2)));

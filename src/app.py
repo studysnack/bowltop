@@ -21,7 +21,7 @@ from . import fish as art
 from .draw import ACCENT, FAINT, GRAY, LAMP, Canvas, Painter, bright, fit, heat, still, width
 from .diary import CAUGHT, LONG, WORTH, Diary
 from .guide import Guide
-from .lang import KOREAN, LANGS, MAC, WINDOWS, also, tr
+from .lang import LANG, LANGS, LOCALES, MAC, WINDOWS, also, tr
 from .only import Offer, Only, Run, Tree, Want, homely, number, offers, parse, tidy
 from .procs import (AWAKE, LONG_ARGS, MIC, NAP, ORPHAN, SHELLS, SOUND, STATES, STOPPED, ZOMBIE, DemoSource, Proc, RealSource, Sampler,
                    clean, descendants, kept, leader_of, says)
@@ -2000,7 +2000,7 @@ def line(who: str, how: str) -> int:
     else:
         if not build(source, made, compiler(), "-O2"):
             return 1
-        place["statusLine"] = {"type": "command", "command": calling(who, made) + ("" if KOREAN else " en"), **more}
+        place["statusLine"] = {"type": "command", "command": calling(who, made) + ("" if LANG == "ko" else f" {LANG}"), **more}
     page = page.resolve()                                   # Even if the settings file is a link to somewhere else, the link stays
     rough = page.with_name(page.name + ".bowltop")
     try:
@@ -2066,7 +2066,7 @@ def bar() -> int:
     start = kept("bowltop.command")                              # The file the menu's "Open the big aquarium" runs. Keeps the path with links unresolved, so it stays right after an upgrade
     start.write_text(f"#!/bin/sh\nexec {shlex.quote(sys.executable)} {shlex.quote(os.path.abspath(sys.argv[0]))}\n", "utf-8")
     start.chmod(0o755)
-    subprocess.Popen([str(made)], env={**os.environ, "BOWLTOP_LANG": "ko" if KOREAN else "en", "BOWLTOP_OPEN": str(start)}, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True, cwd="/")
+    subprocess.Popen([str(made)], env={**os.environ, "BOWLTOP_WORDS": str(LOCALES / f"{LANG}.json"), "BOWLTOP_OPEN": str(start)}, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True, cwd="/")
     print(tr("It's in the menu bar now, and stays when you close the terminal"))
     return 0
 

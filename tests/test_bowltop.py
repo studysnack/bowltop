@@ -2206,6 +2206,13 @@ class RealTerminal(unittest.TestCase):
                 out += data
         return out.decode("utf-8", "replace")
 
+    def until(self, fd, sign):
+        """Reads until this shows up, however slow the computer is."""
+        text, end = "", time.time() + 20
+        while sign not in text and time.time() < end:
+            text += self.read(fd, 0.1)
+        self.assertIn(sign, text)
+
     def finish(self, pid):
         for _ in range(50):
             done, status = os.waitpid(pid, os.WNOHANG)
@@ -2308,9 +2315,9 @@ class RealTerminal(unittest.TestCase):
     def test_screen_is_given_back_when_killed(self):
         for sig in (signal.SIGTERM, signal.SIGINT):
             pid, fd = self.start("--demo")
-            self.read(fd, 0.8)
+            self.until(fd, "\x1b[?1049h")
             os.kill(pid, sig)
-            self.assertIn("\x1b[?1049l", self.read(fd, 0.8))
+            self.until(fd, "\x1b[?1049l")
             self.assertEqual(self.finish(pid), 0)
             os.close(fd)
 
@@ -2427,7 +2434,7 @@ class MenuBar(unittest.TestCase):
             job = subprocess.Popen([sys.executable, "-W", "ignore", str(busy)])
             try:
                 once = subprocess.run([str(made), "--once"], capture_output=True, text=True, timeout=30).stdout
-                menu = subprocess.run([str(made), "--menu"], capture_output=True, text=True, timeout=30).stdout
+                menu = subprocess.run([str(made), "--menu"], capture_output=True, text=True, timeout=30, env={**os.environ, "BOWLTOP_WORDS": str(CODE / "locales" / "ko.json")}).stdout
             finally:
                 job.kill()
                 job.wait()
@@ -2982,18 +2989,20 @@ class English(unittest.TestCase):
         return words
 
     def test_language_files(self):
-        """Every text can be looked up, and every language file is listed and fits the code."""
+        """Every text can be looked up, and every language file fits the code."""
         from src.lang import LANGS
         words = self.words()
         texts = words.collect()
-        self.assertGreater(len(texts), 400)
-        self.assertEqual(sorted(p.stem[5:] for p in CODE.glob("lang_*.py")), sorted(set(LANGS) - {"en"}))
-        for path in CODE.glob("lang_*.py"):
+        self.assertGreater(len(texts["screen"]), 400)
+        self.assertEqual(LANGS, ("en", *sorted(p.stem for p in (CODE / "locales").iterdir())))
+        for path in (CODE / "locales").iterdir():
             self.assertEqual(words.wrong(words.read(path), texts), [], path.name)
-        en = "{caught} killed"
-        self.assertIn(en, texts)
-        self.assertEqual(words.wrong({en: "«{caught}»", "Pick": ""}, texts), [])
+        self.assertEqual((CODE / "line" / "words.h").read_text("utf-8"), words.table(), "run python3 tools/words.py")
+        en, spent = "{caught} killed", "%s done, %s"
+        self.assertEqual(words.wrong({"screen": {en: "«{caught}»", "Pick": ""}, "status line": {spent: "«%s» %s"}}, texts), [])
         for bad in ({en: "{cought}"}, {en: "{caught"}, {en: " {caught}"}, {en: "{caught} "}, {en: "{caught}\n"}, {"gone": "x"}):
+            self.assertEqual(len(words.wrong({"screen": bad}, texts)), 1, bad)
+        for bad in ({"status line": {spent: "%s"}}, {"menu bar": {"Quit": "%s"}}, {"scren": {}}):
             self.assertEqual(len(words.wrong(bad, texts)), 1, bad)
 
     def test_another_language(self):
@@ -3001,13 +3010,12 @@ class English(unittest.TestCase):
         words = self.words()
         with tempfile.TemporaryDirectory() as home:
             shutil.copytree(CODE, Path(home, "src"), ignore=shutil.ignore_patterns("__pycache__"))
-            lang = Path(home, "src", "lang.py")
-            lang.write_text(lang.read_text("utf-8").replace('LANGS = ("ko", "en"', 'LANGS = ("ko", "en", "xx"'), "utf-8")
-            texts, path = words.collect(Path(home, "src")), Path(home, "src", "lang_xx.py")
-            made = {en: re.sub(r"\S(?:.*\S)?", lambda m: f"«{m[0]}»", en) for en in texts}
+            texts, path = words.collect(Path(home, "src")), Path(home, "src", "locales", "xx.json")
+            made = {en: re.sub(r"\S(?:.*\S)?", lambda m: f"«{m[0]}»", en) for en in texts["screen"]}
             made["orphan"], made["why is it slow?"] = "verwaist", ""
-            words.write(path, made, texts, {"port": "hafen"})
-            self.assertEqual((words.read(path), words.read(path, "SEARCH")["port"], words.wrong(made, texts)), (made, "hafen", []))
+            words.write(path, {"screen": made, "search": {"port": "hafen"}}, texts)
+            book = words.read(path)
+            self.assertEqual((book["screen"], book["search"]["port"], words.wrong(book, texts)), (made, "hafen", []))
             with mock.patch.dict(globals(), HERE=Path(home)):
                 text = self.run_in(self.SCREENS.replace("(44, 14)", "(60, 16)"), BOWLTOP_LANG="xx-YY.UTF-8")
                 found = self.run_in("from src.app import App, DemoSource\napp = App(DemoSource(), 110, 32, demo=True, seed=3)\napp.receive(app.source.sample())\nfor q in ('verwaist', '«server»', 'orphan'):\n app.query = q\n print(len(app.matches()))", BOWLTOP_LANG="xx")
@@ -3100,23 +3108,17 @@ print(*why.CHORES.values())
         self.assertIn("docker logs web", text)
         self.assertNotRegex(text, "[가-힣]")
 
-    def test_korean_lives_in_its_files(self):
-        """The code holds no Korean to show, and nothing is missing from the files that do."""
+    def test_korean_lives_in_its_file(self):
+        """The code holds no Korean to show, and nothing is missing from the file that does."""
         import ast
         words = self.words()
-        self.assertEqual([key for key in words.collect() if not words.read(CODE / "lang_ko.py").get(key)], [])
+        book = words.read(CODE / "locales" / "ko.json")
+        self.assertEqual([key for part, keys in words.collect().items() for key in keys if not book[part].get(key)], [])
         hangul = "[\uac00-\ud7a3]"                              # Whole letters. Single ones are the keys of the Korean keyboard
-        for path in sorted(p for p in CODE.glob("*.py") if p.name != "lang_ko.py"):
+        for path in sorted(CODE.glob("*.py")):
             self.assertEqual([n.value for n in ast.walk(ast.parse(path.read_text("utf-8"))) if isinstance(n, ast.Constant) and re.search(hangul, str(n.value))], [], path.name)
-        entry = r'"((?:[^"\\]|\\.)*)"'
-        bar, line, table = (Path(CODE, *at).read_text("utf-8") for at in (("bar", "bar.swift"), ("line", "line.c"), ("line", "words.h")))
-        code, rest = bar.split("let words = [", 1)
-        inside, rest = rest.split("\n]", 1)
-        for shown, listed in ((code + rest, re.findall(entry + ": " + entry, inside)), (line, re.findall(r"\{" + entry + ", " + entry + r"\}", table))):
-            self.assertEqual(re.findall(hangul, shown), [])
-            self.assertEqual(sorted(set(re.findall(r"\btr\(" + entry, shown))), sorted(en for en, _ in listed))
-            for en, ko in listed:                               # C and Swift put values in by order, so the order has to be the same
-                self.assertEqual(*(re.findall(r"%[.\d]*l?[a-z@]", s) for s in (en, ko)))
+        for name in words.NATIVE.values():
+            self.assertEqual(re.findall(hangul, (CODE / name).read_text("utf-8")), [], name)
 
 
 @unittest.skipUnless(WINDOWS, "윈도우에서만")

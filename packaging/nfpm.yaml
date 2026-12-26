@@ -24,6 +24,10 @@ contents:
     type: dir
   - src: ./dist/files/src/line/*
     dst: /usr/share/bowltop/src/line/
+  - dst: /usr/share/bowltop/src/locales
+    type: dir
+  - src: ./dist/files/src/locales/*
+    dst: /usr/share/bowltop/src/locales/
   - src: ./packaging/bowltop.sh
     dst: /usr/bin/bowltop
     file_info:
