@@ -1954,7 +1954,8 @@ def line(who: str, how: str) -> int:
         print(tr(f"{name} 쓴 흔적이 없어요: {page.parent}", f"{name} doesn't seem to be set up: {page.parent}"), file=sys.stderr)
         return 1
     try:
-        settings = json.loads(page.read_text("utf-8")) if page.exists() else {}
+        old = page.read_bytes() if page.exists() else b"{}"
+        settings = json.loads(old.decode("utf-8"))
         place = settings.setdefault("ui", {}) if who == "qwen" else settings
         now = place.get("statusLine")
     except (OSError, ValueError, AttributeError):
@@ -1980,7 +1981,7 @@ def line(who: str, how: str) -> int:
     try:
         page.parent.mkdir(parents=True, exist_ok=True)
         rough.unlink(missing_ok=True)                           # Don't write into a leftover, or a link someone else put there
-        with open(os.open(rough, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as f:        # Settings can hold secrets. Nobody else can read them, not even during the swap
+        with open(os.open(rough, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8", newline="\r\n" if b"\r\n" in old else "\n") as f:        # Settings can hold secrets. Nobody else can read them, not even during the swap
             f.write(json.dumps(settings, ensure_ascii=False, indent=2) + "\n")
         if page.exists():
             shutil.copymode(page, rough)

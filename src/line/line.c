@@ -5,6 +5,9 @@
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE
 #endif
+#if defined _WIN32 && !defined _WIN32_WINNT
+#define _WIN32_WINNT 0x0600                         // Old compilers think of Windows 2000 and hide newer functions
+#endif
 #include <ctype.h>
 #include <fcntl.h>
 #include <math.h>
@@ -126,6 +129,7 @@ static bool one_of(const char *s, const char *list) {      // list looks like " 
 }
 static bool is_shell(const char *s) { return one_of(s, " sh bash zsh dash fish ksh login powershell pwsh cmd "); }
 static bool is_power(const char *s) { return one_of(s, " powershell pwsh cmd "); }        // Their options look nothing like those of the others
+static bool is_window(const char *s) { return one_of(s, " conhost openconsole "); }        // The window of a command on Windows, not the command
 
 static char args[1 << 20];
 
@@ -136,7 +140,7 @@ static void title(int pid, char *out, size_t room) {
     *out = 0;
     if (!n) return;
     const char *me = base(w[0]);
-    if (one_of(me, " conhost openconsole ")) return;       // The window of a command on Windows, not the command
+    if (is_window(me)) return;
     bool runs = !strncmp(me, "python", 6) || !strncmp(me, "Python", 6) || one_of(me, " node ruby perl uv uvx npx npm pnpm yarn bun deno java php tsx ") || is_shell(me);
     const char *said = is_shell(me) ? "" : me;
     for (int i = 1; runs && i < n; i++) {
@@ -196,18 +200,57 @@ static void store(const Tank *t, int pid, double born) {
     if (fclose(f) || !swap(rough, path)) unlink(rough);
 }
 
+/// Whether this word is anywhere in its command line
+static bool mentions(int pid, const char *mark) {
+    char *w[256];
+    int n = words(pid, args, sizeof args, w, 256);
+    for (int i = 0; i < n; i++) if (strstr(w[i], mark)) return true;
+    return false;
+}
+
+/// When the work under a shell began. 0 if there are only shells, so it is just waiting
+static double begun(int root) {
+    int line[DEEP] = {root}, n = 1;
+    double first = 0;
+    char *w[2];
+    for (int i = 0; i < n; i++)
+        for (int k = 0; k < count; k++) {
+            if (all[k].parent != line[i] || all[k].pid == line[i] || n == DEEP) continue;
+            line[n++] = all[k].pid;
+            if (words(all[k].pid, args, sizeof args, w, 2) && !is_shell(base(w[0])) && !is_window(base(w[0])) && (!first || all[k].start < first)) first = all[k].start;
+        }
+    return first;
+}
+
+/// When the command a shell under Claude runs was started. 0 if it isn't one. Seen in Claude Code 2.1.358
+static double command(int pid, double born, int ai) {
+    char *w[8];
+    int n = words(pid, args, sizeof args, w, 8);
+    if (!n || !is_shell(base(w[0]))) return 0;
+    for (int k = 1; k < n && k < 4; k++) if (strstr(w[k], "/shell-snapshots/")) { adopt(pid, ai); return born; }        // Most start by reading a snapshot
+    if (mentions(pid, "__CLAUDE_MARK_PATH")) { adopt(pid, ai); return begun(pid); }        // A shell opened ahead of time, which is given its command later
+    if (mentions(pid, "__claudeCodeScript")) return born;                                  // The PowerShell tool, on Windows with a cmd in between
+    for (int k = 0; k < count; k++) if (all[k].parent == pid && mentions(all[k].pid, "__claudeCodeScript")) return born;
+    return 0;
+}
+
 /// Gathers everything under one shell into one fish
 static void gather(Fish *a, int root) {
     int line[DEEP] = {root}, n = 1;
     double best = -1, sum = 0;
+    bool named = false;                             // By what holds the port. npm and the like only stand above it
     char said[64];
     a->port = 0;                                    // Look again every time, so it doesn't stay a crab after the server stops
     for (int i = 0; i < n; i++) {
         double cpu = spent(line[i]);
         sum += cpu;
-        if (!a->port || i) { int port = port_of(line[i]); if (port) a->port = port; }
+        int port = port_of(line[i]);
         title(line[i], said, sizeof said);
-        if (i && *said && cpu + i * 1e-6 >= best) { best = cpu + i * 1e-6; snprintf(a->name, sizeof a->name, "%s", said); }
+        if (port) {
+            a->port = port;
+            if (i && *said) { named = true; snprintf(a->name, sizeof a->name, "%s", said); }
+        }
+        if (i && !named && *said && cpu + i * 1e-6 >= best) { best = cpu + i * 1e-6; snprintf(a->name, sizeof a->name, "%s", said); }
         for (int k = 0; k < count && n < DEEP; k++) if (all[k].parent == line[i] && all[k].pid != line[i]) line[n++] = all[k].pid;
     }
     a->cpu = sum;                                   // Here this is still the total time used so far
@@ -347,12 +390,12 @@ int main(int argc, char **argv) {
 
     look();
     char *w[64], name[64];
-    int me = above(), came[6] = {0};                // What called us, up to the AI
+    int me = above(), came = 0;                     // came is the shell right under the AI that called us
     if ((env = getenv("BOWLTOP_LINE_PID"))) me = atoi(env);
     else for (int i = 0; i < 6; i++) {              // If called through a shell, go up to the Claude above it
         const Proc *p = find(me);
         if (!p || !words(me, args, sizeof args, w, 64) || !is_shell(base(w[0]))) break;
-        came[i] = me;
+        came = me;
         me = p->parent;
     }
     const Proc *claude = find(me);
@@ -366,24 +409,17 @@ int main(int argc, char **argv) {
     if (!t.self.way) t.self.way = 1, t.self.x = 6;
 
     for (int i = 0; i < count; i++) {
-        if (all[i].parent != me || !words(all[i].pid, args, sizeof args, w, 8) || !is_shell(base(w[0]))) continue;
-        bool command = false;                       // Commands Claude runs start by reading a shell snapshot
-        for (int k = 1; k < 8 && w[k] && k < 4; k++) if (strstr(w[k], "/shell-snapshots/")) { command = true; break; }
-        if (one_of(base(w[0]), " powershell pwsh ")) {        // Its PowerShell tool reads none. We may have been called through one ourselves
-            command = true;
-            for (int k = 0; k < 6; k++) if (came[k] == all[i].pid) command = false;
-        }
-        if (!command) continue;
+        double since = all[i].parent != me || all[i].pid == came ? 0 : command(all[i].pid, all[i].start, me);
+        if (!since) continue;
         Fish *a = NULL;
-        for (int k = 0; k < t.many; k++) if (t.some[k].pid == all[i].pid && fabs(t.some[k].start - all[i].start) < 1) a = &t.some[k];
+        for (int k = 0; k < t.many; k++) if (t.some[k].pid == all[i].pid && t.some[k].start > all[i].start - 1) a = &t.some[k];
         bool fresh = !a;
         if (!a) {
             if (t.many == 64) continue;
             a = &t.some[t.many++];
-            *a = (Fish){.pid = all[i].pid, .start = all[i].start, .x = all[i].pid * 37 % 73, .way = all[i].pid % 2 ? 1 : -1};
+            *a = (Fish){.pid = all[i].pid, .start = since, .x = all[i].pid * 37 % 73, .way = all[i].pid % 2 ? 1 : -1};
         }
         a->seen = true;
-        adopt(a->pid, me);
         gather(a, a->pid);
         double total = a->cpu;
         a->cpu = fresh || gap <= 0.05 ? total / fmax(1, now - a->start) * 100 : fmax(0, total - a->used) / (now - t.at) * 100;
