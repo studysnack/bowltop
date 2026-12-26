@@ -23,6 +23,7 @@ class Terminal:
     due = 0.0                                # Something was asked, and the terminal should have answered by then. 0 if nothing is pending
 
     def __init__(self, mouse: bool = True) -> None:
+        mouse = mouse and not os.environ.get("STY")              # With the mouse on, GNU screen holds Esc back until the next key
         self.on = ON if mouse else ON.replace("\x1b[?1000h\x1b[?1006h", "")
 
     def __enter__(self):

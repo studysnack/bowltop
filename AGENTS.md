@@ -41,6 +41,7 @@ Terminals differ in which dots they can draw. When fixing something on screen, f
 - The status line aquarium has only two kinds: Ghostty's dots, and quarter blocks everywhere else (`BIG4`, `SMALL4`, `CRAB4` in `line.c`). Its water uses `▂▄▆`.
 - Never write the number 4 for the dots in a cell's height; use `dots.TALL`. If `lru_cache` keeps a picture that depends on the kind of dot, add `@dots.redraw` too.
 - Some signs (`↓`, `↑`, `●`) come from the Korean or Japanese font on Linux and are drawn over the next cell, though they count as one. Leave a space after them.
+- GNU screen holds `Esc` back until the next key while the mouse is on, so the mouse stays off in there (`STY`). In tmux everything works.
 - One cell holds at most two colors, text and background.
 - Colors are chosen for a dark background. For a light one, `sunlit` in `draw.py` changes them just before sending, so drawing code never asks which it is. The terminal is asked for its background (`ASK`), and the answer arrives among the keys: `parse_keys` must swallow all of it, because it holds letters such as `f`. Not asked on Windows. Seen working in a white GNOME Terminal.
 
@@ -116,7 +117,7 @@ No history is saved to files. The list of ended programs and the past are gone o
 ## Checking a change
 
 ```bash
-python3 -m unittest                  # 265 tests, a minute or two. Running two at once makes test_real_children fail, because each counts the other's processes
+python3 -m unittest                  # 266 tests, a minute or two. Running two at once makes test_real_children fail, because each counts the other's processes
 /usr/bin/python3 -m unittest         # also on the 3.9 that comes with the Mac
 uv run tools/shot.py out.png 120x30 --quarter --seconds 9 --keys "x down space"    # as seen in the Mac's own Terminal
 uv run tools/sheet.py sheet.png 2 a.png b.gif@0.5                                  # several pictures in one

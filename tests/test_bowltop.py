@@ -3405,6 +3405,13 @@ class Season(unittest.TestCase):
         self.assertIn("\x1b[1;8H-\x1b[1;10H끝", sent)
         self.assertIn("\x1b[2;1H.", sent)
 
+    def test_mouse_stays_off_in_screen(self):
+        """GNU screen would hold Esc back until the next key."""
+        from src.term import Terminal
+        for where, mouse, want in (({"STY": ""}, True, True), ({"STY": "12.pts-0.pc"}, True, False), ({"STY": ""}, False, False)):
+            with mock.patch.dict(os.environ, where):
+                self.assertEqual("\x1b[?1000h" in Terminal(mouse).on, want)
+
     def test_background_answer_is_not_typing(self):
         white, black = "\x1b]11;rgb:ffff/fefe/fdfd", "\x1b]11;rgb:28/2c/34"
         self.assertEqual(parse_keys(f"a{white}\x07b{black}\x1b\\c"), (["a", "light", "b", "dark", "c"], ""))
