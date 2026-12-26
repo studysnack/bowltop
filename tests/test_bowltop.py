@@ -782,6 +782,7 @@ class Living(unittest.TestCase):
         w.update(Sample([replace(seen[5], app="claude my-long-project", task="claude my-long-project")], 0, 0), now=2000)
         self.assertIn("claude my-long-project", next(iter(w.creatures.values())).label())
 
+    @mock.patch("src.world.season", lambda *_: "")                              # With 256 colors the treasure chest is the same brown as the containers
     def test_whale_carries_containers(self):
         w = World(120, 40, 501, seed=1)
         small, big = proc(6, "Docker", mb=50), proc(7, "qemu", mb=900)
