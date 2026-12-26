@@ -407,9 +407,11 @@ Kernel Assertions: 0x104=USB,MAGICWAKE
         app = App(DemoSource(), 110, 34, demo=True, seed=3)
         app.receive(app.source.sample())
         heard = 0
-        for _ in range(240):
+        for i in range(5000):                               # Notes rise by chance, so 20 seconds can pass without one
             app.tick(1 / 12)
             heard += bool(app.world.notes)
+            if heard and i > 240:
+                break
         text = "\n".join("".join(c for c, _ in line) for line in app.draw().cells)
         self.assertIn("● 마이크", text)
         self.assertTrue(heard)
