@@ -2393,6 +2393,10 @@ class StatusLine(unittest.TestCase):
         done = subprocess.run([CC, "-g", "-Wall", "-Wextra", "-Werror", *([] if WINDOWS else ["-fsanitize=address,undefined", "-fno-sanitize-recover=all"]), str(CODE / "line" / "line.c"), "-o", str(cls.made), "-lm"], capture_output=True, text=True)
         assert not done.returncode, done.stderr[-1500:]
 
+    def setUp(self):
+        from src.usage import shelf
+        (shelf() / f"bowltop-line-{os.getpid()}").unlink(missing_ok=True)       # Otherwise it still tells what ended in the test before
+
     def draw(self, text='{"context_window": {"remaining_percentage": 63}}', cols=116, pid=None, **env):
         env = {**os.environ, "COLUMNS": str(cols), "TERM_PROGRAM": "ghostty", "TERM_PROGRAM_VERSION": "1.2.0", "BOWLTOP_LINE_PID": str(pid or 999999), **env}
         done = subprocess.run([str(self.made)], input=text.encode("utf-8", "surrogatepass"), capture_output=True, env=env, timeout=30)
@@ -2582,8 +2586,12 @@ class StatusLine(unittest.TestCase):
             time.sleep(4)
             self.assertEqual(self.words(pid=os.getpid())[1], "")
             job = subprocess.Popen(f'cmd /d /s /c "powershell -NoProfile -Command "$__claudeCodeScript = 1; & \'{sys.executable}\' \'{nap}\'; exit""')
-            time.sleep(5)
-            self.assertRegex(self.words(pid=os.getpid())[1], r"^nap\.py \d+초$")
+            for _ in range(30):                     # PowerShell can be slow to start
+                time.sleep(1)
+                said = self.words(pid=os.getpid())[1]
+                if "nap.py" in said:
+                    break
+            self.assertRegex(said, r"^nap\.py \d+초$")
         finally:
             for one in filter(None, (helper, job)):
                 end(one)
