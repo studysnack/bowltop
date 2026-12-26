@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.6
+
+- Every translation is now one JSON file in `src/locales`, which the menu bar and status line aquariums use too. To add a language, see CONTRIBUTING.md
+- The release has a `bowltop.deb` whose name never changes, so the latest one is always at the same address
+
 ## 0.1.5
 
 - `bowl 3000` starts with what is using port 3000 already picked. A name, PID or folder works too, and in a pipe it prints plain text

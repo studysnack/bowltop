@@ -81,7 +81,9 @@ jobs:
           grep -q . notes.md
       - name: Create the draft release
         if: github.ref_type == 'tag'
-        run: gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "bowltop ${GITHUB_REF_NAME#v}" --notes-file notes.md dist/*.tar.gz dist/*.deb dist/*.rpm dist/*.zip
+        run: |
+          cp dist/bowltop_*_all.deb dist/bowltop.deb        # The same under a name that never changes, for the command in the README
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "bowltop ${GITHUB_REF_NAME#v}" --notes-file notes.md dist/*.tar.gz dist/*.deb dist/*.rpm dist/*.zip
         env:
           GH_TOKEN: ${{ github.token }}
       - uses: actions/upload-artifact@v7
