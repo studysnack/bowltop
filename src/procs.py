@@ -205,11 +205,12 @@ def names(comm: str) -> tuple[str, str]:
     return name, (bundle.group(1) if bundle else name.split(".")[0] if tag else name)
 
 
-NPM = re.compile(r"(npm|npx)(?:-cli\.js)?")
+NPM = re.compile(r"(npm|npx|pnpm|yarn)(?:-cli)?(?:\.c?js)?")
 
 
 def task_of(name: str, args: str | list[str]) -> str:
     """python3 train.py --lr 3 → train.py. Empty if unknown."""
+    name = re.sub(r"\.exe$", "", name)                          # npm installs bun under that name on Linux too
     if not RUNNERS.match(name):
         return ""
     words = args.split() if isinstance(args, str) else list(args)
@@ -219,6 +220,8 @@ def task_of(name: str, args: str | list[str]) -> str:
             if npm := NPM.fullmatch(re.split(r"[/\\]", word)[-1]):
                 return " ".join([npm[1], *[w for w in told[i + 1:] if w and not w.startswith("-")][:2]])
     words = words[1:]
+    if name in ("npm", "bun") and len(words) > 1 and words[0] == "run" and re.fullmatch(r"[\w:-]+", words[1]) and words[1][0] != "-":
+        return f"{name} run {words[1]}"                        # dev alone says little. bun run server.ts is server.ts
     if name in ("uv", "npm", "npx", "deno", "bun"):
         words = [w for w in words if w not in ("run", "tool", "x", "exec", "start")] or words
     code, takes = next((code, takes) for who, code, takes in HABITS if who.match(name))
