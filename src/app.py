@@ -253,6 +253,15 @@ class App:
         ours = self.source.hosts(procs) | {p.pid for p in descendants(procs, me.pid)}
         return any(p.tty == me.tty and p.pid not in ours and p.name not in SHELLS and not p.name.startswith("gitstatus") and not p.zombie for p in procs)
 
+    def abandoned(self, procs: list[Proc]) -> None:
+        """Says so when a server loses what started it while we watch, as when its terminal is closed. It goes on holding its port, and that is easy to forget."""
+        before, going = {p.key: p for p in self.everyone()}, self.haul[0] if self.haul else ()
+        for p in procs:
+            if p.orphan and p.uid == self.source.uid and p.key in before and not before[p.key].orphan and self.near(p.key):
+                server = next((q for q in [p, *descendants(procs, p.pid)] if q.ports and q.key not in going), None)
+                if server:
+                    return self.say(tr("{title} :{port}: left behind by what started it. It's at the top of x", title=fit(server.title, 20), port=server.ports[0]), 15)
+
     def receive(self, sample) -> None:
         self.sampled_at, self.shared = time.monotonic(), self.crowded(sample.procs)
         hooked = {k for k, c in self.world.creatures.items() if c.state == "hooked"}
@@ -262,6 +271,7 @@ class App:
         if self.only:
             self.sift(sample.procs)
             closed = not self.only                               # The shell being watched has closed. Say that first
+        self.abandoned(sample.procs)
         now = {p.key for p in sample.procs}                      # A closed shell never comes back, so don't offer to show it again
         self.recent = [r for r in ([w for w in r if not w.key or w.word not in SHELLS or w.key in now] for r in self.recent) if r]
         self.world.turn_day()
@@ -1132,6 +1142,8 @@ class App:
                 found.append((rank, -much if rank == 2 else 0, -p.rss, p.pid, p))
         if found and min(f[0] for f in found) < 0:               # Names containing "ai" or "db" only when there is no AI or database at all
             found = [f for f in found if f[0] < 0]
+        if any(self.means(f[4], q) for f in found):              # "server" somewhere in the command of a shell says nothing when there are servers
+            found = [f for f in found if f[0] < 4]
         return [p for *_, p in sorted(found, key=lambda f: (not self.near(f[4].key), f[:4]))]        # Inside the current scope first
 
     def measure(self, p: Proc, q: str) -> tuple[str, float]:

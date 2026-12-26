@@ -122,6 +122,28 @@ class Fishing(unittest.TestCase):
         self.assertIsNone(app.haul)
         self.assertIn("껐어요", app.message)
 
+    def test_says_when_a_server_is_left_behind(self):
+        app = App(DemoSource(), 110, 32, seed=3)
+        uid = app.source.uid
+        shell, server = replace(proc(500, "zsh", ppid=400), uid=uid), replace(proc(501, "node", ppid=500), uid=uid, ports=(3000,))
+        alone = replace(proc(502, "sleep", ppid=400), uid=uid)
+        sample = lambda *more: replace(app.source.sample(), procs=list(more))
+        app.receive(sample(replace(shell, orphan=True), server))         # Already so when the aquarium was opened. The first screen tells about those
+        self.assertNotIn(":3000", app.message)
+        app.receive(sample(shell, server, alone))
+        app.receive(sample(shell, server, replace(alone, orphan=True)))         # Holds no port
+        self.assertNotIn(":3000", app.message)
+        app.receive(sample(replace(shell, orphan=True), server))         # The shell is the orphan, but the server is what matters
+        self.assertIn("node :3000", app.message)
+        self.assertLessEqual(width(app.message), 76)
+
+    def test_a_kind_is_not_looked_for_in_commands(self):
+        app = App(DemoSource(), 110, 32, seed=3)
+        shell, server = replace(proc(500, "bash"), args="bash -c 'http.server'"), replace(proc(501, "node"), ports=(3000,))
+        app.receive(replace(app.source.sample(), procs=[shell, server]))
+        self.assertEqual([p.pid for p in app.search("server")], [501])
+        self.assertEqual([p.pid for p in app.search("http.serv")], [500])
+
     def test_says_which_container_was_found(self):
         app = App(DemoSource(), 80, 24, demo=True, seed=3)
         app.receive(app.source.sample())
