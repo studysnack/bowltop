@@ -1749,6 +1749,50 @@ class Fishing(unittest.TestCase):
         self.assertIn("localhost:3000", app.message)
 
     @unittest.skipIf(sys.platform == "win32", "opens in another way")
+    @unix
+    def test_copies_with_what_the_computer_has(self):
+        """Many terminals ignore a request to copy, so it is only called copied when a tool here did it."""
+        from src.term import copy
+        with tempfile.TemporaryDirectory() as home:
+            for name in ("pbcopy", "wl-copy", "xclip", "xsel", "tmux"):
+                Path(home, name).write_text(f'#!/bin/sh\nPATH=/usr/bin:/bin\n[ -e "{home}/no-$(basename "$0")" ] && exit 1\necho "$(basename "$0") $*: $(cat)" >> "{home}/log"\n')
+                Path(home, name).chmod(0o755)
+
+            def tried(text="cd ~/내 폴더", broken=(), system="linux", **env):
+                for old in Path(home).glob("no-*"):
+                    old.unlink()
+                for name in broken:
+                    Path(home, f"no-{name}").touch()
+                Path(home, "log").write_text("")
+                with mock.patch.dict(os.environ, {"PATH": home, **env}, clear=True), mock.patch("src.term.sys.platform", system):
+                    worked = copy(text)
+                return worked, Path(home, "log").read_text("utf-8").splitlines()
+            self.assertEqual(tried(system="darwin", TMUX="x"), (True, ["pbcopy : cd ~/내 폴더"]))
+            self.assertEqual(tried(WAYLAND_DISPLAY="w", DISPLAY=":0"), (True, ["wl-copy : cd ~/내 폴더"]))
+            self.assertEqual(tried(DISPLAY=":0", broken=["xclip"]), (True, ["xsel -ib: cd ~/내 폴더"]))
+            self.assertEqual(tried(), (False, []))                                        # No desktop
+            self.assertEqual(tried(DISPLAY=":0", SSH_TTY="x", TMUX="x"), (False, ["tmux load-buffer -w -: cd ~/내 폴더"]))        # Not into the clipboard of the far computer
+            self.assertEqual(tried(system="darwin", SSH_CONNECTION="x"), (False, []))
+
+    @unittest.skipUnless(WINE or WINDOWS and os.environ.get("CI"), "쓰는 사람의 클립보드를 덮지 않는다")
+    def test_copies_on_windows(self):
+        from src.term import copy
+        self.assertTrue(copy("cd C:/내 폴더 && python x.py é"))
+        got = subprocess.run([sys.executable, "-c", "import ctypes; from src.windows import user, kernel, PTR; user.GetClipboardData.restype = PTR; user.OpenClipboard(None); print(ascii(ctypes.wstring_at(kernel.GlobalLock(user.GetClipboardData(13)))))"], capture_output=True, text=True, cwd=HERE)
+        self.assertEqual(got.stdout.strip(), ascii("cd C:/내 폴더 && python x.py é"), got.stderr)
+
+    def test_says_copied_only_when_it_was(self):
+        from src.app import clip
+        app, term = self.app(), mock.Mock()
+        with mock.patch("src.app.copy", return_value=True):
+            app.say("복사했어요")
+            clip(term, app, "x")
+        self.assertEqual((app.message, term.write.called), ("복사했어요", False))
+        with mock.patch("src.app.copy", return_value=False):
+            clip(term, app, "x")
+        self.assertIn("맡겼어요", app.message)
+        self.assertIn("]52;c;eA==", term.write.call_args[0][0])
+
     def test_browser_is_not_opened_far_away(self):
         with mock.patch("src.term.subprocess.Popen") as opened:
             with mock.patch.dict(os.environ, {"SSH_CONNECTION": "1 2 3 4", "DISPLAY": ":0"}):

@@ -211,6 +211,33 @@ def notify(text: str) -> None:
     threading.Thread(target=send, daemon=True).start()
 
 
+def copy(text: str) -> bool:
+    """Puts text on the clipboard. False if nobody here can say it got there. Then the terminal has to be asked as well (OSC 52), but many ignore that without a word."""
+    calls, far = [], any(map(os.environ.get, ("SSH_CONNECTION", "SSH_TTY")))         # Over ssh the clipboard is on another computer
+    if not far:
+        if sys.platform == "win32":
+            from .windows import copy as put
+            if put(text):
+                return True
+        elif sys.platform == "darwin":
+            calls.append(["pbcopy"])
+        else:
+            calls += [["wl-copy"]] * bool(os.environ.get("WAYLAND_DISPLAY")) + [["xclip", "-selection", "clipboard"], ["xsel", "-ib"]] * bool(os.environ.get("DISPLAY"))
+    for call in calls:
+        if fed(call, text, LC_ALL="en_US.UTF-8") if sys.platform == "darwin" else fed(call, text):      # Without a language set, pbcopy garbles Korean
+            return True
+    if os.environ.get("TMUX"):                                   # It ignores OSC 52 from programs inside, but passes on what it is handed (-w, from 3.2)
+        fed(["tmux", "load-buffer", "-w", "-"], text) or fed(["tmux", "load-buffer", "-"], text)
+    return False
+
+
+def fed(call: list[str], text: str, **env) -> bool:
+    try:
+        return subprocess.run(call, input=text.encode("utf-8", "replace"), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2, env={**os.environ, **env}).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
 def browse(url: str) -> bool:
     """Opens an address in the browser. False if this isn't the computer the user sits at, or it has no desktop."""
     if any(map(os.environ.get, ("SSH_CONNECTION", "SSH_TTY"))):

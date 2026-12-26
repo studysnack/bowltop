@@ -29,7 +29,10 @@ for call, back, takes in (
         (nt.NtSuspendProcess, ctypes.c_long, (w.HANDLE,)), (nt.NtResumeProcess, ctypes.c_long, (w.HANDLE,)),
         (advapi.OpenProcessToken, w.BOOL, (w.HANDLE, w.DWORD, PTR)), (advapi.GetTokenInformation, w.BOOL, (w.HANDLE, w.DWORD, PTR, w.DWORD, PTR)), (advapi.GetLengthSid, w.DWORD, (PTR,)),
         (iphlp.GetExtendedTcpTable, w.DWORD, (PTR, PTR, w.BOOL, w.ULONG, w.ULONG, w.ULONG)),
-        (user.IsWindowVisible, w.BOOL, (w.HWND,)), (user.GetWindowThreadProcessId, w.DWORD, (w.HWND, PTR)), (user.PostMessageW, w.BOOL, (w.HWND, w.UINT, w.WPARAM, w.LPARAM))):
+        (user.IsWindowVisible, w.BOOL, (w.HWND,)), (user.GetWindowThreadProcessId, w.DWORD, (w.HWND, PTR)), (user.PostMessageW, w.BOOL, (w.HWND, w.UINT, w.WPARAM, w.LPARAM)),
+        (user.CreateWindowExW, w.HWND, (w.DWORD, w.LPCWSTR, w.LPCWSTR, w.DWORD, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, w.HWND, PTR, PTR, PTR)), (user.DestroyWindow, w.BOOL, (w.HWND,)),
+        (user.OpenClipboard, w.BOOL, (w.HWND,)), (user.EmptyClipboard, w.BOOL, ()), (user.CloseClipboard, w.BOOL, ()), (user.SetClipboardData, PTR, (w.UINT, PTR)),
+        (kernel.GlobalAlloc, PTR, (w.UINT, SIZE)), (kernel.GlobalLock, PTR, (PTR,)), (kernel.GlobalUnlock, w.BOOL, (PTR,)), (kernel.GlobalFree, PTR, (PTR,))):
     call.restype, call.argtypes = back, takes
 ENUM = ctypes.WINFUNCTYPE(w.BOOL, w.HWND, w.LPARAM)
 user.EnumWindows.argtypes = ENUM, w.LPARAM
@@ -193,6 +196,36 @@ def folder_of(pid: int) -> str:
     """The folder the program is in. There is no official function for it."""
     place = clean(inside(pid, 0x38, 0x24)).replace("\\", "/")
     return place if len(place) <= 3 else place.rstrip("/")
+
+
+def copy(text: str) -> bool:
+    """Puts text on the clipboard. It needs a window to belong to, so one is made for a moment."""
+    window = user.CreateWindowExW(0, "STATIC", None, 0, 0, 0, 0, 0, -3, None, None, None)        # HWND_MESSAGE, which never shows
+    if not window:
+        return False
+    try:
+        for _ in range(10):                                      # Another program may be holding it right now
+            if user.OpenClipboard(window):
+                break
+            time.sleep(0.02)
+        else:
+            return False
+        try:
+            raw = text.encode("utf-16-le", "replace") + b"\0\0"
+            block = kernel.GlobalAlloc(2, len(raw))              # GMEM_MOVEABLE
+            spot = kernel.GlobalLock(block) if block else None
+            if not spot:
+                return False
+            ctypes.memmove(spot, raw, len(raw))
+            kernel.GlobalUnlock(block)
+            if user.EmptyClipboard() and user.SetClipboardData(13, block):       # CF_UNICODETEXT. From here on Windows owns the block
+                return True
+            kernel.GlobalFree(block)
+            return False
+        finally:
+            user.CloseClipboard()
+    finally:
+        user.DestroyWindow(window)
 
 
 def short(path: str) -> str:

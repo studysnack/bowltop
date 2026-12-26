@@ -77,6 +77,7 @@ Calling `RealSource()` gives the right one of `mac.py`, `linux.py` and `windows.
 - `--line` changes the settings of an AI, such as `~/.claude/settings.json`. Users turn it on themselves, so don't turn it on for testing. `--claude` is the old name of `--line claude`.
 - How to start a program again is noted while it is alive (`App.remember`), because nobody can tell once it has ended.
 - Copying a command (`c`) must never give one that means something else when pasted. If it can't be kept exact, refuse (`command` in `procs.py` and `windows.py`).
+- Say "copied" only when a tool on this computer did it (`copy` in `term.py`). Asking the terminal (OSC 52) is the fallback for ssh. GNOME Terminal, iTerm by default and tmux ignore that without a word.
 - Keep `--demo`. First-time users, the README pictures and kill tests all use it. The drawing code is the real one and only the processes are fake. Most of them stay idle, as on a real computer.
 - README pictures are taken only with fake processes. `shot.py --real` would show the programs in use right now.
 
@@ -121,7 +122,7 @@ No history is saved to files. The list of ended programs and the past are gone o
 ## Checking a change
 
 ```bash
-python3 -m unittest                  # 281 tests, a minute or two. Running two at once makes test_real_children fail, because each counts the other's processes
+python3 -m unittest                  # 284 tests, a minute or two. Running two at once makes test_real_children fail, because each counts the other's processes
 /usr/bin/python3 -m unittest         # also on the 3.9 that comes with the Mac
 uv run tools/shot.py out.png 120x30 --quarter --seconds 9 --keys "x down space"    # as seen in the Mac's own Terminal
 uv run tools/sheet.py sheet.png 2 a.png b.gif@0.5                                  # several pictures in one

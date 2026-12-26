@@ -9,6 +9,7 @@
 - Killed the wrong one? Pick it in the list of ended programs (`d`) and press `c` to copy the folder and command that start it again. It works for programs that ended by themselves too
 - Find (`/`) also finds programs by the folder they run in
 - `bowltop --why` also says what a busy system program is doing, such as Spotlight indexing files
+- Copying (`c`) now uses the clipboard of the computer itself, so it works in terminals and tmux settings that ignored it before. When it can't be sure, it says so instead of "Copied"
 - Inside GNU screen, `Esc` works right away. The mouse is left off there
 - `DB` in find no longer counts programs that only have "db" in the middle of their name, such as "sandboxed"
 - On Linux with a Korean or Japanese font, arrows and dots no longer cover the text after them

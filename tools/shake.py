@@ -35,7 +35,7 @@ def resize(fd, size):
 
 
 with tempfile.TemporaryDirectory() as fake:
-    for name in ("open", "afplay", "say", "osascript", "pbcopy"):
+    for name in ("open", "afplay", "say", "osascript", "pbcopy", "wl-copy", "xclip", "xsel", "tmux"):
         (Path(fake) / name).write_text("#!/bin/sh\ncat > /dev/null 2>&1 < /dev/null\n")
         (Path(fake) / name).chmod(0o755)
     env = {**os.environ, "PATH": f"{fake}:{os.environ['PATH']}", "TERM": "xterm-256color", "PYTHONDONTWRITEBYTECODE": "1"}

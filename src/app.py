@@ -26,7 +26,7 @@ from .only import Offer, Only, Run, Tree, Want, homely, number, offers, parse, t
 from .procs import (AWAKE, LONG_ARGS, MIC, NAP, ORPHAN, SHELLS, SOUND, STATES, STOPPED, ZOMBIE, DemoSource, Proc, RealSource, Sampler,
                    clean, descendants, kept, leader_of, says)
 from .tape import Past, Tape, busiest
-from .term import Console, Terminal, browse, guard, notify, prepare, window
+from .term import Console, Terminal, browse, copy, guard, notify, prepare, window
 from .why import BAD, NOTE, Reason, chore, reasons
 from .world import SIGNS, TOIL, Creature, World, always, digging, lasting, size, speed, traffic
 
@@ -1707,6 +1707,14 @@ def lit(theme: str) -> bool:
     return theme == "light" or theme == "auto" and back in ("7", "15")
 
 
+def clip(term, app: App, text: str) -> None:
+    """Copies, and says so only when it is known to have worked."""
+    if copy(text):
+        return
+    term.write(f"\x1b]52;c;{base64.b64encode(text.encode('utf-8', 'replace')).decode()}\a")       # The terminal can do it even over ssh, if it wants to
+    app.say(tr("터미널에 복사를 맡겼어요. 안 붙으면 이걸 쓰세요: {text}", "Asked the terminal to copy this. If it won't paste, type it: {text}", text=text), 8)
+
+
 def run(app: App, sampler: Sampler, fps: float, mouse: bool = True, theme: str = "dark") -> None:
     def stop(*_args) -> None:
         app.cut = True
@@ -1754,15 +1762,15 @@ def run(app: App, sampler: Sampler, fps: float, mouse: bool = True, theme: str =
                 text = app.alarms.pop()
                 if not app.demo:
                     notify(text)
-            if app.clipboard:                                    # A way that works in terminals over a remote connection too
-                term.write(f"\x1b]52;c;{base64.b64encode(app.clipboard.encode('utf-8', 'replace')).decode()}\a")
+            if app.clipboard:
+                clip(term, app, app.clipboard)
                 app.clipboard = ""
             if app.address:
                 if browse(app.address):
                     app.say(tr("브라우저로 열었어요: {address}", "Opened in the browser: {address}", address=app.address))
                 else:                                            # Over ssh the browser is on another computer
-                    term.write(f"\x1b]52;c;{base64.b64encode(app.address.encode()).decode()}\a")
                     app.say(tr("여기서는 브라우저를 열 수 없어서 주소를 복사했어요: {address}", "No browser to open here, so the address was copied: {address}", address=app.address))
+                    clip(term, app, app.address)
                 app.address = ""
             now = time.monotonic()
             app.tick(min(0.2, now - last))
