@@ -521,7 +521,7 @@ class WindowsSource(RealSource):
                     kernel.SetProcessInformation(w.HANDLE(handle), 4, quiet, ctypes.sizeof(quiet))
                 except AttributeError:                             # Not in old Windows
                     pass
-        return self._with_kin(proc, move)
+        return self._with_kin(proc, move, on)
 
     def command(self, proc: Proc) -> str:
         """Windows commands arrive with their quotes. PowerShell gives another meaning to things like ; outside quotes, and to $ and ` anywhere."""

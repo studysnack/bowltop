@@ -380,7 +380,7 @@ class MacSource(UnixSource):
             if subprocess.run(["taskpolicy", "-b" if on else "-B", "-p", str(now.pid)], capture_output=True, timeout=5,
                               stdin=subprocess.DEVNULL).returncode:
                 raise PermissionError
-        problem = self._with_kin(proc, move)
+        problem = self._with_kin(proc, move, on)
         if problem or on:
             return problem
         time.sleep(0.05)                                      # -B doesn't bring back what macOS itself put in the background

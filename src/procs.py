@@ -586,13 +586,15 @@ class RealSource:
         except (OSError, subprocess.SubprocessError):
             return [proc]
 
-    def _with_kin(self, proc: Proc, act) -> str | None:
+    def _with_kin(self, proc: Proc, act, on: bool) -> str | None:
         """For the whole family, or for none of it: if the children can't be read, undoing would forget them."""
         try:
             family = self.kin(proc)
         except (OSError, subprocess.SubprocessError):
             return tr("Couldn't double-check the process, so nothing was done")
-        return self._each(family, act)[proc.key]
+        said = self._each(family, act)
+        failed = () if on else (tr("Not allowed to do that"), tr("That didn't work"))        # When undoing, a child that stays slow counts too
+        return said[proc.key] or next((problem for problem in said.values() if problem in failed), None)
 
     def _each(self, procs: list[Proc], act) -> dict[tuple, str | None]:
         """Checks again that each is really the same process and may be touched, then goes one by one."""

@@ -569,7 +569,7 @@ class LinuxSource(UnixSource):
                         raise
             if not on:
                 self.nices.pop(now.key, None)
-        problem = self._with_kin(proc, move)
+        problem = self._with_kin(proc, move, on)
         if problem and problem == tr("Not allowed to do that") and not on:
             return tr("Undoing this needs admin rights: ") + self.undo(proc, "slow")
         return problem

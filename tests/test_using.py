@@ -76,21 +76,35 @@ class Fishing(unittest.TestCase):
         self.assertEqual((app.mode, app.basket), ("net", set()))
 
     def test_found_by_its_whole_folder(self):
-        app = App(DemoSource(), 110, 32, demo=True, seed=3)
-        app.receive(app.source.sample())
-        place = next(place for p in app.everyone() if (place := app.source.folder(p)))
-        short = [p.pid for p in app.search(place.replace(procs.HOME, "~").casefold())]
-        self.assertTrue(short)
-        for word in (place, place + "/"):
-            self.assertEqual([p.pid for p in app.search(word.casefold())], short)
-            app.seek(word)
-            self.assertEqual([p.pid for p in app.matches()], short)
-        for word in ("~", "~/", procs.HOME, procs.HOME + "/"):
-            self.assertLessEqual(set(short), {p.pid for p in app.search(word.casefold())})
-        self.assertEqual(app.search("~" + place.rsplit("/", 1)[1].casefold()), [])          # ~foo is not a folder in the home folder
-        with mock.patch("src.app.WINDOWS", True):
-            app.seek(place.replace("/", "\\"))
-            self.assertEqual([p.pid for p in app.matches()], short)
+        for home in ("/home/kim", ""):                           # Empty when it is /, as in some containers
+            with mock.patch("src.app.HOME", home), mock.patch("src.only.HOME", home), mock.patch("src.procs.HOME", home):
+                app = App(DemoSource(), 110, 32, demo=True, seed=3)
+                app.receive(app.source.sample())
+                place = next(place for p in app.everyone() if (place := app.source.folder(p)))
+                short = [p.pid for p in app.search("~" + place[len(home):])]
+                self.assertTrue(short)
+                for word in (place, place + "/"):
+                    self.assertEqual([p.pid for p in app.search(word)], short)
+                    app.seek(word)
+                    self.assertEqual([p.pid for p in app.matches()], short)
+                self.assertEqual(app.search("~" + place.rsplit("/", 1)[1]), [])          # ~foo is not a folder in the home folder
+                self.assertLess(len(app.search("~")), len(app.everyone()))
+                if home:
+                    self.assertLessEqual(set(short), {p.pid for p in app.search("~")})
+                with mock.patch("src.app.WINDOWS", True):
+                    app.seek(place.replace("/", "\\"))
+                    self.assertEqual([p.pid for p in app.matches()], short)
+
+    def test_a_child_that_stays_slow_is_not_forgotten(self):
+        source = RealSource()
+        top, kid = (replace(p, uid=source.uid) for p in (proc(50, "a"), proc(51, "b", ppid=50)))
+
+        def act(now):
+            if now.pid == 51:
+                raise PermissionError
+        with mock.patch.object(source, "again", lambda: [top, kid]):
+            self.assertIsNone(source._with_kin(top, act, True))
+            self.assertTrue(source._with_kin(top, act, False))
 
     def test_family_of_a_number_that_went_to_another(self):
         """Its children are strangers, so they must not be slowed along with it."""
@@ -101,7 +115,7 @@ class Fishing(unittest.TestCase):
             self.assertEqual([p.pid for p in source.kin(mine[0])], [50])
             self.assertEqual([p.pid for p in source.kin(mine[1])], [50, 51])
         with mock.patch.object(source, "again", side_effect=OSError):
-            self.assertTrue(source._with_kin(mine[0], lambda now: self.fail()))         # Doing it to the parent alone would leave the children slow for good
+            self.assertTrue(source._with_kin(mine[0], lambda now: self.fail(), False))         # Doing it to the parent alone would leave the children slow for good
 
     def test_nothing_left_to_undo_for_what_has_ended(self):
         from src.lang import tr

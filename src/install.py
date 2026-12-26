@@ -167,6 +167,9 @@ def line(who: str, how: str, again: bool = True) -> int:
             same = False
         if again and not same:                                  # Building took a while, and the AI wrote its settings meanwhile. Now there is nothing left to build
             return line(who, how, False)
+        if not same:                                            # And once more. Rather nothing than losing what it wrote
+            print(tr("Couldn't write to the settings file, so it was left alone: {page}", page=page), file=sys.stderr)
+            return 1
         place["statusLine"] = {"type": "command", "command": calling(who, made) + ("" if LANG == "ko" else f" {LANG}"), **more}
     page = page.resolve()                                   # Even if the settings file is a link to somewhere else, the link stays
     rough = page.with_name(page.name + ".bowltop")

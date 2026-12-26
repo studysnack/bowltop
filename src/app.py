@@ -1099,7 +1099,7 @@ class App:
             q = "~" + q[len(home):]
         q = q.rstrip("/") or q                                   # As Tab leaves it
         long = len(q) > 1 or q == "~"
-        whole = home + q[1:] if q == "~" or q.startswith("~/") else q
+        whole = (home + q[1:] if q == "~" or q.startswith("~/") else q) or q
         found, porter = [], None
         places = {pid: tidy(place).casefold() for pid, place in self.places().items()} if long else {}
         if len(q) > 1 and any(q in name.casefold() for name, _ in self.world.boxes):       # A whale can also be found by container name, even if a small window has no room for one now
@@ -1107,7 +1107,7 @@ class App:
         for p in self.everyone():
             name, app = p.title.casefold(), p.app.casefold()
             rank = (0 if port in p.ports else 1 if q == str(p.pid) else 2 if name.startswith(q)
-                    else 3 if q in name or q in app or q in p.name.casefold() else 4 if long and (q in (args := flat(p.args.casefold())) or whole in args or q in places.get(p.pid, "")) else None)
+                    else 3 if q in name or q in app or q in p.name.casefold() else 4 if long and (q in (args := flat(p.args.casefold())) or whole in args or q in (place := places.get(p.pid, "")) or whole in place) else None)
             much = self.measure(p, q)[1]
             if self.means(p, q):
                 if q in also("ai", "db"):                            # So short that many names have it in the middle. AIs go busiest first

@@ -441,6 +441,23 @@ class StatusLine(unittest.TestCase):
             self.assertEqual(install.line("claude", "on"), 0)
             self.assertIn("statusLine", json.loads(page.read_text("utf-8")))
 
+    def test_settings_written_meanwhile_stay(self):
+        from src import install
+        with tempfile.TemporaryDirectory() as home, mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": home}), mock.patch("builtins.print"):
+            page = Path(home) / "settings.json"
+            for times, done in ((1, 0), (9, 1)):                 # Changed once while building, and over and over
+                page.write_text('{"n": 0}')
+                left = iter(range(1, times + 1))
+
+                def build(*_, **__):
+                    if n := next(left, 0):
+                        page.write_text(json.dumps({"n": n}))
+                    return True
+                with mock.patch.object(install, "build", build):
+                    self.assertEqual(install.line("claude", "on"), done)
+                said = json.loads(page.read_text())
+                self.assertEqual((said["n"], "statusLine" in said), (2, False) if done else (1, True))
+
     @unittest.skipIf(WINDOWS, "링크를 만들려면 관리자 권한이 있어야 한다")
     def test_settings(self):
         from src import install
