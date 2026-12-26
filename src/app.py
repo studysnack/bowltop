@@ -23,7 +23,7 @@ from .diary import CAUGHT, LONG, WORTH, Diary
 from .guide import Guide
 from .lang import KOREAN, MAC, WINDOWS, tr
 from .only import Offer, Only, Run, Tree, Want, homely, number, offers, parse, tidy
-from .procs import (AWAKE, LONG_ARGS, MIC, ORPHAN, SHELLS, SOUND, STATES, STOPPED, ZOMBIE, DemoSource, Proc, RealSource, Sampler,
+from .procs import (AWAKE, LONG_ARGS, MIC, NAP, ORPHAN, SHELLS, SOUND, STATES, STOPPED, ZOMBIE, DemoSource, Proc, RealSource, Sampler,
                    clean, descendants, kept, leader_of, says)
 from .tape import Past, Tape, busiest
 from .term import Console, Terminal, guard, notify, prepare, window
@@ -334,6 +334,8 @@ class App:
             if not p.agent:
                 continue
             since, last = self.working.get(key, (now, 0.0))
+            if last:
+                since, last = since + self.diary.slept, last + self.diary.slept      # A night with the lid closed is neither work nor rest
             if self.at_work(p.pid):
                 self.working[key] = since, now
             elif last and now - last >= REST:
@@ -807,7 +809,7 @@ class App:
             e = self.diary.entries.get(p.key)
             why = (p.trouble if p.orphan or p.stopped
                    else tr(f"포트 {p.ports[0]} 연 채 쉬는 중", f"idle on port {p.ports[0]}") if p.server and p.cpu < 1 and p.ppid not in apps and now - p.start > 86400
-                   else tr("계속 바쁨", "busy nonstop") if p.key in self.world.toiled or e and e.busy > 300 and p.cpu > 60 else "")
+                   else tr("계속 바쁨", "busy nonstop") if p.key in self.world.toiled else "")
             if why and not self.source.protected(p, everyone):
                 found.setdefault((p.title, why), []).append(p)
         rank = {ORPHAN: 0, STOPPED: 1}
@@ -2056,7 +2058,9 @@ def main() -> int:
         if not (Path(__file__).resolve().parent.parent / ".git").exists():       # A copy being worked on must not replace the one in use
             threading.Thread(target=renew, daemon=True).start()
     try:
-        run(app, Sampler(source, max(0.5, min(args.every, 3600))), max(1, min(60, args.fps)), not args.no_mouse, args.theme)
+        every = max(0.5, min(args.every, 3600))
+        app.diary.nap = app.world.nap = max(NAP, 3 * every)
+        run(app, Sampler(source, every), max(1, min(60, args.fps)), not args.no_mouse, args.theme)
     except KeyboardInterrupt:
         pass
     except BaseException:                                        # Even if the aquarium crashes, don't leave other programs paused

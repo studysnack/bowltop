@@ -42,6 +42,7 @@ AGENTS = {"claude", "codex", "agy", "gemini", "opencode", "aider", "goose", "cru
 DATABASES = {"postgres", "postmaster", "redis-server", "valkey-server", "mysqld", "mariadbd", "mongod", "clickhouse", "clickhouse-server", "clickhouse-serv", "cockroach", "influxd", "neo4j", "sqlservr", "memcached"}      # Linux cuts names at 15 characters
 CURSOR = re.compile(r"/cursor-agent/versions/[^/\s]+/index\.js(\s|$)")      # Cursor's CLI is node running this. It can be started as cursor-agent or just agent
 UNSAFE = re.compile(r"[;&|<>$`\\\"'(){}\[\]*?!#~]")      # Characters a shell reads with another meaning
+NAP = 60                       # No sample for longer than this (seconds) means the computer was asleep
 LONG_ARGS = 600                # Commands are remembered up to this length
 BUSY_NET = 50_000              # It counts as using the network from this much per second (bytes)
 BUSY_DISK = 5_000_000          # The same for disk, per second (bytes)

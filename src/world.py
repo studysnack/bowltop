@@ -12,7 +12,7 @@ from . import fish as art
 from .draw import ACCENT, FAINT, FROZEN, GRAIN, GRAY, ICE, LAMP, LEAF, PAST, SAND, SHELL, SPARK, WATER, Canvas, fit, heat, ink, pale, width
 from .season import CHESTS, box, layers, season, shell
 from .lang import MAC, WINDOWS, tr
-from .procs import PAUSED, BUSY_DISK, BUSY_GPU, BUSY_NET, SHELLS, Proc, Sample, choose, gather, leader_of, AWAKE, MIC, SOUND
+from .procs import PAUSED, BUSY_DISK, BUSY_GPU, BUSY_NET, SHELLS, Proc, Sample, choose, gather, leader_of, AWAKE, MIC, NAP, SOUND
 
 TIERS = {True: (110, 400, 1100), False: (60, 260)}       # MB. Where the body size of leaders and followers grows
 MUG = ink("D9CDB8")
@@ -233,6 +233,7 @@ class World:
         self.trails: dict[tuple, deque] = {}         # Recent CPU of each process. Kept even when it isn't in the aquarium
         self.scales: dict[tuple, deque] = {}         # One minute of (time, memory) for each school
         self.gains: dict[tuple, float] = {}          # Schools growing sharply, and by how much
+        self.nap = NAP                               # A longer gap than this was sleep
         self.toils: dict[tuple, tuple] = {}          # For each busy process (when it became busy, when it was last busy)
         self.toiled: dict[tuple, float] = {}         # Those among them busy past TOIL, and for how many seconds
         self.only: set | None = None                 # Show only this. The processes to keep in the aquarium
@@ -315,7 +316,7 @@ class World:
         toils = {}
         for p in procs:
             since, last = self.toils.get(p.key, (None, 0.0))
-            if now - last > 60:                                    # Time the Mac spent asleep isn't being busy
+            if now - last > self.nap:                                   # Time the Mac spent asleep isn't being busy
                 since = None
             if p.cpu > 60:
                 toils[p.key] = since or (p.start if always(p, now) else now), now

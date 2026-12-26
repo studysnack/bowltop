@@ -2274,7 +2274,25 @@ class Eaters(unittest.TestCase):
         p = replace(DemoSource().sample().procs[0], watts=6.0, app="Zen")
         for t in (0, 2, 7200):
             diary.update([p], 1000.0 + t, set())
-        self.assertAlmostEqual(diary.eaters()[0] * 3600, 12 * 6, delta=0.1)
+        self.assertAlmostEqual(diary.eaters()[0] * 3600, 2 * 6, delta=0.1)
+
+    def test_a_night_asleep_is_not_work(self):
+        app, now = App(DemoSource(), 100, 30), time.time()
+        job, agent = proc(5, "make", cpu=120, start=now - 5), replace(proc(6, "claude", cpu=30, start=now - 5), task="claude web", app="claude web")
+        with mock.patch("src.app.time.time") as clock:
+            def go(secs, cpu):
+                nonlocal now
+                for _ in range(secs // 2):
+                    now += 2
+                    clock.return_value = now
+                    app.receive(Sample([job, replace(agent, cpu=cpu)], 0, 0))
+            go(40, 30)
+            now += 8 * 3600
+            go(40, 30)
+            self.assertLess(app.diary.entries[job.key].busy, 90)
+            self.assertNotIn("make", [name for name, _, _ in app.suspects()])
+            go(24, 0)
+        self.assertIn("claude web: 1분 일하고", app.message)
 
 
 class MenuBar(unittest.TestCase):

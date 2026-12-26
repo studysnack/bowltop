@@ -4,7 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from .lang import tr
-from .procs import SHELLS, Proc
+from .procs import NAP, SHELLS, Proc
 
 WORTH = 10          # Anything that lived shorter than this is not noted (seconds)
 ENDED, CAUGHT = tr("끝남", "ended"), tr("껐음", "killed")
@@ -32,7 +32,9 @@ class Diary:
         self.opened: float | None = None
         self.entries: dict[tuple, Entry] = {}
         self.spent: dict[str, float] = {}       # Energy used per app since we started (J). What helpers use counts toward the app
-        self.read: float | None = None          # When energy was last added up
+        self.read: float | None = None          # When the last sample came
+        self.nap = NAP                          # A longer gap than this was sleep
+        self.slept = 0.0                        # How long the computer slept right before this sample
 
     def worth(self, p: Proc) -> bool:
         """App helpers, shells and system processes are left out; there are too many."""
@@ -42,7 +44,8 @@ class Diary:
     def update(self, procs: list[Proc], now: float, caught: set) -> list[Entry]:
         """Notes the new sample and returns what ended this time."""
         self.opened = self.opened or now
-        gap, self.read = min(10.0, max(0.0, now - (self.read or now))), now      # Time the Mac spent asleep doesn't count
+        gap, self.read = max(0.0, now - (self.read or now)), now
+        gap, self.slept = (0.0, gap) if gap > self.nap else (gap, 0.0)                # Nothing was busy or used energy while asleep
         for p in procs:
             if p.watts > 0:
                 self.spent[p.app] = self.spent.get(p.app, 0.0) + p.watts * gap
@@ -53,8 +56,8 @@ class Diary:
             e = self.entries.get(key)
             if e is None:
                 e = self.entries[key] = Entry(p, seen=now)
-            if p.cpu > 50:
-                e.busy += max(0.0, now - e.seen)
+            elif p.cpu > 50:
+                e.busy += gap
             e.proc, e.seen, e.mb, e.cpu = p, now, max(e.mb, p.mb), max(e.cpu, p.cpu)
         for key, e in list(self.entries.items()):
             if e.end is None and key not in alive:

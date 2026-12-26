@@ -10,6 +10,7 @@
 - Inside GNU screen, `Esc` works right away. The mouse is left off there
 - `DB` in find no longer counts programs that only have "db" in the middle of their name, such as "sandboxed"
 - On Linux with a Korean or Japanese font, arrows and dots no longer cover the text after them
+- A laptop that slept overnight no longer makes a program look busy, or an AI look at work, for all those hours
 
 ## 0.1.4
 
