@@ -85,6 +85,7 @@
     "{days}d {hours}h": "{days}일 {hours}시간",
     "{minutes}m {seconds}s": "{minutes}분 {seconds}초",
     "{title} :{port}: left behind by what started it. It's at the top of x": "{title} :{port}: 부모가 꺼지고 혼자 남았어요. x를 누르면 맨 위에 있어요",
+    "{title} :{port}: started again": "{title} :{port}: 다시 켜졌어요",
     " ×{n}": " {n}마리",
     "Port {port} is still held by {who}": "포트 {port}번이 아직 안 비었어요 ({who})",
     ". See the top of x": ". x를 누르면 맨 위에 있어요",

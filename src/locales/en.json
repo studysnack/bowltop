@@ -85,6 +85,7 @@
     "{days}d {hours}h": "{days}d {hours}h",
     "{minutes}m {seconds}s": "{minutes}m {seconds}s",
     "{title} :{port}: left behind by what started it. It's at the top of x": "{title} :{port}: left behind by what started it. It's at the top of x",
+    "{title} :{port}: started again": "{title} :{port}: started again",
     " ×{n}": " ×{n}",
     "Port {port} is still held by {who}": "Port {port} is still held by {who}",
     ". See the top of x": ". See the top of x",

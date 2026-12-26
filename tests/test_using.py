@@ -176,14 +176,23 @@ class Fishing(unittest.TestCase):
         sample = lambda *more: replace(app.source.sample(), procs=list(more))
         for rest, told in ((left, "worker"), ([], "")):
             app.receive(sample(master, *workers))
-            app.closing, app.message = {master.key: ("", master.ports)}, ""
+            app.closing, app.message = {master.key: ("", master.ports, time.monotonic())}, ""
             app.receive(sample(*rest))
             self.assertIn(tr("{title}: killed", title="gunicorn"), app.message)                 # First only that. Many workers need a moment to leave
-            app.message, app.freed = "", (app.freed[0], app.freed[1] - 2)
+            app.message, app.freed = "", (app.freed[0], app.freed[1] - (2 if rest else 10), app.freed[2])
             app.receive(sample(*rest))
             self.assertEqual(("3000" in app.message, told in app.message), (bool(rest), True))
             self.assertIsNone(app.freed)
             self.assertLessEqual(width(app.message), 76)
+        app.receive(sample(master))
+        app.closing = {master.key: ("", master.ports, time.monotonic())}
+        app.receive(sample())
+        again = replace(master, pid=600, start=time.time())
+        app.freed = (app.freed[0], app.freed[1] - 2, app.freed[2])
+        app.receive(sample(replace(again, ports=())))            # Its port isn't known yet
+        self.assertIsNotNone(app.freed)
+        app.receive(sample(again))                               # Something starts it again by itself
+        self.assertIn(tr("{title} :{port}: started again", title="gunicorn", port=3000), app.message)
 
     def test_a_port_number_is_not_looked_for_in_commands(self):
         app = App(DemoSource(), 110, 32, seed=3)

@@ -205,11 +205,20 @@ def names(comm: str) -> tuple[str, str]:
     return name, (bundle.group(1) if bundle else name.split(".")[0] if tag else name)
 
 
+NPM = re.compile(r"(npm|npx)(?:-cli\.js)?")
+
+
 def task_of(name: str, args: str | list[str]) -> str:
     """python3 train.py --lr 3 → train.py. Empty if unknown."""
     if not RUNNERS.match(name):
         return ""
-    words = (args.split() if isinstance(args, str) else args)[1:]
+    words = args.split() if isinstance(args, str) else list(args)
+    if name.lower() == "node":                                 # npm writes "npm run dev" over its command. On Windows it stays node npm-cli.js run dev
+        told = words[0].split() + words[1:] if words and re.match(r"np[mx] ", words[0]) else words
+        for i, word in enumerate(told[:2]):
+            if npm := NPM.fullmatch(re.split(r"[/\\]", word)[-1]):
+                return " ".join([npm[1], *[w for w in told[i + 1:] if w and not w.startswith("-")][:2]])
+    words = words[1:]
     if name in ("uv", "npm", "npx", "deno", "bun"):
         words = [w for w in words if w not in ("run", "tool", "x", "exec", "start")] or words
     code, takes = next((code, takes) for who, code, takes in HABITS if who.match(name))
