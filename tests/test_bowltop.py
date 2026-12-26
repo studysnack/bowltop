@@ -3632,6 +3632,7 @@ class Rewind(unittest.TestCase):
                 app.key("esc")
                 self.assertEqual(app.mode, "watch")
 
+    @mock.patch("os.cpu_count", lambda: 10)                 # The made-up past has other waves on a computer with few cores
     def test_why_it_was_slow_then(self):
         """w while looking back is about that time, and nothing there can be killed or slowed."""
         app = App(DemoSource(), 110, 34, demo=True)
@@ -3700,6 +3701,7 @@ class Rewind(unittest.TestCase):
         said = spell(source, True).splitlines()
         self.assertEqual([("인덱싱" in line) for line in said if "PID" in line][:2], [True, False])
 
+    @mock.patch("os.cpu_count", lambda: 10)
     def test_there_and_back(self):
         app = App(DemoSource(), 110, 34, demo=True)
         app.key("r")
