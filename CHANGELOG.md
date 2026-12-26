@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- `bowl 3000` starts with what is using port 3000 already picked. A name, PID or folder works too, and in a pipe it prints plain text
+- While looking back in time, `w` tells why it was slow at that moment
+- Find (`/`) also finds programs by the folder they run in
+
 ## 0.1.4
 
 - AI tools swim as an octopus and databases as a seahorse

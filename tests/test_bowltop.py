@@ -34,7 +34,7 @@ from src import procs
 from src import draw
 from src import why
 from src.draw import ACCENT, FROZEN, GRAY, ICE, LAMP, Canvas, Painter, char_width, fit, pale, still, width
-from src.app import HOLDS, App, parse_keys, photo, spell
+from src.app import HOLDS, App, exact, listing, parse_keys, photo, spell
 from src.only import Only, Tree, Want, homely, offers, parse
 from src import fish as art
 from src.fish import COATS, CUP, cells, sprite
@@ -3528,6 +3528,68 @@ class Rewind(unittest.TestCase):
                 self.assertIn(app.past.where, range(40, 48))
                 app.key("esc")
                 self.assertEqual(app.mode, "watch")
+
+    def test_why_it_was_slow_then(self):
+        """w while looking back is about that time, and nothing there can be killed or slowed."""
+        app = App(DemoSource(), 110, 34, demo=True)
+        app.receive(app.source.sample())
+        text = lambda: "\n".join("".join(ch for ch, _ in row) for row in app.draw().cells)
+        app.key("r")
+        self.assertIn("왜 느렸나", text())
+        while not any(p.name == "clang" for p in app.past.sample.procs):
+            app.key("tab")
+        here = app.past.where
+        app.key("w")
+        said = text()
+        for word in ("왜 느렸나", time.strftime("%H:%M:%S", time.localtime(app.past.sample.at)), "clang", "지금은 모두 꺼졌어요", "돌아가기"):
+            self.assertIn(word, said)
+        for word in ("느리게", "끄기", "그 프로그램으로"):
+            self.assertNotIn(word, said)
+        for key in ("x", "s", "f", "g", "b", "c", "p", "enter"):
+            app.key(key)
+            self.assertEqual((app.mode, app.target, app.selected), ("why", None, None))
+        app.receive(app.source.sample())
+        self.assertIn("clang", text())
+        app.key("esc")
+        self.assertEqual((app.mode, app.past.where), ("back", here))
+        app.key("w")
+        app.key("left")
+        self.assertEqual(app.mode, "back")
+        self.assertLess(app.past.where, here)
+        app.key("w")
+        row = next(i for i, r in enumerate(app.reasons()) if any(name == "Browser" for name, *_ in r.who))
+        for _ in range(row):
+            app.key("down")
+        self.assertIn("지금도 도는 것", text())
+        app.key("enter")
+        self.assertEqual((app.mode, app.past, app.world.creatures[app.selected].proc.app), ("watch", None, "Browser"))
+        app.key("esc")
+        app.key("r")
+        app.key("w")
+        app.key("d")                                                            # Other features come back to now
+        self.assertEqual((app.mode, app.past), ("diary", None))
+
+    def test_starting_with_something_to_find(self):
+        for word, want in (("3000", "dev-server"), (":5432", "postgres"), ("dev-server", "dev-server"), ("99999", None), ("worker", None)):
+            app = App(DemoSource(), 110, 34, demo=True)
+            app.seek(word)
+            self.assertIn(word, "".join(ch for row in app.draw().cells for ch, _ in row))
+            app.receive(app.source.sample())
+            self.assertEqual(app.mode, "watch" if want else "search", word)
+            self.assertEqual(app.world.creatures[app.selected].proc.title if app.selected else None, want)
+        app = App(DemoSource(), 110, 34, demo=True)
+        app.seek("3000")
+        app.key("back")                                                         # Once the user types, it doesn't jump
+        app.receive(app.source.sample())
+        self.assertEqual((app.mode, app.query), ("search", "300"))
+        us = [replace(proc(os.getpid(), "bowltop.py", ppid=3), args="bowltop shop"), replace(proc(3, "zsh"), args="zsh -c 'bowltop shop'"),
+              replace(proc(4, "node"), args="node shop.js"), replace(proc(5, "a"), args="a 3000"), replace(proc(6, "b"), ports=(3000,))]
+        self.assertEqual([p.pid for p in exact("shop", us[:3], us)], [4])
+        self.assertEqual([p.pid for p in exact("zsh", [us[1]], us)], [3])       # Unless it is what was asked for
+        self.assertEqual([p.pid for p in exact(":3000", us, us)], [6])
+        self.assertEqual(exact("3000", us[:4], us), [])
+        self.assertRegex(listing(DemoSource(), "3000"), r"^ *\d+  dev-server :3000  \d+MB  .+$")
+        self.assertEqual(listing(DemoSource(), "nosuch"), "")
 
     def test_there_and_back(self):
         app = App(DemoSource(), 110, 34, demo=True)

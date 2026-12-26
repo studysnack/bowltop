@@ -87,7 +87,7 @@ python3 bowltop.py --demo
 | You want to know | Do this |
 |---|---|
 | Why is my computer slow? | <kbd>w</kbd> names the reason and the program |
-| What is holding port 3000? | <kbd>/</kbd>, then type `3000` |
+| What is holding port 3000? | `bowl 3000`, or <kbd>/</kbd> and then `3000` |
 | What did I leave running? | <kbd>x</kbd> lists orphans, forgotten servers and nonstop programs first |
 | What kept the fan on a minute ago? | <kbd>r</kbd> goes back in time |
 | Is my build done? | pick it and press <kbd>b</kbd> to be notified |
@@ -147,7 +147,7 @@ A name that isn't running yet is fine. bowltop waits and shows it when it starts
 
 ## Look back in time
 
-Leave bowltop open, and <kbd>r</kbd> shows the tank as it was, up to six hours back. <kbd>Tab</kbd> jumps to the last busy moment. Nothing is written to disk, so the history is gone when you quit.
+Leave bowltop open, and <kbd>r</kbd> shows the tank as it was, up to six hours back. <kbd>Tab</kbd> jumps to the last busy moment, and <kbd>w</kbd> says why it was slow then. Nothing is written to disk, so the history is gone when you quit.
 
 ![Going back to a busy moment](pictures/en/rewind.gif)
 
@@ -194,6 +194,7 @@ The mouse works too: click a fish, a line in a list, or a hint at the bottom. Pr
 
 | Option | |
 |---|---|
+| `bowl 3000` | find something right away: a name, port, PID or folder. In a pipe, as in `bowl node \| cat`, it prints plain text |
 | `--why` | say in words why things are slow, then exit |
 | `--photo` | print one still picture and exit |
 | `--saver` | screen saver: fish only, any key ends it |

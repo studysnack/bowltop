@@ -60,7 +60,7 @@ def reasons(sample: Sample, gains: dict, cores: int | None = None, toiled: dict 
     procs, cores = sample.procs, cores or os.cpu_count() or 1
     out = []
     cpu = lambda ps: most(ps, lambda p: p.cpu, lambda n: f"{n:.0f}%", 5)
-    share = sum(p.cpu for p in procs) / cores
+    share = getattr(sample, "whole", sum(p.cpu for p in procs) / cores)      # A past sample leaves out the quiet ones, so it brings the sum
     if sample.heat:
         out.append(Reason(BAD if sample.heat > 1 else SOME, tr("뜨거워서 맥이 스스로 속도를 낮췄어요", "The Mac is hot and has slowed itself down"), cpu(procs), tr("식으면 저절로 돌아와요. 많이 쓰는 것을 s로 늦추면 빨리 식어요", "It recovers once it cools. Slow the busy ones with s to cool it faster")))
     if sample.tight:

@@ -189,6 +189,7 @@ class App:
         self.working: dict = {}             # Working AIs: (since when, when last busy)
         self.lately: tuple | None = None    # The busy time that just passed (when, in one line)
         self.only: Only | None = None       # Show only this
+        self.sought = ""                    # What was asked for on the command line, until it is found
         self.recent: list[list[Want]] = []  # Scopes seen before, newest first
         self.root: tuple | None = None      # Whom the family tree is about
         self.edge = rows                    # The row the bottom panel starts at. Clicking empty space below it does nothing
@@ -303,6 +304,8 @@ class App:
             self.mode = "watch"                                  # The one the family tree was about has ended, so there is nothing left to show
         if aim is not None:                                      # Rows trade places as the numbers change. Stay on the same one
             self.cursor = next((i for i, row in enumerate(self.listed()) if row == aim), self.cursor)
+        if self.sought:
+            self.found()
         if self.mode == "confirm" and self.target and self.target.key not in {p.key for p in sample.procs}:
             self.mode = "watch"
 
@@ -516,6 +519,7 @@ class App:
             for _ in range(7 if event.startswith("page") else 0):
                 self.key("up" if event == "pageup" else "down")
             event = event[5:] if event.startswith("wheel") else event[4:]
+        self.sought = ""
         zones, self.zones = self.zones, []                       # Used only once, so an old spot isn't clicked after the screen has changed
         if isinstance(event, tuple):
             hit = next((do for y, left, right, do in reversed(zones) if y == event[2] and left <= event[1] < right), None)
@@ -860,13 +864,33 @@ class App:
         elif event != " ":
             self.pass_on(event, max(groups[self.cursor][2], key=lambda p: p.cpu) if groups else None)
 
-    @per_sample
     def reasons(self) -> list[Reason]:
+        """Why it is slow, or why it was at the time being shown."""
+        if self.past:
+            return reasons(self.past.sample, self.past.gains, toiled=self.past.toiled)
+        return self.now_slow()
+
+    @per_sample
+    def now_slow(self) -> list[Reason]:
         return reasons(self.world.sample, self.world.gains, toiled=self.world.toiled) if self.world.sample else []
 
     def key_why(self, event: str) -> None:
         found = self.reasons()
         self.cursor = max(0, min(self.cursor, len(found) - 1))
+        if self.past and event not in ("up", "k", "backtab", "down", "j", "tab"):       # What is past can only be looked at. Its programs may be gone
+            if event == "enter" and found:
+                alive = {p.key: p for p in self.everyone()}
+                mine = next((alive[p.key] for _, _, ps in found[self.cursor].who for p in ps if p.key in alive), None)
+                if mine is None:
+                    return
+                self.mode, self.past = "watch", None
+                return self.show(mine)
+            if event in ("esc", "q", "w", "r", "left", "right", "h", "l"):
+                self.mode = "back"
+                return self.key_back(event) if event in ("left", "right", "h", "l") else None
+            if event in ANYWHERE and event not in "sfbcpxg":
+                self.key_back(event)
+            return
         if event in ("esc", "q", "w"):
             self.mode = "watch"
         elif event in ("up", "k", "backtab"):
@@ -907,7 +931,10 @@ class App:
         if event == "n":
             self.labels = not self.labels
             return
-        if event in ("/", "o", "w", "t", "d", "?", "v"):         # Comes back to now and does that. Keys that kill or slow aren't taken from an old screen
+        if event == "w":                                         # Why it was slow then
+            self.mode, self.cursor = "why", 0
+            return
+        if event in ("/", "o", "t", "d", "?", "v"):              # Comes back to now and does that. Keys that kill or slow aren't taken from an old screen
             self.mode, self.past = "watch", None
             return self.key(event)
         if isinstance(event, tuple):                             # Clicking the wave sends the boat there
@@ -980,6 +1007,19 @@ class App:
         self.say(tr(f"{proc.title}: 끄는 중…", f"{proc.title}: killing…"))
         self.resample()
 
+    def seek(self, text: str) -> None:
+        """Starts with something to find, as in bowltop 3000."""
+        self.mode, self.query, self.cursor, self.sought = "search", text[:40], 0, text[:40]
+
+    def found(self) -> None:
+        """Goes straight to it if there is only one it can be. Otherwise the list stays open to pick from."""
+        hits = exact(self.sought, self.matches(), self.everyone())
+        if hits:
+            self.sought = ""
+        if len(hits) == 1 and not self.strip:
+            self.mode = "watch"
+            self.show(hits[0])
+
     def matches(self) -> list[Proc]:
         return self.search(self.query.strip().casefold())
 
@@ -994,12 +1034,13 @@ class App:
             return []
         port = number(q)
         found, porter = [], None
+        places = {pid: tidy(place).casefold() for pid, place in self.places().items()} if len(q) > 1 else {}
         if len(q) > 1 and any(q in name.casefold() for name, _ in self.world.boxes):       # A whale can also be found by container name, even if a small window has no room for one now
             porter = self.world.porter() or next((p.key for p in sorted(self.everyone(), key=lambda p: -p.rss) if p.virtual), None)
         for p in self.everyone():
             name, app = p.title.casefold(), p.app.casefold()
             rank = (0 if port in p.ports else 1 if q == str(p.pid) else 2 if p.trouble and says(q, *(word for word, state in STATES.items() if state == p.trouble)) or name.startswith(q)
-                    else 3 if q in name or q in app or q in p.name.casefold() else 4 if len(q) > 1 and q in p.args.casefold() else None)
+                    else 3 if q in name or q in app or q in p.name.casefold() else 4 if len(q) > 1 and (q in p.args.casefold() or q in places.get(p.pid, "")) else None)
             how, much = self.measure(p, q)
             if how or any(q in HOLDS[hold][1] for hold in p.holds):
                 rank = 2
@@ -1080,11 +1121,12 @@ class App:
         if self.mode == "tree":
             rows = self.lineage()
             lit = {p.key for p in rows[min(self.cursor, len(rows) - 1)][1]} if rows else set()
-        low = [(b := self.world.creatures[k]).bounds()[3] + (not b.floor) for k in lit if k in self.world.creatures]
+        there = (self.past or self.world).creatures
+        low = [(b := there[k]).bounds()[3] + (not b.floor) for k in lit if k in there]
         if low:                                                  # If the pointed fish is hidden by the bottom panel, push the aquarium up until even its name tag shows
             top -= max(0, max(low) + self.top + 1 - foot(canvas))
         if self.past:
-            self.past.draw(canvas, None, self.labels, top)
+            self.past.draw(canvas, None, self.labels, top, lit)
         elif self.mode != "help" or not self.pictures:
             self.world.draw(canvas, self.selected, self.labels, top, lit)
         self.header(canvas)
@@ -1305,7 +1347,7 @@ class App:
         lines += [[]] * (4 - len(lines))
         hot = (tr("뜨거워서 느려져 있었음", "it was hot and slowed down"),) if then.heat else ()
         lines += [[]] * self.airy
-        lines.append(self.hints(("←→", tr("앞뒤로", "earlier, later")), ("Tab", tr("바빴던 때로", "previous busy time")), ("Esc", tr("지금으로", "back to now")), lead="".join(hot)))
+        lines.append(self.hints(("←→", tr("앞뒤로", "earlier, later")), ("Tab", tr("바빴던 때로", "busy times")), ("w", tr("왜 느렸나", "why slow?")), ("Esc", tr("지금으로", "back to now")), lead="".join(hot)))
         return self.foot(canvas, lines)
 
     def foot_net(self, canvas: Canvas) -> int:
@@ -1347,12 +1389,12 @@ class App:
 
     def foot_why(self, canvas: Canvas) -> int:
         """Reasons for being slow, and the culprits."""
-        found, sample = self.reasons(), self.world.sample
+        found, sample = self.reasons(), (self.past or self.world).sample
         self.cursor = max(0, min(self.cursor, len(found) - 1))
-        lines: list = [[(tr("왜 느릴까", "Why slow?"), HOT)]]
+        lines: list = [[(tr("왜 느렸나", "Why was it slow?"), HOT), (time.strftime("  %H:%M:%S", time.localtime(sample.at)), INK)] if self.past else [(tr("왜 느릴까", "Why slow?"), HOT)]]
         if sample and not any(r.level > NOTE for r in found):
             room = tr(f", 메모리 {sample.mem_used / sample.mem_total:.0%}", f", memory {sample.mem_used / sample.mem_total:.0%}") if sample.mem_total else ""
-            lines[0].append((tr(f"  느릴 이유가 안 보여요. CPU {sample.cpu:.0f}%{room}, 디스크 {sample.disk:.0%} 참", f"  Nothing looks slow. CPU {sample.cpu:.0f}%{room}, disk {sample.disk:.0%} full"), GRAY))
+            lines[0].append((tr(f"  느릴 이유가 안 {'보이던 때예요' if self.past else '보여요'}. CPU {sample.cpu:.0f}%{room}, 디스크 {sample.disk:.0%} 참", f"  Nothing {'looked' if self.past else 'looks'} slow. CPU {sample.cpu:.0f}%{room}, disk {sample.disk:.0%} full"), GRAY))
         wide = max([width(r.what) for r in found] + [0])
         for i, r in enumerate(found[:7]):
             on = i == self.cursor
@@ -1364,15 +1406,23 @@ class App:
                     break
                 who += f"{gap}{name} {much}"
             lines.append([self.pointer(on, i), ("● " if r.level else "○ ", ACCENT if r.level == BAD else LAMP if r.level else FAINT), (r.what + " " * (wide - width(r.what) + 3) * bool(who), ACCENT if on else INK), (who, GRAY)])
+        has = bool(found and found[self.cursor].who)
         if found:
             r = found[self.cursor]
             busy = next(((name, chore(p)) for name, _, ps in r.who for p in ps[:1] if chore(p)), None)
-            lines += [[], [("  " + (tr(f"{busy[0]}: {busy[1]}이에요. 끝나면 조용해져요", f"{busy[0]}: {busy[1]}. It quiets down when it's done") if busy else r.tip), GRAY)]]
-        else:
+            if self.past:
+                here = {p.key for p in self.everyone()}
+                left = [name for name, _, ps in r.who if any(p.key in here for p in ps)]
+                has = bool(left)                                 # Nothing to go to if they are gone
+                tip = tr(f"{busy[0]}: {busy[1]}이었어요", f"{busy[0]}: {busy[1]}") if busy else tr(f"지금도 도는 것: {', '.join(left)}", f"Still running: {', '.join(left)}") if left else tr("지금은 모두 꺼졌어요", "All of them are gone now") if r.who else ""
+            else:
+                tip = tr(f"{busy[0]}: {busy[1]}이에요. 끝나면 조용해져요", f"{busy[0]}: {busy[1]}. It quiets down when it's done") if busy else r.tip
+            lines += [[], [("  " + tip, GRAY)]]
+        elif not self.past:
             lines += [[], [(tr("  한 앱만 답답하면 그 앱이 멈춘 걸 수 있어요. /로 찾아서 껐다 켜 보세요", "  If just one app feels stuck, it may have hung. Find it with / and restart it"), GRAY)]]
-        has = bool(found and found[self.cursor].who)
         lines += [[]] * self.airy
-        lines.append(self.hints(*[("↑↓", tr("이유 고르기", "pick a reason"))] * (len(found) > 1), *[("Enter", tr("그 프로그램으로", "go to it")), ("s", tr("느리게", "slow down")), ("x", tr("끄기", "kill"))] * has, ("Esc", tr("닫기", "close"))))
+        acts = [("Enter", tr("그 프로그램으로", "go to it")), *[("s", tr("느리게", "slow down")), ("x", tr("끄기", "kill"))] * (not self.past)]
+        lines.append(self.hints(*[("↑↓", tr("이유 고르기", "pick a reason"))] * (len(found) > 1), *acts * has, ("Esc", tr("돌아가기", "back") if self.past else tr("닫기", "close"))))
         return self.foot(canvas, lines)
 
     def foot_confirm(self, canvas: Canvas) -> int:
@@ -1672,6 +1722,30 @@ def run(app: App, sampler: Sampler, fps: float, mouse: bool = True, theme: str =
                     take(events)
 
 
+def exact(q: str, found: list[Proc], everyone: list[Proc]) -> list[Proc]:
+    """What was meant by the words given at the start. A number is a port or a PID, not part of some command. Those words are in our own command too, and in what started us."""
+    q, port = q.strip().casefold(), number(q.strip())
+    if port is not None:
+        return [p for p in found if port in p.ports] or [p for p in found if p.pid == port]
+    parents, mine, pid = {p.pid: p.ppid for p in everyone}, set(), os.getpid()
+    while pid > 1 and pid not in mine:
+        mine.add(pid)
+        pid = parents.get(pid, 0)
+    return [p for p in found if p.pid not in mine or p.pid != os.getpid() and any(q in name.casefold() for name in (p.title, p.app, p.name))]
+
+
+def listing(source, q: str) -> str:
+    """What was found, in words only, for a pipe or a script."""
+    app = App(source, 80, 24)
+    app.receive(source.sample())
+    now, out = time.time(), []
+    for p in exact(q, app.search(q.strip().casefold()), app.everyone()):
+        name = p.title if p.app in p.title else f"{p.title} ({p.app})"
+        facts = name + "".join(f" :{port}" for port in p.ports), size(p.mb), ago(now - p.start), tidy(source.folder(p)) if not p.bundled else ""
+        out.append(f"{p.pid:>7}  " + clean("  ".join(filter(None, facts))))
+    return "\n".join(out)
+
+
 def photo(source, cols: int, rows: int, demo: bool, only: list = [], light: bool = False) -> str:
     """One picture of the aquarium now. Text only, so it makes a nice greeting when a terminal opens."""
     app = App(source, cols, rows + 3, demo=demo)
@@ -1879,6 +1953,7 @@ def bar() -> int:
 def main() -> int:
     prepare()
     ap = argparse.ArgumentParser(prog="bowltop", description=tr("지금 돌아가는 프로그램이 물고기로 헤엄치는 터미널 어항", "A terminal aquarium where your running programs swim as fish"))
+    ap.add_argument("find", nargs="*", metavar=tr("찾을것", "FIND"), help=tr("켜자마자 이것을 찾는다. 이름, 포트, PID, 폴더 (예: bowltop 3000)", "find this right away: a name, port, PID or folder (e.g. bowltop 3000)"))
     ap.add_argument("--demo", action="store_true", help=tr("가짜 프로세스로 연습 (꺼도 아무 일 없음)", "practice with fake processes (killing them does nothing)"))
     ap.add_argument("--only", metavar=tr("이름", "NAME"), help=tr("이 프로그램과 그 아래에서 도는 것만 본다. 아직 안 켜졌으면 기다린다. 쉼표로 여럿 (예: --only claude,node)", "show only this program and what runs under it. Waits if it isn't running yet. Commas for several (e.g. --only claude,node)"))
     ap.add_argument("--fps", type=float, default=15, help=tr("초당 프레임 수 (기본 15)", "frames per second (default 15)"))
@@ -1916,6 +1991,13 @@ def main() -> int:
     if args.photo:
         cols, rows = window()
         return tell(lambda: photo(source, max(MIN_COLS, cols), max(MIN_ROWS, min(rows - 2, 22)), args.demo, parse(args.only or ""), lit(args.theme)))
+    sought = " ".join(args.find).strip()
+    if sought and not sys.stdout.isatty():
+        told = listing(source, sought)
+        if told:
+            return tell(lambda: told)
+        print(tr("bowltop: 그런 프로그램이 없어요", "bowltop: no such program"), file=sys.stderr)
+        return 1                                                 # As grep does
     if not (sys.stdin.isatty() and sys.stdout.isatty()):
         where = tr("터미널에서 직접 실행하세요", "run this in a terminal") + (tr(". Git Bash에서는 앞에 winpty를 붙이세요", ". In Git Bash, put winpty in front") if WINDOWS else "")
         if len(sys.argv) > 1:
@@ -1925,6 +2007,8 @@ def main() -> int:
         return 0
     app = App(source, *window(), demo=args.demo)
     app.narrow(parse(args.only or ""))
+    if sought:
+        app.seek(sought)
     if args.saver:
         app.saver = True
         app.view(True)
