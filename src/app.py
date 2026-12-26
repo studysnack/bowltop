@@ -300,7 +300,7 @@ class App:
         for key in self.closing.keys() - here.keys():
             tip, e = self.closing.pop(key), self.diary.entries.get(key)
             if e or key in self.world.creatures:
-                self.say(tr("{title}: killed", title=e.proc.title if e else self.world.creatures[key].proc.title) + tip, 8 if tip else 4.5)
+                self.say(tr("{title}: killed", title=e.proc.title if e else self.world.creatures[key].proc.title) + "." * bool(tip) + tip, 8 if tip else 4.5)
         for key in self.world.bells - here.keys():
             e = self.diary.entries.get(key)
             text = tr("{title}: finished after {ago}", title=e.proc.title, ago=ago(e.lived)) if e else tr("The program you were waiting for has finished")
