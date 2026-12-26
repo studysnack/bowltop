@@ -58,8 +58,12 @@ LANG = choose(asked(sys.argv[1:], os.environ) or system(os.environ))
 
 @lru_cache(maxsize=None)
 def book(code: str) -> dict[str, dict[str, str]]:
-    """What is in a language file. English has none."""
-    return {} if code == "en" else json.loads((LOCALES / f"{code}.json").read_text("utf-8"))
+    """What is in a language file. English has none, and a broken one counts as none: better in English than not at all."""
+    try:
+        found = {} if code == "en" else json.loads((LOCALES / f"{code}.json").read_text("utf-8-sig"))        # Notepad may put a mark in front
+        return {part: words for part, words in found.items() if isinstance(words, dict)}
+    except (OSError, ValueError, AttributeError):
+        return {}
 
 
 WORDS = book(LANG).get("screen", {})

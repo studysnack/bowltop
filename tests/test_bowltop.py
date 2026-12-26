@@ -3026,6 +3026,14 @@ class English(unittest.TestCase):
         orphans, servers, same = map(int, found.split())
         self.assertTrue(orphans and servers and orphans == same, found)
 
+    def test_a_broken_language_file(self):
+        """English is shown instead, and one saved by Notepad works."""
+        from src import lang
+        with tempfile.TemporaryDirectory() as home, mock.patch("src.lang.LOCALES", Path(home)):
+            for text, want in (("", {}), ('{"screen": {"a', {}), ("[]", {}), ('{"screen": []}', {}), ('\ufeff{"screen": {"a": "b"}}', {"screen": {"a": "b"}}), (None, {})):
+                Path(home, "xx.json").write_text(text, "utf-8") if text is not None else Path(home, "xx.json").unlink()
+                self.assertEqual(lang.book.__wrapped__("xx"), want, text)
+
     def test_which_language(self):
         from src.lang import asked, choose, system
         with mock.patch("src.lang.LANGS", ("ko", "en", "pt", "pt_br", "zh_tw")):

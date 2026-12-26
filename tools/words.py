@@ -47,7 +47,7 @@ def read(path: Path) -> dict[str, dict[str, str]]:
         if twice := {name for name in names if names.count(name) > 1}:
             raise SystemExit(f"{path.name}: there twice: {sorted(twice)}")
         return dict(pairs)
-    return json.loads(path.read_text("utf-8"), object_pairs_hook=once)
+    return json.loads(path.read_text("utf-8-sig"), object_pairs_hook=once)
 
 
 def wrong(book: dict, texts: dict) -> list[str]:
