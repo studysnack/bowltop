@@ -1748,7 +1748,6 @@ class Fishing(unittest.TestCase):
         self.assertEqual(app.address, "")                   # Practice never opens anything
         self.assertIn("localhost:3000", app.message)
 
-    @unittest.skipIf(sys.platform == "win32", "opens in another way")
     @unix
     def test_copies_with_what_the_computer_has(self):
         """Many terminals ignore a request to copy, so it is only called copied when a tool here did it."""
@@ -1793,14 +1792,46 @@ class Fishing(unittest.TestCase):
         self.assertIn("맡겼어요", app.message)
         self.assertIn("]52;c;eA==", term.write.call_args[0][0])
 
+    @unix
+    def test_a_browser_that_does_not_open(self):
+        """Without a browser xdg-open fails a moment later. One that is closed hours later doesn't count."""
+        for code, slow, want in ((3, 0, ["http://x"]), (0, 0, []), (1, 60, [])):
+            lost, clock = [], iter((100.0, 100.0 + slow))
+            with mock.patch("src.term.subprocess.Popen") as opened, mock.patch("src.term.time.monotonic", lambda: next(clock)), mock.patch.dict(os.environ, {"DISPLAY": ":0"}):
+                os.environ.pop("SSH_CONNECTION", None), os.environ.pop("SSH_TTY", None)
+                opened.return_value.wait.return_value = code
+                with mock.patch("src.term.threading.Thread", lambda target, daemon: mock.Mock(start=target)):
+                    self.assertTrue(browse("http://x", lost))
+            self.assertEqual(lost, want)
+
+    @unix
+    def test_promises_a_notification_only_if_it_can(self):
+        from src.term import notifies
+        with tempfile.TemporaryDirectory() as home:
+            for system, env, tool, want in (("darwin", {}, False, True), ("darwin", {"SSH_TTY": "x"}, False, False), ("linux", {"DISPLAY": ":0"}, True, True), ("linux", {"DISPLAY": ":0"}, False, False), ("linux", {}, True, False)):
+                Path(home, "notify-send").unlink(missing_ok=True)
+                if tool:
+                    Path(home, "notify-send").touch(0o755)
+                with mock.patch.dict(os.environ, {"PATH": home, **env}, clear=True), mock.patch("src.term.sys.platform", system):
+                    self.assertEqual(notifies(), want, (system, env, tool))
+        app = self.app()
+        self.pick(app, "python3")
+        app.demo = False
+        for can in (True, False):
+            app.world.bells.clear()
+            with mock.patch("src.app.notifies", return_value=can):
+                app.key("b")
+            self.assertEqual(("알림으로" in app.message, "소리" in app.message), (can, True))
+
+    @unix
     def test_browser_is_not_opened_far_away(self):
         with mock.patch("src.term.subprocess.Popen") as opened:
             with mock.patch.dict(os.environ, {"SSH_CONNECTION": "1 2 3 4", "DISPLAY": ":0"}):
-                self.assertFalse(browse("http://localhost:1"))
+                self.assertFalse(browse("http://localhost:1", []))
             opened.assert_not_called()
             with mock.patch.dict(os.environ, {"DISPLAY": ":0"}):
                 os.environ.pop("SSH_CONNECTION", None), os.environ.pop("SSH_TTY", None)
-                self.assertTrue(browse("http://localhost:1"))
+                self.assertTrue(browse("http://localhost:1", []))
             opened.assert_called_once()
 
     def test_slow_and_bell(self):

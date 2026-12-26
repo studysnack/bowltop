@@ -4,6 +4,7 @@ from __future__ import annotations
 import codecs
 import os
 import select
+import shutil
 import signal
 import subprocess
 import sys
@@ -238,8 +239,15 @@ def fed(call: list[str], text: str, **env) -> bool:
         return False
 
 
-def browse(url: str) -> bool:
-    """Opens an address in the browser. False if this isn't the computer the user sits at, or it has no desktop."""
+def notifies() -> bool:
+    """Whether a notification would be seen. Over ssh it shows on another computer."""
+    if any(map(os.environ.get, ("SSH_CONNECTION", "SSH_TTY"))):
+        return False
+    return sys.platform in ("darwin", "win32") or bool(shutil.which("notify-send")) and any(map(os.environ.get, ("DISPLAY", "WAYLAND_DISPLAY")))
+
+
+def browse(url: str, lost: list) -> bool:
+    """Opens an address in the browser. False if this isn't the computer the user sits at, or it has no desktop. If it turns out a moment later that no browser opened, the address is put in lost."""
     if any(map(os.environ.get, ("SSH_CONNECTION", "SSH_TTY"))):
         return False
     try:
@@ -251,7 +259,12 @@ def browse(url: str) -> bool:
         job = subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", url], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
     except OSError:
         return False
-    threading.Thread(target=job.wait, daemon=True).start()       # It may turn into the browser itself, so nothing waits here
+    began = time.monotonic()
+
+    def wait() -> None:                                          # It may turn into the browser itself, so nothing on the screen waits for it
+        if job.wait() and time.monotonic() - began < 10:
+            lost.append(url)
+    threading.Thread(target=wait, daemon=True).start()
     return True
 
 

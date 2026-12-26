@@ -26,7 +26,7 @@ from .only import Offer, Only, Run, Tree, Want, homely, number, offers, parse, t
 from .procs import (AWAKE, LONG_ARGS, MIC, NAP, ORPHAN, SHELLS, SOUND, STATES, STOPPED, ZOMBIE, DemoSource, Proc, RealSource, Sampler,
                    clean, descendants, kept, leader_of, says)
 from .tape import Past, Tape, busiest
-from .term import Console, Terminal, browse, copy, guard, notify, prepare, window
+from .term import Console, Terminal, browse, copy, guard, notifies, notify, prepare, window
 from .why import BAD, NOTE, Reason, chore, reasons
 from .world import SIGNS, TOIL, Creature, World, always, digging, lasting, size, speed, traffic
 
@@ -757,13 +757,13 @@ class App:
         c = self.world.creatures.get(self.selected)
         if c is None and self.only:                              # The whole current scope, if nothing is selected
             self.only.bell = self.world.awaited = not self.only.bell
-            return self.say(f"{self.only.title}: " + (tr("켜지거나 다 끝나면 소리와 알림으로 알려 줄게요", "you'll get a sound and a notification when it starts and when it's done") if self.only.bell else tr("알림을 껐어요", "won't notify you anymore")))
+            return self.say(f"{self.only.title}: " + ((tr("켜지거나 다 끝나면 소리와 알림으로 알려 줄게요", "you'll get a sound and a notification when it starts and when it's done") if self.demo or notifies() else tr("켜지거나 다 끝나면 소리로 알려 줄게요", "you'll hear a sound when it starts and when it's done")) if self.only.bell else tr("알림을 껐어요", "won't notify you anymore")))
         if c is None:
             return self.say(tr("먼저 방향키나 마우스로 물고기를 고르세요", "Pick a fish first, with the arrow keys or the mouse"))
         if c.proc.zombie:
             return self.say(tr("이미 끝난 프로세스예요", "This process has already ended"))
         self.world.bells ^= {c.key}
-        self.say(f"{c.proc.title}: " + (tr("알림을 껐어요", "won't notify you anymore") if c.key not in self.world.bells else (tr("일을 마치면", "when it finishes working,") if c.proc.agent else tr("끝나면", "when it ends,")) + tr(" 소리와 알림으로 알려 줄게요", " you'll get a sound and a notification")))
+        self.say(f"{c.proc.title}: " + (tr("알림을 껐어요", "won't notify you anymore") if c.key not in self.world.bells else (tr("일을 마치면", "when it finishes working,") if c.proc.agent else tr("끝나면", "when it ends,")) + (tr(" 소리와 알림으로 알려 줄게요", " you'll get a sound and a notification") if self.demo or notifies() else tr(" 소리로 알려 줄게요", " you'll hear a sound"))))
 
     def copy(self) -> None:
         """Copies the folder and command, so something killed can be started again later."""
@@ -1726,7 +1726,7 @@ def run(app: App, sampler: Sampler, fps: float, mouse: bool = True, theme: str =
     app.resample = sampler.wake.set
     sampler.start()
     with (Console if WINDOWS else Terminal)(mouse) as term:
-        waiting, last, news = "", time.monotonic(), True
+        waiting, last, news, lost = "", time.monotonic(), True, []        # lost: addresses no browser opened
         painter.wide, app.spelled = term.wide, "↑" in term.wide
         if app.spelled:                                          # v3.4MB/s would read as a version
             SIGNS[:] = tr("받기 ", "in "), tr("보내기 ", "out ")
@@ -1766,12 +1766,15 @@ def run(app: App, sampler: Sampler, fps: float, mouse: bool = True, theme: str =
                 clip(term, app, app.clipboard)
                 app.clipboard = ""
             if app.address:
-                if browse(app.address):
+                if browse(app.address, lost):
                     app.say(tr("브라우저로 열었어요: {address}", "Opened in the browser: {address}", address=app.address))
                 else:                                            # Over ssh the browser is on another computer
-                    app.say(tr("여기서는 브라우저를 열 수 없어서 주소를 복사했어요: {address}", "No browser to open here, so the address was copied: {address}", address=app.address))
-                    clip(term, app, app.address)
+                    lost.append(app.address)
                 app.address = ""
+            if lost:
+                address = lost.pop()
+                app.say(tr("여기서는 브라우저를 열 수 없어서 주소를 복사했어요: {address}", "No browser to open here, so the address was copied: {address}", address=address))
+                clip(term, app, address)
             now = time.monotonic()
             app.tick(min(0.2, now - last))
             last = now
