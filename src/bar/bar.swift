@@ -73,7 +73,7 @@ let systemNames: Set<String> = ["WindowServer", "init", "kernel_task", "launchd"
 let systemPaths = ["/System/Library/", "/usr/libexec/", "/usr/sbin/", "/sbin/", "/Library/Apple/", "/lib/systemd/", "/usr/lib/systemd/"]
 
 struct Proc { let pid: Int32, ppid: Int32, uid: UInt32, mb: Double, spent: Double, path: String }
-struct App { let name: String, uid: UInt32; var cpu = 0.0, mb = 0.0, pids: [Int32] = [], path = ""
+struct App { let name: String, uid: UInt32; var cpu = 0.0, mb = 0.0, pids: [Int32] = [], born: [Int32: UInt64] = [:], path = ""
     var key: String { "\(uid)/\(name)" }                       // So it isn't confused with someone else's of the same name
     /// Whether it may be touched. The rules are the same as Proc.system in procs.py.
     var mine: Bool { uid == getuid() && !systemNames.contains(name) && !guarded(path) }
@@ -172,7 +172,7 @@ final class Meter {
     let total = Double(ProcessInfo.processInfo.physicalMemory)
     private let host = mach_host_self()                       // Asked once, because every answer would have to be given back
     private var cpu = 0.0, used = 0.0
-    private var before: [Int32: (Double, String, UInt64)] = [:], at = 0.0, ticks: (Double, Double) = (0, 0)
+    private var before: [Int32: (Double, String)] = [:], at = 0.0, ticks: (Double, Double) = (0, 0)
 
     /// CPU is known from the second time on. May be called in the background.
     func sample() -> Look {
@@ -185,19 +185,19 @@ final class Meter {
             var app = found[key] ?? App(name: name, uid: p.uid)
             if let old = before[p.pid], old.1 == p.path, at > 0 { app.cpu += max(0, p.spent - old.0) / gone * 100 }
             if app.pids.isEmpty || p.path.contains(".app/Contents/MacOS/") { app.path = p.path }
-            app.mb += (p.uid == getuid() ? footprint(p.pid) : nil) ?? p.mb; app.pids.append(p.pid)
+            app.mb += (p.uid == getuid() ? footprint(p.pid) : nil) ?? p.mb; app.pids.append(p.pid); app.born[p.pid] = born(p.pid)
             found[key] = app
         }
-        before = Dictionary(procs.map { ($0.pid, ($0.spent, $0.path, born($0.pid))) }, uniquingKeysWith: { a, _ in a })
+        before = Dictionary(procs.map { ($0.pid, ($0.spent, $0.path)) }, uniquingKeysWith: { a, _ in a })
         at = now
         whole()
         return Look(apps: found.values.sorted { ($0.cpu, $0.mb) > ($1.cpu, $1.mb) }, cpu: cpu, used: used)
     }
 
     /// Excludes ones that ended and whose number went to another, and any the system needs that only share the name. Called on the same queue (work) as sample.
-    func still(_ pids: [Int32]) -> [Int32] {
+    func still(_ a: App) -> [Int32] {
         parse(run("/bin/ps", ["-Axwwo", "pid=,ppid=,uid=,rss=,time=,comm="]).1)
-            .filter { p in pids.contains(p.pid) && p.uid == getuid() && !guarded(p.path) && before[p.pid].map { $0.1 == p.path && $0.0 <= p.spent && $0.2 == born(p.pid) } == true }.map(\.pid)
+            .filter { p in p.uid == getuid() && !guarded(p.path) && (a.born[p.pid] ?? 0) != 0 && a.born[p.pid] == born(p.pid) }.map(\.pid)
     }
 
     private func whole() {
@@ -392,7 +392,7 @@ final class Bar: NSObject, NSApplicationDelegate, NSMenuDelegate {
             sub.autoenablesItems = false
             func more(_ title: String, _ action: Selector?) {
                 let s = NSMenuItem(title: title, action: action, keyEquivalent: "")
-                s.target = self; s.representedObject = a.name; s.isEnabled = action != nil
+                s.target = self; s.representedObject = a; s.isEnabled = action != nil
                 sub.addItem(s)
             }
             if a.mine {
@@ -416,17 +416,17 @@ final class Bar: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc func slow(_ sender: NSMenuItem) {
-        guard let name = sender.representedObject as? String, let a = look.apps.first(where: { $0.name == name && $0.mine }) else { return }
-        let on = !slowed.contains(name)
-        work.async { [self] in for pid in meter.still(a.pids) { _ = run("/usr/sbin/taskpolicy", [on ? "-b" : "-B", "-p", String(pid)]) } }
+        guard let a = sender.representedObject as? App, a.mine else { return }        // As it was when the menu was drawn. One started again since then is another
+        let name = a.name, on = !slowed.contains(name)
+        work.async { [self] in for pid in meter.still(a) { _ = run("/usr/sbin/taskpolicy", [on ? "-b" : "-B", "-p", String(pid)]) } }
         if on { slowed.insert(name) } else { slowed.remove(name) }
     }
 
     /// The same as ⌘Q. If there is something to save, the app asks.
     @objc func quit(_ sender: NSMenuItem) {
-        guard let name = sender.representedObject as? String, let a = look.apps.first(where: { $0.name == name && $0.mine }) else { return }
+        guard let a = sender.representedObject as? App, a.mine else { return }
         work.async { [self] in
-            let sure = meter.still(a.pids)
+            let sure = meter.still(a)
             DispatchQueue.main.async { NSWorkspace.shared.runningApplications.filter { sure.contains($0.processIdentifier) && $0.activationPolicy == .regular }.forEach { $0.terminate() } }
         }
     }
@@ -440,7 +440,7 @@ final class Bar: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// Once this is gone there is nowhere to undo it, so what was slowed here goes back to full speed.
     func applicationWillTerminate(_: Notification) {
-        work.sync { for a in look.apps where a.mine && slowed.contains(a.name) { for pid in meter.still(a.pids) { _ = run("/usr/sbin/taskpolicy", ["-B", "-p", String(pid)]) } } }
+        work.sync { for a in look.apps where a.mine && slowed.contains(a.name) { for pid in meter.still(a) { _ = run("/usr/sbin/taskpolicy", ["-B", "-p", String(pid)]) } } }
     }
 }
 
