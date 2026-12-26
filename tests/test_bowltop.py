@@ -1,4 +1,5 @@
 """python3 -m unittest   (tests that really catch something only touch a sleep started right here)"""
+import base64
 import ctypes
 import json
 import os
@@ -2522,6 +2523,29 @@ class StatusLine(unittest.TestCase):
                     end(job)
             server.stdout.close()
 
+    @unittest.skipUnless(SHELL, "셸이 있어야 한다")
+    def test_shell_opened_ahead_of_time(self):
+        """Claude Code may open a shell first and hand it the command later. While it waits it is no command, and the time counts from when the work began."""
+        room = Path(self.folder.name) / "ahead"
+        room.mkdir()
+        (room / "late.py").write_text("import time; time.sleep(60)")
+        shell = subprocess.Popen([SHELL, "-c", ': __CLAUDE_MARK_PATH; read -r line; eval "$line"; read -r line'], stdin=subprocess.PIPE, start_new_session=True, **({"creationflags": subprocess.CREATE_NO_WINDOW} if WINDOWS else {}))
+        try:
+            time.sleep(7)
+            self.assertEqual(self.words(pid=os.getpid())[1], "")
+            shell.stdin.write((shlex.join([Path(sys.executable).as_posix(), (room / "late.py").as_posix()]) + "\n").encode())
+            shell.stdin.flush()
+            time.sleep(3)
+            said = self.words(pid=os.getpid())[1]
+            self.assertRegex(said, r"^late\.py \d초$")
+            self.assertLess(int(re.search(r"(\d+)초", said)[1]), 6)
+            time.sleep(2)
+            again = self.words(pid=os.getpid())[1]                # The same one as before, not another that has just begun
+            self.assertGreater(int(re.search(r"(\d+)초", again)[1]), int(re.search(r"(\d+)초", said)[1]))
+        finally:
+            end(shell)
+            shell.stdin.close()
+
     @unittest.skipUnless(WINDOWS and SHELL, "윈도우에서만")
     def test_git_bash_loses_parents(self):
         """There a shell that turns into another program starts anew without a parent, as in npm run dev. It still belongs to the command, and isn't an orphan."""
@@ -2549,13 +2573,20 @@ class StatusLine(unittest.TestCase):
 
     @unittest.skipUnless(WINDOWS and SHELL and not WINE, "진짜 윈도우에서만")
     def test_commands_from_powershell(self):
-        """On Windows Claude also runs commands in PowerShell, which reads no snapshot. And when the status line itself is called through a shell, that shell is no command."""
-        job = subprocess.Popen(["powershell", "-NoProfile", "-Command", f"& '{sys.executable}' -c 'import time; time.sleep(60)'; exit"])
+        """On Windows Claude also runs commands in PowerShell, which reads no snapshot, with a cmd in between. Its own helper isn't a command. And when the status line itself is called through a shell, that shell is no command."""
+        nap = Path(self.folder.name, "nap.py")
+        nap.write_text("import time; time.sleep(60)")
+        helper = subprocess.Popen(["powershell", "-NoProfile", "-EncodedCommand", base64.b64encode("Start-Sleep 60".encode("utf-16-le")).decode()])
+        job = None
         try:
             time.sleep(4)
-            self.assertRegex(self.words(pid=os.getpid())[1], r"^python\S* \d+초$")
+            self.assertEqual(self.words(pid=os.getpid())[1], "")
+            job = subprocess.Popen(f'cmd /d /s /c "powershell -NoProfile -Command "$__claudeCodeScript = 1; & \'{sys.executable}\' \'{nap}\'; exit""')
+            time.sleep(5)
+            self.assertRegex(self.words(pid=os.getpid())[1], r"^nap\.py \d+초$")
         finally:
-            end(job)
+            for one in filter(None, (helper, job)):
+                end(one)
         for shell in (["powershell", "-NoProfile", "-Command"], [SHELL, "-c"]):
             env = {k: v for k, v in os.environ.items() if k != "BOWLTOP_LINE_PID"}
             done = subprocess.run([*shell, self.made.as_posix() + " en; exit"], input=b'{"context_window": {"remaining_percentage": 63}}', capture_output=True, env=env, timeout=60)
@@ -2658,6 +2689,14 @@ class StatusLine(unittest.TestCase):
             made = home / "AppData" / "Local" / "bowltop" / "bowltop-line.exe"
             with mock.patch.object(bowltop.Path, "home", return_value=home):
                 self.assertEqual(bowltop.calling("claude", made), "~/AppData/Local/bowltop/bowltop-line.exe")
+
+    def test_line_ends_in_settings_stay(self):
+        from src import app as bowltop
+        with tempfile.TemporaryDirectory() as home, mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": home}), mock.patch.object(bowltop, "build", return_value=True), mock.patch("builtins.print"):
+            page = Path(home) / "settings.json"
+            for text in (b'{\n  "model": "x"\n}\n', b'{\r\n  "model": "x"\r\n}\r\n'):
+                page.write_bytes(text)
+                self.assertEqual((bowltop.line("claude", "on"), bowltop.line("claude", "off"), page.read_bytes()), (0, 0, text))
 
     @unittest.skipIf(WINDOWS, "링크를 만들려면 관리자 권한이 있어야 한다")
     def test_settings(self):
@@ -3791,6 +3830,7 @@ class Rewind(unittest.TestCase):
         app.key("d")                                                            # Other features come back to now
         self.assertEqual((app.mode, app.past), ("diary", None))
 
+    @mock.patch("os.getpid", lambda: 999)            # In a container our own number may be one of the made-up ones
     def test_starting_with_something_to_find(self):
         for word, want in (("3000", "dev-server"), (":5432", "postgres"), ("dev-server", "dev-server"), ("99999", None), ("worker", None)):
             app = App(DemoSource(), 110, 34, demo=True)
