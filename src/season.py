@@ -12,31 +12,31 @@ CHEST, BAND, DARK = map(ink, ("9A6B48", "C9A86A", "4A3A30"))
 
 # A character cell (2 by 4 dots) holds at most two colors. Small features (lights, eyes) get their own color only in fully filled cells
 THINGS = {
-    "나무": (["......**......", "......**......", ".....####.....", "....######....",
+    "tree": (["......**......", "......**......", ".....####.....", "....######....",
              "....##aa##....", "...###aa###...", "..##########..", "....######....",
              "...##bb####...", "..###bb#####..", ".############.", "...########...",
              "..######cc##..", ".#######cc###.", "##############", "##############",
              "......ww......", "......ww......", "......ww......", "......ww......"],
             {"#": PINE, "*": LAMP, "w": WOOD}),
-    "호박": (["......ll....", "......ll....", ".....ll.....", ".....ll.....",
+    "pumpkin": (["......ll....", "......ll....", ".....ll.....", ".....ll.....",
              "..oooooooo..", ".oooooooooo.", "oooooooooooo", "ooaaooooaaoo",
              "ooaaooooaaoo", "oooooooooooo", "oooaaaaaaooo", ".oooooooooo."],
             {"o": ink("D08A4E"), "l": LEAFY, "a": LAMP}),
-    "복주머니": (["..rr..rr..", "..rrrrrr..", "...rrrr...", "...rrrr...",
+    "purse": (["..rr..rr..", "..rrrrrr..", "...rrrr...", "...rrrr...",
                "..rryyrr..", ".rrrrrrrr.", "rrrryyrrrr", "rrryyyyrrr",
                "rrryyyyrrr", "rrrryyrrrr", "rrrrrrrrrr", ".rrrrrrrr."],
               {"r": RED, "y": LAMP}),
-    "보물상자": (["..oommoommoo..", "..oommoommoo..", "oooommoommoooo", "oooommoommoooo",
+    "chest": (["..oommoommoo..", "..oommoommoo..", "oooommoommoooo", "oooommoommoooo",
                "ddddddyydddddd", "ddddddyydddddd", "oooommyymmoooo", "oooommyymmoooo",
                "oooommoommoooo", "oooommoommoooo", "oooommoommoooo", "oooommoommoooo"],
               {"o": CHEST, "m": BAND, "y": LAMP, "d": DARK}),
-    "열린 상자": (["..oommoommoo..", "..oommoommoo..", "dddddddddddddd", "dddddddddddddd",
+    "open chest": (["..oommoommoo..", "..oommoommoo..", "dddddddddddddd", "dddddddddddddd",
                "..yyyyyyyyyy..", "..yyyyyyyyyy..", "yyyyyyyyyyyyyy", "yyyyyyyyyyyyyy",
                "oooommyymmoooo", "oooommyymmoooo", "oooommoommoooo", "oooommoommoooo",
                "oooommoommoooo", "oooommoommoooo", "oooommoommoooo", "oooommoommoooo"],
               {"o": CHEST, "m": BAND, "y": LAMP, "d": DARK}),
 }
-CHESTS = "보물상자", "열린 상자"                                               # Closed, and after a click
+CHESTS = "chest", "open chest"                                               # Closed, and after a click
 BULBS = {"a": (ACCENT, LAMP), "b": (LAMP, ROSE), "c": (ROSE, ACCENT)}      # Lights on the tree. They slowly take turns
 SMALL = "abcydm"                                                           # What goes on top of the main color
 
@@ -81,7 +81,7 @@ def shell(kind: int, big: bool, x: int, y: int) -> list[tuple]:
 
 
 def season(month: int, day: int) -> str:
-    return "나무" if month == 12 and 15 <= day <= 25 else "복주머니" if (month, day) == (12, 31) or month == 1 and day <= 3 else "호박" if month == 10 and day >= 25 else "보물상자"
+    return "tree" if month == 12 and 15 <= day <= 25 else "purse" if (month, day) == (12, 31) or month == 1 and day <= 3 else "pumpkin" if month == 10 and day >= 25 else "chest"
 
 
 def layers(name: str, x: int, low: int, beat: int) -> list[tuple]:
@@ -103,7 +103,7 @@ def _layers(name: str, x: int, low: int, lit: int) -> list[tuple]:
     for at, found in cells.items():
         base = next((c for c in found if c not in SMALL), next(iter(found)))
         dot = next((c for c in found if c != base), "")
-        color = lambda c: BULBS[c][(lit + ord(c)) % 2] if name == "나무" and c in BULBS else inks[c]
+        color = lambda c: BULBS[c][(lit + ord(c)) % 2] if name == "tree" and c in BULBS else inks[c]
         soft = {(i, j): bits for i, j, bits in grid(found.get(dot, ()))}
         out.append((grid(sum(found.values(), [])), color(base), soft, color(dot) if dot else ""))
     return out

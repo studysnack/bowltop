@@ -19,7 +19,7 @@ from dataclasses import dataclass, field, replace
 from functools import cached_property, lru_cache
 from pathlib import Path
 
-from .lang import MAC, WINDOWS, tr
+from .lang import MAC, WINDOWS, also, tr
 from .usage import Gauges, Usage
 
 SHELLS = {"zsh", "bash", "sh", "fish", "nu", "dash", "ash", "tmux", "ksh", "tcsh", "cmd", "powershell", "pwsh"}
@@ -50,9 +50,9 @@ BUSY_GPU = 30                  # The same for the graphics chip (%). WindowServe
 MATES = 12                     # How many followers to show in one school
 HOME = os.path.expanduser("~").replace("\\", "/").rstrip("/")      # Folders are written with / on Windows too
 MIC, SOUND, AWAKE = "mic", "sound", "awake"      # Listening to the mic, playing sound, keeping the Mac awake
-ORPHAN, STOPPED, ZOMBIE = tr("고아", "orphan"), tr("멈춤", "stopped"), tr("좀비", "zombie")
-STATES = {"고아": ORPHAN, "멈춤": STOPPED, "좀비": ZOMBIE, "orphan": ORPHAN, "stopped": STOPPED, "zombie": ZOMBIE}      # Searching works in either language
-PAUSED, SICK, LOOPING = tr("멈춤", "paused"), tr("비정상", "unhealthy"), tr("재시작 반복", "restarting")      # Container states
+ORPHAN, STOPPED, ZOMBIE = tr("orphan"), tr("stopped"), tr("zombie")
+STATES = {ORPHAN: "orphan", STOPPED: "stopped", ZOMBIE: "zombie"}          # What to look each one up by
+PAUSED, SICK, LOOPING = tr("paused", "container"), tr("unhealthy"), tr("restarting")      # Container states
 PROTECTED_NAMES = {"launchd", "loginwindow", "WindowServer", "systemd", "init", "kernel_task"}
 
 
@@ -176,8 +176,8 @@ def is_whale(app: str) -> bool:
 
 
 def says(q: str, *words: str) -> bool:
-    """Whether the typed word means this. It can be cut short from two letters in Korean and four in English, since dis may be meant for Discord."""
-    return any(q == word or len(q) >= (4 if word.isascii() else 2) and word.startswith(q) for word in words)
+    """Whether the typed word means this. Any language will do. It can be cut short from two letters in Korean and four in English, since dis may be meant for Discord."""
+    return any(q == word or len(q) >= (4 if word.isascii() else 2) and word.startswith(q) for word in also(*words))
 
 
 def clean(text: str) -> str:
@@ -333,7 +333,7 @@ def bones(procs: list[Proc]) -> list[Proc]:
     if not any(p.zombie and p.name == "<defunct>" for p in procs):
         return procs
     up = {p.pid: p.name for p in procs if not p.zombie}
-    return [replace(p, name=(who := tr("{up}의 좀비", "bones of {up}", up=up[p.ppid])), app=who) if p.zombie and p.name == "<defunct>" and p.ppid in up else p for p in procs]
+    return [replace(p, name=(who := tr("bones of {up}", up=up[p.ppid])), app=who) if p.zombie and p.name == "<defunct>" and p.ppid in up else p for p in procs]
 
 
 class Pace:
@@ -546,15 +546,15 @@ class RealSource:
     def protected(self, proc: Proc, everyone: list[Proc]) -> str | None:
         """Why it must not be caught. None if it may."""
         if proc.zombie:
-            return tr("이미 끝난 프로세스라 할 수 있는 게 없어요", "This process has already ended, so there's nothing to do")
+            return tr("This process has already ended, so there's nothing to do")
         if proc.pid == self.me:
-            return tr("이 어항이에요. 나가려면 q를 누르세요", "That's this aquarium. Press q to leave")
+            return tr("That's this aquarium. Press q to leave")
         if proc.pid <= 1 or proc.uid != self.uid:
-            return tr("시스템이나 다른 사용자의 프로세스라 건드릴 수 없어요", "It belongs to the system or another user, so it can't be touched")
+            return tr("It belongs to the system or another user, so it can't be touched")
         if proc.system:
-            return tr("시스템이 관리하는 프로세스라 건드리지 않아요", "The system looks after this one, so it's left alone")
+            return tr("The system looks after this one, so it's left alone")
         if proc.pid in self.hosts(everyone):
-            return tr("이 어항이 떠 있는 터미널이에요. 끄면 어항도 같이 닫혀요", "The aquarium is running in this terminal. Killing it would close both")
+            return tr("The aquarium is running in this terminal. Killing it would close both")
         return None
 
     def kill(self, proc: Proc, force: bool) -> str | None:
@@ -585,20 +585,20 @@ class RealSource:
         try:
             everyone = self.again()
         except (OSError, subprocess.SubprocessError):
-            return {p.key: tr("프로세스를 다시 확인하지 못해서 그만뒀어요", "Couldn't double-check the process, so nothing was done") for p in procs}
+            return {p.key: tr("Couldn't double-check the process, so nothing was done") for p in procs}
         here, result = {p.key: p for p in everyone}, {}
         for p in procs:
             now = here.get(p.key)
-            reason = self.protected(now, everyone) if now else tr("이미 사라졌어요", "It's already gone")
+            reason = self.protected(now, everyone) if now else tr("It's already gone")
             if not reason:
                 try:
                     act(now)
                 except ProcessLookupError:
-                    reason = tr("이미 사라졌어요", "It's already gone")
+                    reason = tr("It's already gone")
                 except PermissionError:
-                    reason = tr("권한이 없어서 할 수 없어요", "Not allowed to do that")
+                    reason = tr("Not allowed to do that")
                 except (OSError, subprocess.SubprocessError):
-                    reason = tr("하지 못했어요", "That didn't work")
+                    reason = tr("That didn't work")
             result[p.key] = reason
         return result
 
@@ -759,7 +759,7 @@ class Sampler(threading.Thread):
                 self.latest = self.source.sample()
                 self.error = ""
             except Exception as exc:      # noqa: BLE001 - the aquarium goes on even if one read fails
-                self.error = tr("프로세스를 읽지 못했어요: {name__}", "Couldn't read processes: {name__}", name__=type(exc).__name__)
+                self.error = tr("Couldn't read processes: {name__}", name__=type(exc).__name__)
             self.wake.wait(self.every * self.rest)
             self.wake.clear()
 

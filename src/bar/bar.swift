@@ -201,17 +201,34 @@ final class Meter {
     func reasons() -> [String] {
         var out: [String] = [], level: Int32 = 1, n = 4
         let hot = ProcessInfo.processInfo.thermalState
-        if hot == .serious || hot == .critical { out.append(tr("뜨거워서 맥이 속도를 낮췄어요", "The Mac is hot and slowed down")) }
-        if sysctlbyname("kern.memorystatus_vm_pressure_level", &level, &n, nil, 0) == 0, level > 1 { out.append(level > 2 ? tr("메모리가 모자라요", "Memory has run short") : tr("메모리가 빠듯해요", "Memory is tight")) }
-        if cpu >= 80 { out.append(tr("CPU를 거의 다 쓰고 있어요", "Nearly all of the CPU is in use")) }
-        if ProcessInfo.processInfo.isLowPowerModeEnabled { out.append(tr("저전력 모드라서 천천히 돌아요", "Low power mode makes everything run slower")) }
+        if hot == .serious || hot == .critical { out.append(tr("The Mac is hot and slowed down")) }
+        if sysctlbyname("kern.memorystatus_vm_pressure_level", &level, &n, nil, 0) == 0, level > 1 { out.append(level > 2 ? tr("Memory has run short") : tr("Memory is tight")) }
+        if cpu >= 80 { out.append(tr("Nearly all of the CPU is in use")) }
+        if ProcessInfo.processInfo.isLowPowerModeEnabled { out.append(tr("Low power mode makes everything run slower")) }
         return out
     }
 }
 
 /// Korean if the system language is Korean, English otherwise. The same rule as lang.py.
 let korean = (ProcessInfo.processInfo.environment["BOWLTOP_LANG"].flatMap { $0.isEmpty ? nil : $0 } ?? Locale.preferredLanguages.first ?? "en").lowercased().hasPrefix("ko")
-func tr(_ ko: String, _ en: String) -> String { korean ? ko : en }
+/// What to show, looked up by the English. The Korean is all here, because this is built from one file
+func tr(_ en: String) -> String { korean ? words[en] ?? en : en }
+let words = [
+    "The Mac is hot and slowed down": "뜨거워서 맥이 속도를 낮췄어요",
+    "Memory has run short": "메모리가 모자라요",
+    "Memory is tight": "메모리가 빠듯해요",
+    "Nearly all of the CPU is in use": "CPU를 거의 다 쓰고 있어요",
+    "Low power mode makes everything run slower": "저전력 모드라서 천천히 돌아요",
+    "CPU %.0f%%   RAM %.0f/%.0fGB": "CPU %.0f%%   메모리 %.0f/%.0fGB",
+    "Back to full speed": "원래 속도로",
+    "Slow down": "느리게 돌리기",
+    "Quit": "끝내기",
+    "macOS needs this one, so it's left alone": "macOS가 쓰는 것이라 손대지 않아요",
+    "Open the big aquarium": "큰 어항 열기",
+    "Remove from menu bar": "메뉴 막대에서 치우기",
+    "CPU %.0f%% RAM %.1f/%.0fGB": "CPU %.0f%% 메모리 %.1f/%.0fGB",
+    " (text only)": " (글만)",
+]
 
 func memory(_ mb: Double) -> String { mb >= 1000 ? String(format: "%.1fGB", mb / 1024) : String(format: "%.0fMB", mb) }
 
@@ -284,7 +301,7 @@ extension Set where Element == Int { mutating func removeFirst(at _: Int) -> Int
 // Menu ------------------------------------------------------------------------
 final class Bar: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let item = NSStatusBar.system.statusItem(withLength: CGFloat(Tank.wide + 8)), meter = Meter(), tank = Tank(), menu = NSMenu()
-    let work = DispatchQueue(label: "재기", qos: .utility)
+    let work = DispatchQueue(label: "measure", qos: .utility)
     var slowed: Set<String> = [], asleep = false, open = false, measured = 0.0, busy = false, shown = "", timer: Timer?
 
     func applicationDidFinishLaunching(_: Notification) {
@@ -363,7 +380,7 @@ final class Bar: NSObject, NSApplicationDelegate, NSMenuDelegate {
             want.append(i)
             return i
         }
-        _ = add(String(format: tr("CPU %.0f%%   메모리 %.0f/%.0fGB", "CPU %.0f%%   RAM %.0f/%.0fGB"), meter.cpu, meter.used / 1_073_741_824, meter.total / 1_073_741_824))
+        _ = add(String(format: tr("CPU %.0f%%   RAM %.0f/%.0fGB"), meter.cpu, meter.used / 1_073_741_824, meter.total / 1_073_741_824))
         for r in meter.reasons() { _ = add("● " + r) }
         want.append(.separator())
         for a in meter.apps.prefix(7) {
@@ -377,14 +394,14 @@ final class Bar: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 sub.addItem(s)
             }
             if a.mine {
-                more(slowed.contains(a.name) ? tr("원래 속도로", "Back to full speed") : tr("느리게 돌리기", "Slow down"), #selector(slow(_:)))
-                if NSWorkspace.shared.runningApplications.contains(where: { a.pids.contains($0.processIdentifier) && $0.activationPolicy == .regular }) { more(tr("끝내기", "Quit"), #selector(quit(_:))) }
-            } else { more(tr("macOS가 쓰는 것이라 손대지 않아요", "macOS needs this one, so it's left alone"), nil) }
+                more(slowed.contains(a.name) ? tr("Back to full speed") : tr("Slow down"), #selector(slow(_:)))
+                if NSWorkspace.shared.runningApplications.contains(where: { a.pids.contains($0.processIdentifier) && $0.activationPolicy == .regular }) { more(tr("Quit"), #selector(quit(_:))) }
+            } else { more(tr("macOS needs this one, so it's left alone"), nil) }
             i.submenu = sub
         }
         want.append(.separator())
-        _ = add(tr("큰 어항 열기", "Open the big aquarium"), #selector(big))
-        _ = add(tr("메뉴 막대에서 치우기", "Remove from menu bar"), #selector(bye))
+        _ = add(tr("Open the big aquarium"), #selector(big))
+        _ = add(tr("Remove from menu bar"), #selector(bye))
         if open, menu.items.count == want.count, zip(menu.items, want).allSatisfy({ $0.isSeparatorItem == $1.isSeparatorItem }) {
             for (old, new) in zip(menu.items, want) where !old.isSeparatorItem && menu.highlightedItem !== old {
                 old.title = new.title; old.attributedTitle = new.attributedTitle; old.image = new.image; old.action = new.action
@@ -429,7 +446,7 @@ let args = Array(CommandLine.arguments.dropFirst())
 if args.first == "--once" {                                  // Text only
     let m = Meter()
     m.sample(); Thread.sleep(forTimeInterval: 1.5); m.sample()
-    print(String(format: tr("CPU %.0f%% 메모리 %.1f/%.0fGB", "CPU %.0f%% RAM %.1f/%.0fGB"), m.cpu, m.used / 1_073_741_824, m.total / 1_073_741_824), m.reasons().joined(separator: ", "))
+    print(String(format: tr("CPU %.0f%% RAM %.1f/%.0fGB"), m.cpu, m.used / 1_073_741_824, m.total / 1_073_741_824), m.reasons().joined(separator: ", "))
     for a in m.apps.prefix(7) { print(String(format: "%5.1f%%  %@  ", a.cpu, memory(a.mb)) + a.name + (a.mine ? "" : " (macOS)")) }
 } else if args.first == "--shot", args.count > 1 {           // The picture to a file. It doesn't capture the screen
     let cases: [([App], Double)] = [([], 0.3), ([App(name: "a", uid: 501, cpu: 6)], 0.45), ([App(name: "a", uid: 501, cpu: 70), App(name: "b", uid: 501, cpu: 12), App(name: "c", uid: 501, cpu: 4)], 0.63),
@@ -456,7 +473,7 @@ if args.first == "--once" {                                  // Text only
         bar.open = round == 1
         bar.fill()
     }
-    for i in bar.menu.items { print(i.isSeparatorItem ? "---" : (i.attributedTitle?.string ?? i.title) + (i.submenu.map { " > " + $0.items.map(\.title).joined(separator: " / ") } ?? "") + (i.isEnabled ? "" : tr(" (글만)", " (text only)"))) }
+    for i in bar.menu.items { print(i.isSeparatorItem ? "---" : (i.attributedTitle?.string ?? i.title) + (i.submenu.map { " > " + $0.items.map(\.title).joined(separator: " / ") } ?? "") + (i.isEnabled ? "" : tr(" (text only)"))) }
 } else {
     let app = NSApplication.shared, bar = Bar()
     app.setActivationPolicy(.accessory)

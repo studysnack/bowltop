@@ -528,7 +528,7 @@ Kernel Assertions: 0x104=USB,MAGICWAKE
 
     def test_kept_background_looks_the_same(self):
         """Water, sand and plants are kept between frames, but every frame must look as if drawn from scratch."""
-        for season in ("", "나무"):
+        for season in ("", "tree"):
             app = App(DemoSource(), 110, 32, demo=True, seed=3)
             app.world.season = season
             app.receive(app.source.sample())
@@ -2987,13 +2987,13 @@ class English(unittest.TestCase):
         words = self.words()
         texts = words.collect()
         self.assertGreater(len(texts), 400)
-        self.assertEqual(sorted(p.stem[5:] for p in CODE.glob("lang_*.py")), sorted(set(LANGS) - {"ko", "en"}))
+        self.assertEqual(sorted(p.stem[5:] for p in CODE.glob("lang_*.py")), sorted(set(LANGS) - {"en"}))
         for path in CODE.glob("lang_*.py"):
             self.assertEqual(words.wrong(words.read(path), texts), [], path.name)
         en = "{caught} killed"
         self.assertIn(en, texts)
         self.assertEqual(words.wrong({en: "«{caught}»", "Pick": ""}, texts), [])
-        for bad in ({en: "{cought}"}, {en: "{caught"}, {en: " {caught}"}, {en: "{caught}\n"}, {"gone": "x"}):
+        for bad in ({en: "{cought}"}, {en: "{caught"}, {en: " {caught}"}, {en: "{caught} "}, {en: "{caught}\n"}, {"gone": "x"}):
             self.assertEqual(len(words.wrong(bad, texts)), 1, bad)
 
     def test_another_language(self):
@@ -3006,8 +3006,8 @@ class English(unittest.TestCase):
             texts, path = words.collect(Path(home, "src")), Path(home, "src", "lang_xx.py")
             made = {en: re.sub(r"\S(?:.*\S)?", lambda m: f"«{m[0]}»", en) for en in texts}
             made["orphan"], made["why is it slow?"] = "verwaist", ""
-            words.write(path, made, texts)
-            self.assertEqual((words.read(path), words.wrong(made, texts)), (made, []))
+            words.write(path, made, texts, {"port": "hafen"})
+            self.assertEqual((words.read(path), words.read(path, "SEARCH")["port"], words.wrong(made, texts)), (made, "hafen", []))
             with mock.patch.dict(globals(), HERE=Path(home)):
                 text = self.run_in(self.SCREENS.replace("(44, 14)", "(60, 16)"), BOWLTOP_LANG="xx-YY.UTF-8")
                 found = self.run_in("from src.app import App, DemoSource\napp = App(DemoSource(), 110, 32, demo=True, seed=3)\napp.receive(app.source.sample())\nfor q in ('verwaist', '«server»', 'orphan'):\n app.query = q\n print(len(app.matches()))", BOWLTOP_LANG="xx")
@@ -3100,18 +3100,23 @@ print(*why.CHORES.values())
         self.assertIn("docker logs web", text)
         self.assertNotRegex(text, "[가-힣]")
 
-    def test_korean_and_english_agree(self):
-        """Whether translation dropped a number or a name. Both languages must insert the same things."""
+    def test_korean_lives_in_its_files(self):
+        """The code holds no Korean to show, and nothing is missing from the files that do."""
         import ast
-        count = 0
-        for path in sorted(CODE.glob("*.py")):
-            for n in ast.walk(ast.parse(path.read_text("utf-8"))):
-                if isinstance(n, ast.Call) and getattr(n.func, "id", "") == "tr" and len(n.args) == 2:
-                    count += 1
-                    ko, en = ({v.id for v in ast.walk(a) if isinstance(v, ast.Name)} - {"MAC"} for a in n.args)
-                    self.assertTrue(ko <= en, f"{path.name}:{n.lineno}")
-                    self.assertNotRegex(ast.dump(n.args[1]), "[가-힣]")
-        self.assertGreater(count, 300)
+        words = self.words()
+        self.assertEqual([key for key in words.collect() if not words.read(CODE / "lang_ko.py").get(key)], [])
+        hangul = "[\uac00-\ud7a3]"                              # Whole letters. Single ones are the keys of the Korean keyboard
+        for path in sorted(p for p in CODE.glob("*.py") if p.name != "lang_ko.py"):
+            self.assertEqual([n.value for n in ast.walk(ast.parse(path.read_text("utf-8"))) if isinstance(n, ast.Constant) and re.search(hangul, str(n.value))], [], path.name)
+        entry = r'"((?:[^"\\]|\\.)*)"'
+        bar, line, table = (Path(CODE, *at).read_text("utf-8") for at in (("bar", "bar.swift"), ("line", "line.c"), ("line", "words.h")))
+        code, rest = bar.split("let words = [", 1)
+        inside, rest = rest.split("\n]", 1)
+        for shown, listed in ((code + rest, re.findall(entry + ": " + entry, inside)), (line, re.findall(r"\{" + entry + ", " + entry + r"\}", table))):
+            self.assertEqual(re.findall(hangul, shown), [])
+            self.assertEqual(sorted(set(re.findall(r"\btr\(" + entry, shown))), sorted(en for en, _ in listed))
+            for en, ko in listed:                               # C and Swift put values in by order, so the order has to be the same
+                self.assertEqual(*(re.findall(r"%[.\d]*l?[a-z@]", s) for s in (en, ko)))
 
 
 @unittest.skipUnless(WINDOWS, "윈도우에서만")
@@ -3566,10 +3571,10 @@ class Season(unittest.TestCase):
     def test_days(self):
         from src.season import season
         self.assertEqual([season(*d) for d in ((12, 14), (12, 15), (12, 24), (12, 28), (12, 31), (1, 3), (1, 4), (10, 31), (7, 1))],
-                         ["보물상자", "나무", "나무", "보물상자", "복주머니", "복주머니", "보물상자", "호박", "보물상자"])
+                         ["chest", "tree", "tree", "chest", "purse", "purse", "chest", "pumpkin", "chest"])
 
     def test_treasure_chest_lets_out_bubbles(self):
-        with mock.patch("src.world.season", return_value="보물상자"):
+        with mock.patch("src.world.season", return_value="chest"):
             app = App(DemoSource(), 110, 34, demo=True)
         w = app.world
         app.draw()
@@ -3588,7 +3593,7 @@ class Season(unittest.TestCase):
             for _ in range(40):
                 app.tick(0.1)
             self.assertEqual(w.open, 0)
-        w.season = "나무"
+        w.season = "tree"
         self.assertFalse(w.chest(x, w.h - 2))
 
     def test_drawn_where_it_fits(self):
@@ -3604,7 +3609,7 @@ class Season(unittest.TestCase):
         shells = [proc(n, "zsh", mb=4, start=1000.0 + n) for n in range(20, 26)]
         for cols, rows in ((120, 34), (100, 24), (160, 46)):
             w = World(cols, rows, 501, seed=1)
-            w.season = "나무"
+            w.season = "tree"
             w.update(Sample(shells, 0, 0), now=2000)
             spans = [w.patch(i, 6) for i in range(6)]
             tree = int(cols * 0.2)
@@ -3623,7 +3628,7 @@ class Season(unittest.TestCase):
         self.assertEqual(w.patch(1, 6), (1 / 6, 2 / 6))
 
     def test_presents_for_long_jobs(self):
-        with mock.patch("src.world.season", return_value="나무"):
+        with mock.patch("src.world.season", return_value="tree"):
             app = App(DemoSource(), 110, 34)
         now = time.time()
         job = Proc(77, 1, 501, 9000, 100.0, "R", now - 5000, "/usr/bin/clang", "clang", "clang")
@@ -3644,7 +3649,7 @@ class Season(unittest.TestCase):
             self.assertEqual({g[0] for g in app.world.gifts}, {app.world.h - 1})
         from src.season import SHELLS, ink
         clam, rib = ink("C48A80"), ink("DDB8AB")
-        for name, there in (("", True), ("호박", True), ("나무", False)):               # Without a tree, shells instead of gifts
+        for name, there in (("", True), ("pumpkin", True), ("tree", False)):               # Without a tree, shells instead of gifts
             for cols, rows in ((110, 34), (46, 14), (30, 6)):
                 world = World(cols, rows, 501, seed=1)
                 world.season = name
@@ -3659,7 +3664,7 @@ class Season(unittest.TestCase):
                     self.assertIn(rib[3:], styles)                            # Goes in as the background of the shell's cells
 
     def test_a_shell_says_what_it_is(self):
-        with mock.patch("src.world.season", return_value="보물상자"):
+        with mock.patch("src.world.season", return_value="chest"):
             app = App(DemoSource(), 120, 30, demo=True, seed=4)
             app.receive(app.source.sample())
         app.world.creatures.clear()

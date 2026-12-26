@@ -7,7 +7,7 @@ from collections import deque
 from dataclasses import dataclass
 from functools import lru_cache
 
-from .lang import WINDOWS
+from .lang import WINDOWS, also
 from .procs import HOME, SHELLS, STATES, Proc
 
 QUIET = 4           # It counts as ended only after nothing has been there for this long (seconds). Builds have gaps in between
@@ -34,8 +34,8 @@ class Want:
             return word in names
         if (digits := number(word)) is not None:
             return digits in p.ports or word == str(p.pid)
-        if word in STATES or word == "ai":                  # AirPlay is not an AI
-            return p.trouble == STATES.get(word, 0) or word == "ai" and p.agent
+        if word in also("ai", *STATES.values()):             # AirPlay is not an AI
+            return p.agent if word in also("ai") else bool(p.trouble) and word in also(STATES[p.trouble])
         return any(starts(word).search(n) for n in names)
 
 

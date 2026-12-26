@@ -1,6 +1,6 @@
 """The language of the screen. The system language if there are words for it, English otherwise. Decided once at startup and never changed while running.
 
-Korean and English are written side by side in the code, as in tr("한국어", "English"). Every other language is one file, lang_<code>.py, made by tools/words.py."""
+The code holds only the English, as in tr("English"), which is also what a text is looked up by. Every other language is one file, lang_<code>.py: Korean is lang_ko.py. tools/words.py makes them and brings them up to date."""
 from __future__ import annotations
 
 import importlib
@@ -8,6 +8,7 @@ import os
 import re
 import subprocess
 import sys
+from functools import lru_cache
 
 MAC, WINDOWS = sys.platform == "darwin", sys.platform == "win32"
 LANGS = ("ko", "en")            # To add one, put its code here, such as "ja" or "pt_br"
@@ -51,11 +52,30 @@ def choose(said: str) -> str:
 
 
 LANG = choose(asked(sys.argv[1:], os.environ) or system(os.environ))
-KOREAN = LANG == "ko"
-WORDS = {} if LANG in ("ko", "en") else importlib.import_module(f"{__package__}.lang_{LANG}").WORDS
+KOREAN = LANG == "ko"             # The status line and menu bar aquariums know only this and English
 
 
-def tr(ko: str, en: str, /, **at) -> str:
-    """What to show. Values go in by name, as in tr("포트 {port}", "port {port}", port=80), never as f"...": then nobody could look the words up."""
-    said = ko if KOREAN else WORDS.get(en) or en                # Not translated yet, so English
+def book(code: str, part: str = "WORDS") -> dict[str, str]:
+    """One part of a language file. English has none."""
+    return {} if code == "en" else getattr(importlib.import_module(f"{__package__}.lang_{code}"), part, {})
+
+
+WORDS = book(LANG)
+
+
+def tr(en: str, about: str = "", /, **at) -> str:
+    """What to show. Values go in by name, as in tr("port {port}", port=80), never as f"...": then nobody could look the words up.
+    When one English text needs different words elsewhere, about tells them apart: tr("paused", "container") is "paused [container]" in the files."""
+    said = WORDS.get(f"{en} [{about}]" if about else en) or en                # Not translated yet, so English
     return said.format(**at) if at else said
+
+
+@lru_cache(maxsize=None)
+def also(*words: str) -> tuple[str, ...]:
+    """These English words to search by, and the same in every language there is. The files are read only once somebody searches."""
+    out = list(words)
+    for code in LANGS:
+        shown, more = book(code), book(code, "SEARCH")
+        for word in words:
+            out += filter(None, (shown.get(word, "").casefold(), shown.get(word.upper(), "").casefold(), *more.get(word, "").casefold().split()))
+    return tuple(dict.fromkeys(out))

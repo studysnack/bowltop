@@ -567,7 +567,7 @@ class LinuxSource(UnixSource):
                 self.nices.pop(now.key, None)
         problem = self._each(self.kin(proc), move)[proc.key]
         if problem and not on:
-            return tr("되돌리려면 관리자 권한이 필요해요: ", "Undoing this needs admin rights: ") + self.undo(proc, "slow")
+            return tr("Undoing this needs admin rights: ") + self.undo(proc, "slow")
         return problem
 
     def undo(self, proc: Proc, what: str) -> str:

@@ -158,7 +158,7 @@ class Creature:
             count += f" :{self.ports[0]}"
         return [(fit(p.title if self.boss is not None or not social or p.alone or self.apart else p.app, max(24, self.room) if p.agent else self.room), FAINT if self.asleep else GRAY), (count, FAINT),
                 (f" +{size(self.gain)}" if self.gain and self.boss is None else "", LAMP),
-                (tr(" ● 마이크", " ● mic") if MIC in self.holds and self.boss is None else "", ACCENT),
+                (tr(" ● mic") if MIC in self.holds and self.boss is None else "", ACCENT),
                 (f" {traffic(self.net)}" if max(self.net) >= BUSY_NET else "", WATER), (f" {digging(self.disk)}" if max(self.disk) >= BUSY_DISK else "", GRAIN),
                 (f" GPU {self.gpu:.0f}%" if self.gpu >= BUSY_GPU else "", SPARK), (f" {self.cpu:.0f}%" if self.cpu > 60 else "", heat(self.cpu)), (f" {lasting(self.toil)}" if self.toil else "", FAINT)]
 
@@ -182,7 +182,7 @@ def always(p: Proc, now: float) -> bool:
 
 def lasting(seconds: float) -> str:
     s = int(seconds)
-    return tr("{minutes}분째", "for {minutes}m", minutes=s // 60) if s < 3600 else tr("{hours}시간째", "for {hours}h", hours=s // 3600) if s < 86400 else tr("{days}일째", "for {days}d", days=s // 86400)
+    return tr("for {minutes}m", minutes=s // 60) if s < 3600 else tr("for {hours}h", hours=s // 3600) if s < 86400 else tr("for {days}d", days=s // 86400)
 
 
 SIGNS = ["↓", "↑"] if MAC or WINDOWS else ["↓ ", "↑ "]        # Receiving, sending. On Linux a Korean or Japanese font may draw them over the next cell too. Words where the console can't draw arrows in one cell
@@ -196,7 +196,7 @@ def traffic(net: tuple) -> str:
 
 def digging(disk: tuple) -> str:
     read, write = disk
-    return tr("읽기 ", "read ") + speed(read) if read > write else tr("쓰기 ", "write ") + speed(write)
+    return tr("read ") + speed(read) if read > write else tr("write ") + speed(write)
 
 
 def speed(rate: float) -> str:
@@ -577,7 +577,7 @@ class World:
         tree, room = int(self.w * 0.2) - 1, 9
         if not (self.season and self.h >= 14 and (self.w - room) / many >= 12):
             return i / many, (i + 1) / many
-        if self.season == "나무" and self.gifts:                     # When narrow, walking past the gifts is fine
+        if self.season == "tree" and self.gifts:                     # When narrow, walking past the gifts is fine
             left = min([tree, *(x - 1 for x, _, _, _ in self.presents())])
             wide = max([tree + room, *(x + 5 if big else x + 3 for x, _, big, _ in self.presents())]) - left
             if left > 0 and (self.w - wide) / many >= 14:
@@ -665,7 +665,7 @@ class World:
 
     def souvenir(self, x: int, y: int) -> bool:
         """Whether a shell or a gift is there."""
-        spots = [(at, big, 4) for at, _, big, _ in self.presents()] if self.season == "나무" else [(self.beach(k), big, 7) for k, (_, big) in enumerate(self.gifts)]
+        spots = [(at, big, 4) for at, _, big, _ in self.presents()] if self.season == "tree" else [(self.beach(k), big, 7) for k, (_, big) in enumerate(self.gifts)]
         return any(at <= x < at + (wide if big else wide - 2) and self.h - (3 if big else 2) <= y < self.h for at, big, wide in spots)
 
     def chest(self, x: int, y: int) -> bool:
@@ -1041,11 +1041,11 @@ class World:
         else:
             ink_at.update((at, [*cell]) for at, cell in self._still[2].items())        # fresh lists: fish are drawn over them
         if self.season and self.h >= 14:
-            if self.season == "나무":
+            if self.season == "tree":
                 for x, y, big, k in self.presents():
                     for cells, color, soft, over in box(k, big, x, int(y)):
                         lay([c for c in cells if c[1] >= self.surface], color, soft=soft, over=over)
-        if self.season != "나무":
+        if self.season != "tree":
             for k, (y, big) in enumerate(self.gifts):
                 for cells, color, soft, over in shell(k, big, self.beach(k), int(y)):
                     lay([c for c in cells if c[1] >= self.surface], color, soft=soft, over=over)

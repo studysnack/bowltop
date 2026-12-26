@@ -539,4 +539,4 @@ class WindowsSource(RealSource):
 
     def undo(self, proc: Proc, what: str) -> str:
         key = "f" if what == "freeze" else "s"                     # Windows has no command that thaws, or that turns efficiency mode off
-        return tr("bowltop을 다시 켜고 PID {pid}번을 찾아 {key}", "open bowltop again, find PID {pid} and press {key}", pid=proc.pid, key=key)
+        return tr("open bowltop again, find PID {pid} and press {key}", pid=proc.pid, key=key)

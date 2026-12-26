@@ -376,7 +376,7 @@ class MacSource(UnixSource):
         if problem or on:
             return problem
         time.sleep(0.05)                                      # -B doesn't bring back what macOS itself put in the background
-        return tr("macOS가 늦춰 둔 것이라 되돌릴 수 없어요", "macOS slowed this one down itself, so it can't be undone") if any(p.key == proc.key and p.slow for p in run_ps()) else None
+        return tr("macOS slowed this one down itself, so it can't be undone") if any(p.key == proc.key and p.slow for p in run_ps()) else None
 
     def undo(self, proc: Proc, what: str) -> str:
         if what == "freeze":

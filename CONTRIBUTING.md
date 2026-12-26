@@ -31,17 +31,17 @@ A few rules keep it safe and calm:
 - **Try killing things only in `--demo`,** or on a process you started yourself.
 - Killing always asks first, and the default answer stays "Don't kill".
 - No new dependencies.
-- Text on the screen is written in both languages: `tr("한국어", "English")`. If you only know one, write that one and say so in the pull request. Values go in by name, as in `tr("포트 {port}", "port {port}", port=80)`, never as `f"..."`.
+- Text on the screen is written in English in the code, as in `tr("port {port}", port=80)`, never as `f"..."`. Then run `python3 tools/words.py ko` and fill in the Korean in `src/lang_ko.py`. If you don't know Korean, leave it empty and say so in the pull request.
 - A new fish needs two drawings, one in `fish.py` and one in `quad.py`, because terminals differ in how fine they can draw.
 - Look at the screen at 80×24 too. English text is longer and runs out of room first.
 - Keep movement and color low. Color always means something: orange is busy, blue is network.
 
 ## Adding a language
 
-Each language besides Korean and English is one file. For Japanese:
+Each language besides English is one file, such as `src/lang_ko.py` for Korean. For Japanese:
 
 1. `python3 tools/words.py ja` makes `src/lang_ja.py` with every English text in it. Codes look like `ja` or `pt_br`.
-2. Fill in as many as you like. The empty ones show in English. Leave names in braces such as `{port}` as they are, and keep spaces at the ends.
+2. Fill in as many as you like. The empty ones show in English. Leave names in braces such as `{port}` as they are, and keep spaces at the ends. A `[note]` after the English only says where the text is used, so don't translate it. `SEARCH` at the bottom holds more words to find things by.
 3. Add `"ja"` to `LANGS` in `src/lang.py`.
 4. See it with `python3 bowltop.py --demo --lang ja`. Look at `?`, `w` and `x` in an 80×24 window, where room runs out first. A Korean or Chinese character takes two cells.
 5. `python3 tools/words.py` says what is missing or would break the screen.

@@ -20,6 +20,7 @@
 #include <time.h>
 #include <unistd.h>
 #include "glyphs.h"
+#include "words.h"
 #include "os.h"
 
 #define TALL 8
@@ -31,7 +32,10 @@ typedef struct { int r, g, b; } Ink;
 static const Ink WATER = {38, 58, 74}, GRAY = {142, 151, 159}, FAINT = {105, 114, 125}, CORAL = {224, 122, 85}, LAMP = {190, 140, 45}, SHELL = {207, 142, 122};
 
 static bool english;                                // English if called with en at the end. --line writes it there after checking the system language
-static const char *tr(const char *ko, const char *en) { return english ? en : ko; }
+static const char *tr(const char *en) {              // What to show, looked up by the English. The Korean is in words.h
+    for (size_t i = 0; !english && i < sizeof WORDS / sizeof *WORDS; i++) if (!strcmp(WORDS[i][0], en)) return WORDS[i][1];
+    return en;
+}
 
 // Reading --------------------------------------------------------------------
 static double now_is(void) { struct timeval t; gettimeofday(&t, NULL); return t.tv_sec + t.tv_usec / 1e6; }
@@ -369,10 +373,10 @@ static int say(Ink c, const char *s, int room) {    // Writes it cut to fit, and
 
 static void span(double s, char *out, size_t room) {
     long v = (long)fmax(0, s);
-    if (v < 60) snprintf(out, room, tr("%ld초", "%lds"), v);
-    else if (v < 600) snprintf(out, room, tr("%ld분 %ld초", "%ldm %lds"), v / 60, v % 60);
-    else if (v < 3600) snprintf(out, room, tr("%ld분", "%ldm"), v / 60);
-    else snprintf(out, room, tr("%ld시간 %ld분", "%ldh %ldm"), v / 3600, v / 60 % 60);
+    if (v < 60) snprintf(out, room, tr("%lds"), v);
+    else if (v < 600) snprintf(out, room, tr("%ldm %lds"), v / 60, v % 60);
+    else if (v < 3600) snprintf(out, room, tr("%ldm"), v / 60);
+    else snprintf(out, room, tr("%ldh %ldm"), v / 3600, v / 60 % 60);
 }
 
 static int by_age(const void *a, const void *b) { double d = ((const Fish *)a)->start - ((const Fish *)b)->start; return d < 0 ? -1 : d > 0; }
@@ -436,7 +440,7 @@ int main(int argc, char **argv) {
     for (int k = 0; k < t.many; k++)                // What just ended
         if (!t.some[k].seen && t.at - t.some[k].start >= 5) {
             t.ended = now, t.lasted = t.at - t.some[k].start;
-            snprintf(t.last, sizeof t.last, "%s", *t.some[k].name ? t.some[k].name : tr("명령", "command"));
+            snprintf(t.last, sizeof t.last, "%s", *t.some[k].name ? t.some[k].name : tr("command"));
         }
     t.at = now, t.limit = limit, t.left = known ? left : -1;
     if (!(fabs(t.limit.resets) < 1e15)) t.limit.resets = 0;
@@ -485,34 +489,34 @@ int main(int argc, char **argv) {
 
     char text[256], took[64];
     if (wide) { row_of(0, surface); fputs("  ", stdout); }
-    snprintf(text, sizeof text, tr("context %.0f%% 남음", "%.0f%% context left"), left);
+    snprintf(text, sizeof text, tr("%.0f%% context left"), left);
     say(left < 15 ? CORAL : left < 30 ? LAMP : GRAY, text, room);
     putchar('\n');
     if (wide) { row_of(1, surface); fputs("  ", stdout); }
     if (lead) {
         span(now - lead->start, took, sizeof took);
-        snprintf(name, sizeof name, "%.48s", *lead->name ? lead->name : tr("명령", "command"));
+        snprintf(name, sizeof name, "%.48s", *lead->name ? lead->name : tr("command"));
         if (lead->port) snprintf(text, sizeof text, "%s :%d", name, lead->port);
         else snprintf(text, sizeof text, "%s %s", name, took);
         int rest = say(lead->port ? SHELL : heat(lead->cpu), text, room);
         for (int k = 0; k < t.many; k++) {          // The rest by name, as many as fit
             const Fish *a = &t.some[k];
             if (!a->seen || a == lead) continue;
-            snprintf(name, sizeof name, "%.48s", *a->name ? a->name : tr("명령", "command"));
+            snprintf(name, sizeof name, "%.48s", *a->name ? a->name : tr("command"));
             if (a->port) snprintf(text, sizeof text, " · %s :%d", name, a->port);
             else snprintf(text, sizeof text, " · %s", name);
             rest = say(FAINT, text, rest);
         }
     } else if (now - t.ended < 8 && *t.last) {
         span(t.lasted, took, sizeof took);
-        snprintf(text, sizeof text, tr("%s 끝남, %s", "%s done, %s"), t.last, took);
+        snprintf(text, sizeof text, tr("%s done, %s"), t.last, took);
         say(GRAY, text, room);
     } else if (used >= 0) {
         int rest = room;
-        const char *which = limit.minutes == 300 ? tr("5시간 한도 %.0f%% 씀", "%.0f%% of 5-hour limit used") : limit.minutes == 10080 ? tr("주간 한도 %.0f%% 씀", "%.0f%% of weekly limit used") : tr("한도 %.0f%% 씀", "%.0f%% of limit used");
+        const char *which = limit.minutes == 300 ? tr("%.0f%% of 5-hour limit used") : limit.minutes == 10080 ? tr("%.0f%% of weekly limit used") : tr("%.0f%% of limit used");
         snprintf(text, sizeof text, which, used);
         rest = say(used >= 80 ? CORAL : used >= 60 ? LAMP : FAINT, text, room);
-        if (used >= 60 && resets > now) { span(resets - now, took, sizeof took); snprintf(text, sizeof text, tr(", %s 뒤 다시", ", back in %s"), took); say(FAINT, text, rest); }
+        if (used >= 60 && resets > now) { span(resets - now, took, sizeof took); snprintf(text, sizeof text, tr(", back in %s"), took); say(FAINT, text, rest); }
     }
     fputs("\n", stdout);
     free(in);

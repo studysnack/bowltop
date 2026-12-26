@@ -7,7 +7,7 @@ from .lang import tr
 from .procs import NAP, SHELLS, Proc
 
 WORTH = 10          # Anything that lived shorter than this is not noted (seconds)
-ENDED, CAUGHT = tr("끝남", "ended"), tr("껐음", "killed")
+ENDED, CAUGHT = tr("ended"), tr("killed")
 LONG = 60           # Tell the user when something that was busy for longer than this ends (seconds)
 
 
