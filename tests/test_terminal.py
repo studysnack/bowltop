@@ -181,9 +181,11 @@ class RealTerminal(unittest.TestCase):
         self.until(fd, "\x1b[2J")
         self.read(fd, 1)
         for key in (b"\x0c", b"\x1b[I"):
-            self.assertNotIn("\x1b[2J", self.read(fd, 0.5))
+            self.assertNotIn("bowltop", self.read(fd, 0.5))
             os.write(fd, key)
-            self.until(fd, "\x1b[2J")
+            text = self.read(fd, 1)
+            self.assertIn("bowltop", text)
+            self.assertNotIn("\x1b[2J", text)               # Clearing first would flash
         os.write(fd, b"q")
         self.until(fd, "\x1b[?1049l")
         self.assertEqual(self.finish(pid), 0)

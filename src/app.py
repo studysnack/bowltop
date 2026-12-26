@@ -1748,7 +1748,7 @@ def run(app: App, sampler: Sampler, fps: float, mouse: bool = True, theme: str =
                     painter.tint(event == "light")
                     continue
                 if event in ("here", "\x0c"):                    # Another program may have written over the aquarium. Ctrl+L, as in other terminal programs
-                    painter.last = []
+                    painter.again()
                 if event == "\x0c" and not app.saver:            # Any key ends the screen saver, this one too
                     continue
                 if event == "here":                              # The theme may have changed while another window was in front

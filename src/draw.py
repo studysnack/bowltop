@@ -227,6 +227,10 @@ class Painter:
         if light != self.light:
             self.light, self.last = light, []
 
+    def again(self) -> None:
+        """Sends every cell next time, without clearing first: that would flash."""
+        self.last = [[None] * len(row) for row in self.last]
+
     def frame(self, canvas: Canvas) -> str:
         out = []
         if len(self.last) != canvas.rows or (canvas.rows and len(self.last[0]) != canvas.cols):
