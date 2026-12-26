@@ -20,7 +20,7 @@ LISTED = re.compile(r"(?m)^ ([0-9a-f]{64}) (\d+) (\S+)$")      # The Checksums-S
 def seal(page: Path) -> None:
     done = page.with_name(page.name + ".asc")
     done.unlink(missing_ok=True)
-    if subprocess.run(["gpg", "--yes", "-u", KEY, "--clearsign", "-o", str(done), str(page)]).returncode:
+    if subprocess.run(["gpg", "--yes", "--pinentry-mode", "loopback", "-u", KEY, "--clearsign", "-o", str(done), str(page)]).returncode:
         sys.exit(f"서명하지 못했어요: {page.name}")
     done.replace(page)
 
