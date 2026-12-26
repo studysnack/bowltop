@@ -157,7 +157,7 @@ static void title(int pid, char *out, size_t room) {
 }
 
 // Fish -----------------------------------------------------------------------
-typedef struct { int pid; double start, x, cpu, used; int way, port; char name[64]; bool seen; } Fish;
+typedef struct { int pid; double start, x, cpu, used; int way, port; char name[64]; bool seen, quiet; } Fish;       // quiet: nothing ran in its shell the last time
 
 typedef struct { double at; Fish self, some[64]; int many; double ended, lasted; char last[64]; Limit limit; double left; } Tank;
 
@@ -179,7 +179,9 @@ static void load(Tank *t, int pid, double born) {
     if (fgets(line, sizeof line, f)) sscanf(line, "%lf %lf %63[^\n]", &t->ended, &t->lasted, t->last);
     while (t->many < 64 && fgets(line, sizeof line, f)) {
         Fish *a = &t->some[t->many];
-        if (sscanf(line, "%d %lf %lf %d %lf %d %63[^\n]", &a->pid, &a->start, &a->x, &a->way, &a->used, &a->port, a->name) >= 6) t->many++;
+        if (sscanf(line, "%d %lf %lf %d %lf %d %63[^\n]", &a->pid, &a->start, &a->x, &a->way, &a->used, &a->port, a->name) < 6) continue;
+        if (a->port < 0) a->quiet = true, a->port = 0;
+        t->many++;
     }
     fclose(f);
 }
@@ -195,7 +197,7 @@ static void store(const Tank *t, int pid, double born) {
     fprintf(f, "%.3f %.3f %.2f %d %.3f %.1f %.1f %d %.0f\n%.3f %.1f %s\n", t->at, born, t->self.x, t->self.way, t->self.used, t->left, t->limit.used, t->limit.minutes, t->limit.resets, t->ended, t->lasted, t->last);
     for (int i = 0; i < t->many; i++) {
         const Fish *a = &t->some[i];
-        if (a->seen) fprintf(f, "%d %.3f %.2f %d %.3f %d %s\n", a->pid, a->start, a->x, a->way, a->used, a->port, a->name);
+        if (a->seen) fprintf(f, "%d %.3f %.2f %d %.3f %d %s\n", a->pid, a->start, a->x, a->way, a->used, a->quiet ? -1 : a->port, a->name);
     }
     if (fclose(f) || !swap(rough, path)) unlink(rough);
 }
@@ -208,16 +210,19 @@ static bool mentions(int pid, const char *mark) {
     return false;
 }
 
-/// When the work under a shell began. 0 if there are only shells, so it is just waiting
+/// When the work under a shell began. 0 if there are only shells that run no script, so it is just waiting
 static double begun(int root) {
     int line[DEEP] = {root}, n = 1;
     double first = 0;
-    char *w[2];
+    char *w[2], said[64];
     for (int i = 0; i < n; i++)
         for (int k = 0; k < count; k++) {
             if (all[k].parent != line[i] || all[k].pid == line[i] || n == DEEP) continue;
             line[n++] = all[k].pid;
-            if (words(all[k].pid, args, sizeof args, w, 2) && !is_shell(base(w[0])) && !is_window(base(w[0])) && (!first || all[k].start < first)) first = all[k].start;
+            if (!words(all[k].pid, args, sizeof args, w, 2) || is_window(base(w[0]))) continue;
+            bool shell = is_shell(base(w[0]));
+            if (shell) title(all[k].pid, said, sizeof said);
+            if ((!shell || *said) && (!first || all[k].start < first)) first = all[k].start;
         }
     return first;
 }
@@ -412,10 +417,11 @@ int main(int argc, char **argv) {
 
     for (int i = 0; i < count; i++) {
         double since = all[i].parent != me || all[i].pid == came ? 0 : command(all[i].pid, all[i].start, me);
-        if (!since) continue;
         Fish *a = NULL;
         for (int k = 0; k < t.many; k++) if (t.some[k].pid == all[i].pid && t.some[k].start > all[i].start - 1) a = &t.some[k];
+        if (!since && (!a || a->quiet || all[i].parent != me)) continue;
         bool fresh = !a;
+        if (a) a->quiet = !since;                   // Between two short commands nothing may be running, so once is let pass
         if (!a) {
             if (t.many == 64) continue;
             a = &t.some[t.many++];
