@@ -8,6 +8,7 @@ import subprocess
 import time
 from ctypes import wintypes as w
 
+from . import VERSION
 from .lang import LANG, tr
 from .windows import PTR, kernel, user
 
@@ -30,7 +31,7 @@ class Icon(ctypes.Structure):
 
 
 for call, back, takes in (
-        (kernel.GetModuleHandleW, w.HMODULE, (w.LPCWSTR,)), (shell.Shell_NotifyIconW, w.BOOL, (w.DWORD, PTR)), (user.RegisterClassW, w.ATOM, (PTR,)), (user.FindWindowW, w.HWND, (w.LPCWSTR, w.LPCWSTR)),
+        (kernel.GetModuleHandleW, w.HMODULE, (w.LPCWSTR,)), (shell.Shell_NotifyIconW, w.BOOL, (w.DWORD, PTR)), (user.RegisterClassW, w.ATOM, (PTR,)), (user.FindWindowW, w.HWND, (w.LPCWSTR, w.LPCWSTR)), (user.GetWindowTextW, ctypes.c_int, (w.HWND, w.LPWSTR, ctypes.c_int)),
         (user.DefWindowProcW, ctypes.c_ssize_t, (w.HWND, w.UINT, w.WPARAM, w.LPARAM)), (user.GetMessageW, ctypes.c_int, (PTR, w.HWND, w.UINT, w.UINT)), (user.DispatchMessageW, ctypes.c_ssize_t, (PTR,)), (user.PostQuitMessage, None, (ctypes.c_int,)),
         (user.SetTimer, PTR, (w.HWND, PTR, w.UINT, PTR)), (user.RegisterWindowMessageW, w.UINT, (w.LPCWSTR,)), (user.GetSystemMetrics, ctypes.c_int, (ctypes.c_int,)), (user.SetProcessDPIAware, w.BOOL, ()),
         (user.CreateIconFromResourceEx, w.HICON, (PTR, w.DWORD, w.BOOL, w.DWORD, ctypes.c_int, ctypes.c_int, w.UINT)), (user.DestroyIcon, w.BOOL, (w.HICON,)), (user.CreatePopupMenu, w.HMENU, ()), (user.DestroyMenu, w.BOOL, (w.HMENU,)),
@@ -42,8 +43,10 @@ def missing() -> str:
     return ""
 
 
-def running() -> bool:
-    return bool(user.FindWindowW(NAME, None))
+def running() -> str:
+    """The version of the one that is there. It's the title of its window, which nobody sees."""
+    window, title = user.FindWindowW(NAME, None), ctypes.create_unicode_buffer(64)
+    return (user.GetWindowTextW(window, title, 64) and title.value or "?") if window else ""
 
 
 def leave() -> bool:
@@ -88,7 +91,7 @@ class Shown:
         self.call = CALLED(self.told)                            # Kept, because Windows calls it later
         kind = Kind(call=self.call, module=kernel.GetModuleHandleW(None), name=NAME)
         user.RegisterClassW(ctypes.byref(kind))
-        self.window = user.CreateWindowExW(0, NAME, NAME, 0, 0, 0, 0, 0, None, None, kind.module, None)       # Never shown. A message-only one wouldn't hear that the taskbar started again
+        self.window = user.CreateWindowExW(0, NAME, VERSION, 0, 0, 0, 0, 0, None, None, kind.module, None)       # Never shown. A message-only one wouldn't hear that the taskbar started again
         if not self.window:
             raise OSError("no window")
 

@@ -11,6 +11,7 @@ import struct
 import time
 from urllib.parse import unquote
 
+from . import VERSION
 from .lang import tr
 
 WATCHER, ITEM, MENU, ME = "org.kde.StatusNotifierWatcher", "org.kde.StatusNotifierItem", "com.canonical.dbusmenu", "io.github.studysnack.bowltop"
@@ -215,7 +216,8 @@ def owned(bus: Bus, name: str) -> bool:
     return bool(bus.call(BUS, "/org/freedesktop/DBus", BUS, "NameHasOwner", "s", name)[0])
 
 
-def asked(question) -> bool:
+def asked(question):
+    """What question finds out from the bus. False if there is no bus or no answer."""
     try:
         bus = Bus()
     except OSError:
@@ -235,12 +237,21 @@ def missing() -> str:
     return tr("This desktop has no place for tray icons. On GNOME, install the AppIndicator extension and try again") if any(map(os.environ.get, ("DISPLAY", "WAYLAND_DISPLAY"))) else tr("There's no desktop here to put it in")
 
 
-def running() -> bool:
-    return asked(lambda bus: owned(bus, ME))
+def running() -> str:
+    """The version of the one that is there."""
+    return asked(lambda bus: owned(bus, ME) and bus.call(ME, AT, ME, "Version")[0]) or ""
 
 
 def leave() -> bool:
-    return asked(lambda bus: owned(bus, ME) and bus.call(ME, AT, ME, "Quit") is not None)
+    def out(bus: Bus) -> bool:
+        if not owned(bus, ME):
+            return False
+        bus.call(ME, AT, ME, "Quit")
+        until = time.monotonic() + 5                             # What was slowed is put back first
+        while owned(bus, ME) and time.monotonic() < until:
+            time.sleep(0.1)
+        return not owned(bus, ME)
+    return asked(out)
 
 
 def spawn(command: list[str]) -> None:
@@ -274,7 +285,7 @@ class Shown:
     def __init__(self, tray) -> None:
         self.tray, self.bus = tray, Bus()
         self.bus.answer, self.bus.heard = self.answer, self.heard
-        self.ids: dict = {}                                     # Each row keeps its number, so a click means the row that was seen even if the menu has changed since
+        self.ids, self.last = {}, 0                             # Each row keeps its number, so a click means the row that was seen even if the menu has changed since
         self.keys: dict[int, tuple] = {}
         self.layout, self.text, self.turn, self.icons = None, None, 1, ()
         self.opened, self.done = 0.0, False
@@ -283,7 +294,10 @@ class Shown:
 
     # Rows ----------------------------------------------------------------------
     def number(self, mark: tuple, key: tuple) -> int:
-        at = self.ids.setdefault((mark, key), len(self.ids) + 1)
+        if (mark, key) not in self.ids:
+            self.last += 1                                      # Never used twice, or a click on an old menu could mean another row
+            self.ids[mark, key] = self.last
+        at = self.ids[mark, key]
         self.keys[at] = key
         return at
 
@@ -331,6 +345,8 @@ class Shown:
         if face == ME and name == "Quit":
             self.done = True
             return "", ()
+        if face == ME and name == "Version":
+            return "s", (VERSION,)
         if path == AT and name in ("Activate", "SecondaryActivate", "ContextMenu", "Scroll", "ProvideXdgActivationToken"):
             if name == "Activate":                              # Desktops that don't open the menu by themselves
                 self.tray.do(("big",))

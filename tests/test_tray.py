@@ -6,7 +6,7 @@ from dataclasses import replace
 from unittest import mock
 
 from tests.common import HERE, proc, WINDOWS, WINE
-from src import tray, tray_linux
+from src import VERSION, tray, tray_linux
 from src.lang import tr
 from src.procs import DemoSource
 from src.tray import Tank, Tray, forgotten, groups
@@ -124,6 +124,13 @@ class Menu(unittest.TestCase):
         self.assertFalse(next(p for p in self.source.procs if p.name == "Game").slow)
         self.assertTrue(self.source.closed)
 
+    def test_slowed_right_before_leaving_is_put_back(self):
+        self.tray.start()
+        self.tray.do(("slow", next(p for p in self.source.procs if p.name == "Game").key))
+        self.tray.close()
+        self.assertFalse(self.tray.worker.is_alive())
+        self.assertFalse(next(p for p in self.source.procs if p.name == "Game").slow)
+
     def test_says_when_it_did_not_work(self):
         with mock.patch.object(tray, "notify") as told:
             self.tray.act("kill", [(1, 2.0)])
@@ -132,6 +139,14 @@ class Menu(unittest.TestCase):
     def test_groups(self):
         got = groups([replace(proc(1, "a", cpu=5), ppid=0), replace(proc(2, "a", cpu=6), ppid=1), proc(3, "b", cpu=50)])
         self.assertEqual([(g.name, g.cpu, [p.pid for p in g.tops]) for g in got], [("b", 50, [3]), ("a", 11, [1])])
+
+    def test_one_from_before_an_upgrade_makes_way(self):
+        for there, gone, begun in (("", 0, 1), ("0.0.1", 1, 1), (VERSION, 0, 0)):
+            part = mock.Mock(missing=lambda: "", hint=lambda: "")
+            part.running.side_effect = [there, VERSION]
+            with mock.patch.object(tray, "front", lambda: part), mock.patch.object(tray.time, "sleep"), mock.patch("builtins.print"):
+                self.assertEqual(tray.tray("on"), 0)
+            self.assertEqual((part.leave.call_count, part.spawn.call_count), (gone, begun), there)
 
     def test_starts_itself_again(self):
         with mock.patch.object(tray.sys, "argv", ["bowltop.py"]), mock.patch.object(tray, "WINDOWS", False):
@@ -189,6 +204,11 @@ class Wire(unittest.TestCase):
         walk(shown.layout)
         self.assertEqual(len(numbers), len(set(numbers)))
         self.assertIsNone(shown.answer("/", "no.such", "Thing", []))
+        shown.ids, shown.text = {f"old {i}": i for i in range(6000)}, None               # Too many to keep. What an old menu still shows must not mean another row now
+        shown.refresh()
+        fresh = shown.find(0)[2]
+        self.assertTrue(fresh and all(kid[0] > max(numbers) for kid in fresh))
+        self.assertNotIn(kill, shown.keys)
         shown.menu("Event", [shown.number((("bye",),), ("bye",)), "clicked", 0, 0])
         self.assertTrue(shown.done)
 
@@ -200,7 +220,7 @@ class Taskbar(unittest.TestCase):
         held = Tray(Fake(), lambda: None)
         held.measure()
         shown = part.Shown(held)
-        self.assertTrue(part.running())
+        self.assertEqual(part.running(), VERSION)
         made = part.icon(held.tank.picture(shown.wide), shown.wide)
         self.assertTrue(made and part.user.DestroyIcon(made))
         keys = []

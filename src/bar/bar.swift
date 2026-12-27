@@ -499,7 +499,7 @@ final class Bar: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 old.title = new.title; old.attributedTitle = new.attributedTitle; old.image = new.image; old.action = new.action
                 let sub = new.submenu; new.submenu = nil; old.submenu = sub
             }
-        } else {
+        } else if !open || menu.highlightedItem == nil || menu.items.isEmpty {        // Rows moving away would close the branch being read. It's made anew at the next measurement
             menu.removeAllItems()
             want.forEach(menu.addItem)
         }

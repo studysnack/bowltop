@@ -13,6 +13,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 
+from . import VERSION
 from .lang import LANG, WINDOWS, tr
 from .only import tidy
 from .procs import Proc, clean, descendants
@@ -276,6 +277,9 @@ class Tray:
     def close(self) -> None:
         """Once this is gone there is nowhere to undo it, so what was slowed here goes back to full speed."""
         self.over.set()
+        if self.worker.is_alive():                               # It may be slowing something down right now
+            self.jobs.put(None)
+            self.worker.join(3)
         for p in list(self.slowed.values()):
             self.source.slow(p, False)
         self.source.close()
@@ -314,7 +318,10 @@ def tray(what: str) -> int:
     if problem:
         print(problem, file=sys.stderr)
         return 1
-    if part.running():
+    there = part.running()
+    if there and there != VERSION:                               # Left from before an upgrade. It puts back what it slowed as it goes
+        part.leave()
+    elif there:
         print(tr("It's already in the tray. To remove it, click it and choose 'Remove from the tray', or run --bar off"))
         return 0
     part.spawn([*again(), "--bar", "stay"])
