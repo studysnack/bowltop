@@ -463,6 +463,11 @@ class Fishing(unittest.TestCase):
         app.key("enter")
         app.receive(app.source.sample())
         self.assertEqual([(e.proc.name, e.how) for e in app.diary.rows()], [("dev-server", "껐음")])
+        app.haul = (app.haul[0], app.haul[1] - 10, app.haul[2])
+        app.tick(0.1)
+        self.assertEqual(app.message, "dev-server :3000: 껐어요")          # Only one, so by its name
+        app.key("d")
+        self.assertIn("dev-server :3000", "".join(c for row in app.draw().cells[app.edge:] for c, _ in row))
 
     def test_season_changes_at_midnight(self):
         app = self.app()

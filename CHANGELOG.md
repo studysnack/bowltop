@@ -3,6 +3,7 @@
 ## Unreleased
 
 - `x` lists servers of the same name one by one with their ports, as in `node :3000` and `node :3001`, and puts forgotten servers first. They used to be one row, so closing one closed them all. The folder it runs in is shown too
+- The list of ended programs (`d`) shows which port a server had
 - After closing several programs at once, you are told as soon as they are all gone, not 6 seconds later
 - What a server prints into the same terminal no longer stays on the aquarium. The screen is drawn again every 3 seconds while something else runs there
 - When a terminal is closed and a server started there goes on without it, the aquarium says so at once, with its port

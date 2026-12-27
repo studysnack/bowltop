@@ -20,6 +20,7 @@ class Entry:
     seen: float = 0.0           # When it was last seen
     end: float | None = None
     how: str = ""               # ENDED, CAUGHT
+    port: int = 0               # What it served on. Kept, because a server lets go of its port before it ends
 
     @property
     def lived(self) -> float:
@@ -58,6 +59,7 @@ class Diary:
                 e = self.entries[key] = Entry(p, seen=now)
             elif p.cpu > 50:
                 e.busy += gap
+            e.port = p.ports[0] if p.server else e.port
             e.proc, e.seen, e.mb, e.cpu = p, now, max(e.mb, p.mb), max(e.cpu, p.cpu)
         for key, e in list(self.entries.items()):
             if e.end is None and key not in alive:

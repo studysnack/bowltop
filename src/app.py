@@ -549,7 +549,8 @@ class App:
             self.haul = None
             self.escaped |= left.keys()
             self.world.caught += len(keys) - len(left)
-            self.say(tr("Killed {count}", count=len(keys) - len(left)) + (tr(". {count} didn't quit, like {fit}", fit=fit(next(iter(left.values())).title, 16), count=len(left)) if left else ""), 8)
+            one = next((p.title + self.berth(p) for p in self.caged if p.key in keys), "") if len(keys) == 1 and not left else ""
+            self.say(tr("{title}: killed", title=one) if one else tr("Killed {count}", count=len(keys) - len(left)) + (tr(". {count} didn't quit, like {fit}", fit=fit(next(iter(left.values())).title, 16), count=len(left)) if left else ""), 8)
         for c in self.world.creatures.values():
             if c.state == "hooked" and c.since > 6:
                 self.world._set(c, "swim")
@@ -1678,7 +1679,8 @@ class App:
         head = len(lines)
         wide = min(26, self.cols - (61 if self.cols >= 80 else 24))
         for i, e in enumerate(found[first:first + show], first):
-            name = fit(e.proc.title, wide)
+            port = f" :{e.port}" if e.port else ""               # Which of several, when they share a name
+            name = fit(e.proc.title, wide - width(port)) + port
             clock = time.strftime("%H:%M", time.localtime(e.end or e.proc.start))
             peak = self.facts(tr("peak {size}", size=size(e.mb)), f"CPU {e.cpu:.0f}%") if self.cols >= 80 else ""
             took = ago(e.lived)
