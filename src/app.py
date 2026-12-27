@@ -1240,8 +1240,10 @@ class App:
                 rank = 2
             if rank is not None:
                 found.append((rank, -much if rank == 2 else 0, -p.rss, p.pid, p))
-        if not any(f[0] < 4 for f in found) and (load := says(q, "memory") and (lambda p: p.mb) or says(q, "cpu") and (lambda p: p.cpu)):       # Nothing is growing or has it in its name, so the heaviest
-            found = [(2, -load(p), -p.rss, p.pid, p) for p in sorted(self.everyone(), key=load)[-20:] if load(p) >= 1]
+        whole = q in also("memory", "cpu")                       # Cut short, as in memo, it may be the name of an app
+        if (whole or not any(f[0] < 4 for f in found)) and (load := says(q, "memory") and (lambda p: p.mb) or says(q, "cpu") and (lambda p: p.cpu)):       # What is growing, or else the heaviest. Those that only have the word in their name come after
+            most = [f for f in found if self.means(f[4], q)] or [(2, -load(p), -p.rss, p.pid, p) for p in sorted(self.everyone(), key=load)[-20:] if load(p) >= 1]
+            found = most + [(3, *f[1:]) for f in found if f[0] < 4 and f[4].key not in {m[4].key for m in most}]
         if found and min(f[0] for f in found) < 0:               # Names containing "ai" or "db" only when there is no AI or database at all
             found = [f for f in found if f[0] < 0]
         if any(port in f[4].ports for f in found) or any(self.means(f[4], q) for f in found):              # "server" somewhere in the command of a shell says nothing when there are servers, nor does a port number

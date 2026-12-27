@@ -1222,6 +1222,14 @@ class Fishing(unittest.TestCase):
         app.answers = None, {}                              # It answers the same for one sample
         self.assertEqual({p.school for p in app.search("memory")}, {grown.school})          # What is growing still comes alone
 
+    def test_a_name_with_the_word_in_it_does_not_hide_the_heaviest(self):
+        app = self.app()
+        crowd = [proc(6, "ReportSystemMemory", mb=1), proc(7, "big", mb=900), proc(8, "small", mb=30), proc(9, "Memo", mb=20)]
+        app.receive(Sample(crowd, 0, 0))
+        names = lambda q: [p.name for p in app.search(q)]
+        self.assertEqual(names("memory"), ["big", "small", "Memo", "ReportSystemMemory"])
+        self.assertEqual(names("memo"), ["Memo", "ReportSystemMemory"])
+
     def test_narrow_windows_still_tell_servers_apart(self):
         app = self.app()
         app.resize(40, 12)
