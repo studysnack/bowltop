@@ -365,6 +365,78 @@ class Fishing(unittest.TestCase):
             app.key(c)
         self.assertEqual([p.title for p in app.matches()], ["train.py"])
 
+    def test_paste(self):
+        """Pasted text is looked for. It never presses keys, whatever is in it."""
+        app = self.app()
+        query = lambda: (app.mode, app.query)
+        for text, want in (("http://localhost:3000/x?y=1", "http://localhost:3000/x?y=1"), ("  ➜  Local:   http://localhost:5173/\n  ➜  Network: use --host", "http://localhost:5173/"),
+                           ("\n dev-server \n", "dev-server"), ("q", "q"), ("가\x1b[A" + "x" * 99, "가[A" + "x" * 57)):
+            app.key(("paste", text))
+            self.assertEqual(query(), ("search", want))
+            app.key("esc")
+        app.key(("paste", " \n"))
+        self.assertEqual(app.mode, "watch")
+        for key in ("/", ("paste", "localhost:"), ("paste", "3000")):
+            app.key(key)
+        self.assertEqual((app.query, app.matches()[0].name), ("localhost:3000", "dev-server"))
+        app.key("esc")
+        for key in ("o", *"node", ",", ("paste", "bash")):
+            app.key(key)
+        self.assertEqual(query(), ("only", "node,bash"))
+        app.key("esc")
+        self.pick(app, "dev-server")
+        app.key("x")
+        app.asked_at -= 1
+        app.key(("paste", "y\ny\n"))                        # Not an answer
+        self.assertEqual((app.mode, app.closing), ("confirm", {}))
+
+    def test_editing_what_is_typed(self):
+        app = self.app()
+        for mode in "/o":
+            app.key(mode)
+            app.query = "~/src/web app"
+            for want in ("~/src/web ", "~/src/", "~/", "", ""):
+                app.key("word")
+                self.assertEqual(app.query, want)
+            app.key("a")
+            app.key("wipe")
+            self.assertEqual(app.query, "")
+            app.query = "x" * 55 + "끝"
+            for cols in (40, 80):                           # The end stays in sight
+                app.resize(cols, 24)
+                self.assertIn("끝▏", "".join(c[0] for line in app.draw().cells for c in line))
+            app.key("esc")
+
+    def test_keys_in_the_list_of_ended_programs(self):
+        """They are about the row pointed at, not the fish picked before the list was opened."""
+        app = self.app()
+        before = self.pick(app, "Notes")
+        server = next(p for p in app.everyone() if p.name == "dev-server")
+        gone = proc(99999, "gone", start=time.time() - 100)
+        now = time.time()
+        app.diary = Diary(501)
+        app.diary.update([server, gone], now - 50, set())
+        app.diary.opened = server.start
+        app.diary.update([server], now, set())
+        rows = [e.proc.name for e in app.diary.rows()]
+        self.assertEqual(set(rows), {"dev-server", "gone"})
+        for key in "sfbp":
+            app.key("d")
+            app.cursor = rows.index("gone")
+            app.key(key)
+            self.assertEqual((app.mode, app.message, app.slowed, app.world.bells), ("diary", "이미 끝난 프로세스예요", {}, set()))
+            app.key("esc")
+        app.key("d")
+        app.cursor = rows.index("gone")
+        app.key("x")                                        # Nothing to kill there, so the whole list
+        self.assertEqual(app.mode, "net")
+        app.key("esc")
+        app.selected = before
+        app.key("d")
+        app.cursor = rows.index("dev-server")
+        app.key("x")
+        self.assertEqual((app.mode, app.target.name), ("confirm", "dev-server"))
+
     def test_diary(self):
         d = Diary(501)
         old, job, blink = proc(5, "old", start=10.0), proc(6, "job", start=1001.0, cpu=90), proc(7, "blink", start=1001.0)
@@ -1468,5 +1540,7 @@ class Keys(unittest.TestCase):
         self.assertEqual(parse_keys("\x1b[<0;5;7M\x1b[<0;5;7m"), ([("click", 4, 6)], ""))
         self.assertEqual(parse_keys("a\x1b["), (["a"], "\x1b["))
         self.assertEqual(parse_keys("\x1b", final=True), (["esc"], ""))
-        self.assertEqual(parse_keys("\x1b[200~xy\x1b[201~n"), (["n"], ""))        # Pasting doesn't catch anything
+        self.assertEqual(parse_keys("\x1b[200~xy\x1b[201~n"), ([("paste", "xy"), "n"], ""))        # Pasting doesn't press any keys
+        self.assertEqual(parse_keys("\x1bb\x1bf\x1b\x7f\x17\x15"), (["left", "right", "word", "word", "wipe"], ""))          # Option on the Mac's Terminal
+        self.assertEqual(parse_keys("\x1bq"), (["esc", "q"], ""))
         self.assertEqual(parse_keys("\x1b[200~xy")[0], [])

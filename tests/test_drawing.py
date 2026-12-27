@@ -656,6 +656,7 @@ class Living(unittest.TestCase):
             row = next(text for cells in app.draw().cells if "backend" in (text := "".join(c for c, _ in cells)) and "❯" in text)
             self.assertIn("· web", row)
             self.assertEqual(":3000" in row, bool(ports))
+            self.assertEqual(app.meant("localhost:3000"), [whale])                # So bowltop 3000 goes to it, in a pipe too
         self.assertIn("컨테이너 3개도 같이 멈춰요", app.warning([whale]))
         self.assertEqual(app.search("5432"), [])                 # Only inside the container, so nothing here is reached by it
 

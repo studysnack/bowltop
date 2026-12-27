@@ -19,7 +19,7 @@ from .diary import CAUGHT, LONG, WORTH, Diary
 from .guide import Guide
 from .install import bar, line, renew, udp
 from .lang import LANGS, MAC, WINDOWS, also, tr
-from .only import Offer, Only, Run, Tree, Want, homely, number, offers, parse, tidy
+from .only import ADDRESS, Offer, Only, Run, Tree, Want, homely, number, offers, parse, tidy
 from .procs import (AWAKE, HOME, LONG_ARGS, MIC, NAP, ORPHAN, SHELLS, SOUND, STATES, STOPPED, ZOMBIE, DemoSource, Proc, RealSource, Sampler,
                    clean, descendants, leader_of, says)
 from .tape import Past, Tape, busiest
@@ -31,6 +31,7 @@ INK, BOLD, HOT = "", "1", "1;" + ACCENT
 JAMO = dict(zip("ㅂㅌㅛㅜㅗㅓㅏㅣㄹㅔㅇㄴㅎㅠㅡㅊㅍㅈㄱㅐㅅ", "qxynhjklfpdsgbmcvwrot"))        # So keys work with the Korean keyboard on
 PRESS = {"Tab": "tab", "Enter": "enter", "Esc": "esc", tr("Space"): " "}        # Key names as written in the hints. Single characters stay as they are
 MIN_COLS, MIN_ROWS = 40, 12        # Any smaller than this, and the text goes away and only fish are shown
+TYPED = 60           # The longest text to look for
 REST = 20            # An AI quiet for this long (seconds) is taken to have finished its work
 AWAY_FPS = 8         # While another window is in front. Processes are read half as often too
 CROWDS = 0.25, 0.4, 0.65, 1.0, 1.4, 2.0      # How many fish + and - choose. 1 is what suits the window size
@@ -72,6 +73,7 @@ def took(seconds: float) -> str:
 
 PAGES = {"5": "pageup", "6": "pagedown"}
 KEYS = {"A": "up", "B": "down", "C": "right", "D": "left", "Z": "backtab", "I": "here", "O": "away"}
+ALTS = {"b": "left", "f": "right", "\x7f": "word", "\b": "word"}      # Option with an arrow or Backspace, as the Mac's Terminal sends them. Read as Esc, they would close the panel
 SEQUENCE = re.compile(r"\x1b(?:\[(<?[\d;]*)([A-Za-z~])|O([A-Z]))")
 ASK = "\x1b]11;?\a"                                          # What color is the background?
 TOLD = re.compile(r"\x1b\](?:11;rgba?:([\da-fA-F]+)/([\da-fA-F]+)/([\da-fA-F]+)[/\da-fA-F]*|1\d*;[^\x07\x1b]*)(?:\x07|\x1b\\)")
@@ -82,10 +84,11 @@ def parse_keys(data: str, final: bool = False) -> tuple[list, str]:
     """Turns incoming characters into a list of keys. An unfinished control sequence is left as the second value."""
     events: list = []
     while data:
-        if data.startswith("\x1b[200~"):                    # Pasted text is thrown away whole
+        if data.startswith("\x1b[200~"):                    # Pasted text stays in one piece, so its letters never count as keys
             end = data.find("\x1b[201~")
             if end < 0:
                 return events, "" if final else data
+            events.append(("paste", data[6:end]))
             data = data[end + 6:]
             continue
         if data[0] == "\x1b":
@@ -116,11 +119,15 @@ def parse_keys(data: str, final: bool = False) -> tuple[list, str]:
                     return events, data
                 events.append("esc")
                 return events, ""
+            if data[1] in ALTS:
+                events.append(ALTS[data[1]])
+                data = data[2:]
+                continue
             events.append("esc")
             data = data[1:]
             continue
         c, data = data[0], data[1:]
-        events.append({"\t": "tab", "\r": "enter", "\n": "enter", "\x7f": "back", "\b": "back"}.get(c, c))
+        events.append({"\t": "tab", "\r": "enter", "\n": "enter", "\x7f": "back", "\b": "back", "\x17": "word", "\x15": "wipe"}.get(c, c))
     return events, ""
 
 
@@ -507,8 +514,6 @@ class App:
         found = self.offers(self.query)
         if event == "esc":
             self.mode = "watch"
-        elif event == "back":
-            self.query, self.cursor = self.query[:-1], 0
         elif event in ("up", "backtab"):
             self.cursor = max(0, self.cursor - 1)
         elif event in ("down", "tab"):
@@ -522,8 +527,8 @@ class App:
                 if len(self.only.tops) == 1:                     # If there is only one, select it, so it can be killed or slowed right away
                     self.selected = next(iter(self.only.tops))
                     self.world.update(self.world.sample, {self.selected})
-        elif len(event) == 1 and event.isprintable() and len(self.query) < 60:
-            self.query, self.cursor = self.query + event, 0
+        else:
+            self.typing(event)
 
     def tick(self, dt: float) -> None:
         self.world.step(dt, self.paused)
@@ -569,6 +574,8 @@ class App:
         if self.saver:
             self.quit = True
             return
+        if isinstance(event, tuple) and event[0] == "paste":
+            return self.paste(event[1])
         if event in ("wheelup", "wheeldown", "pageup", "pagedown"):        # Only in lists. Brushing past the aquarium does nothing
             if self.strip or self.bare or self.mode not in ("net", "why", "tree", "search", "only", "diary"):
                 return
@@ -704,12 +711,39 @@ class App:
             else:
                 self.select(self.world.toward(now, dx, dy) or now)
 
+    def paste(self, text: str) -> None:
+        """Pasted text is something to find, wherever it is pasted. It is never read as keys."""
+        text = "".join(filter(str.isprintable, next((row for row in text.splitlines() if row.strip()), ""))).strip()
+        if number(text) is None and (address := ADDRESS.search(text.casefold())):            # A whole row that a server printed
+            text = address[0]
+        if not text or self.strip or self.bare or self.mode not in ("watch", "search", "only"):
+            return
+        if self.mode == "watch":
+            self.mode, self.query = "search", ""
+        self.query, self.cursor = (self.query + text)[:TYPED], 0
+
+    def typing(self, event: str) -> None:
+        """The keys that change what is typed, the same in every panel with a text field."""
+        query = (self.query[:-1] if event == "back" else re.sub(r"[^\s,/]*[\s,/]*$", "", self.query, count=1) if event == "word" else "" if event == "wipe"
+                 else self.query + event if len(event) == 1 and event.isprintable() and len(self.query) < TYPED else None)
+        if query is not None:
+            self.query, self.cursor = query, 0
+
+    def entry(self, head: str) -> str:
+        """What is typed, as far as there is room for it. The end stays in sight, because that is where one types."""
+        text, room = self.query, self.cols - 5 - width(head)
+        if width(text) > room:
+            while width(text) > room - 1:
+                text = text[1:]
+            text = "…" + text
+        return text
+
     def pass_on(self, event: str, on: Proc | None = None) -> None:
         """A key the open panel doesn't use. Other features work without closing the panel first. on is what the panel points at."""
         if event not in ANYWHERE:
             return
         mode, self.mode = self.mode, "watch"
-        if on and event in "sfbcpot":
+        if on and event in "sfbcpotx":
             self.show(on)
         self.key(event)
         if event in "nm+=-_ " and self.mode == "watch":          # Keys that only change the view leave the panel open
@@ -860,7 +894,11 @@ class App:
             self.show(e.proc)
         elif event not in ANYWHERE or event == "d":              # Any other key closes it
             self.mode = "watch"
+        elif e and e.end and event in "sfbp":                    # Not to the fish picked earlier, which isn't what the row says
+            self.say(tr("This process has already ended"))
         else:
+            if e and e.end and event == "x":                     # From the list
+                self.selected = None
             self.pass_on(event, e.proc if e and not e.end else None)
 
     def berth(self, p: Proc, kin: bool = False) -> str:
@@ -1132,17 +1170,22 @@ class App:
 
     def seek(self, text: str) -> None:
         """Starts with something to find, as in bowltop 3000."""
-        text = tidy(text.replace("\\", "/") if WINDOWS else text)[:60]                                   # The shell has already turned ~ into the whole path
+        text = tidy(text.replace("\\", "/") if WINDOWS else text)[:TYPED]                                   # The shell has already turned ~ into the whole path
         self.mode, self.query, self.cursor, self.sought = "search", text, 0, text
 
     def found(self) -> None:
         """Goes straight to it if there is only one it can be. Otherwise the list stays open to pick from."""
-        hits = exact(self.sought, self.matches(), self.everyone())
+        hits = self.meant(self.sought)
         if hits:
             self.sought = ""
         if len(hits) == 1 and not self.strip:
             self.mode = "watch"
             self.show(hits[0])
+
+    def meant(self, q: str) -> list[Proc]:
+        """What was asked for on the command line. On Linux the port of a container belongs to root, so nobody seems to have it, but Docker told us."""
+        found = self.search(typed(q))
+        return exact(q, found, self.everyone()) or [p for p in found if p.virtual and number(q) is not None and self.packed(typed(q))][:1]
 
     def matches(self) -> list[Proc]:
         return self.search(typed(self.query))
@@ -1221,8 +1264,6 @@ class App:
         found = self.matches() if self.query.strip() else self.topics()
         if event == "esc":
             self.mode = "watch"
-        elif event == "back":
-            self.query, self.cursor = self.query[:-1], 0
         elif event in ("up", "backtab"):
             self.cursor = max(0, self.cursor - 1)
         elif event in ("down", "tab"):
@@ -1234,8 +1275,8 @@ class App:
             if found:                                            # With nothing found it stays open, so what was typed can be fixed
                 self.mode = "watch"
                 self.show(found[min(self.cursor, len(found) - 1)])
-        elif len(event) == 1 and event.isprintable() and len(self.query) < 40:
-            self.query, self.cursor = self.query + event, 0
+        else:
+            self.typing(event)
 
     # ------------------------------------------------------------ Screen
 
@@ -1735,7 +1776,7 @@ class App:
         found = self.matches() if typed else self.topics()
         self.cursor = max(0, min(self.cursor, len(found) - 1))
         first = max(0, min(self.cursor - show + 1, len(found) - show))
-        lines: list = [[(tr("Find "), HOT), (self.query, INK), ("▏", ACCENT)] + ([] if self.query else [(tr("Type a name, port or PID, or pick one below"), FAINT)])]
+        lines: list = [[(tr("Find "), HOT), (self.entry(tr("Find ")), INK), ("▏", ACCENT)] + ([] if self.query else [(tr("Type a name, port or PID, or pick one below"), FAINT)])]
         room = min(72, self.cols - 6)
         for i, (word, ps) in enumerate(found[first:first + show] if not typed else [], first):
             on, seen = i == self.cursor, ", ".join(dict.fromkeys(p.title for p in ps))
@@ -1791,7 +1832,7 @@ class App:
         found = self.offers(self.query)
         self.cursor = max(0, min(self.cursor, len(found) - 1))
         first = max(0, min(self.cursor - show + 1, len(found) - show))
-        lines: list = [[(tr("Only "), HOT), (self.query, INK), ("▏", ACCENT)] + ([] if self.query else [(tr("name, folder, port, PID. Not running yet is fine. Commas for several"), FAINT)])]
+        lines: list = [[(tr("Only "), HOT), (self.entry(tr("Only ")), INK), ("▏", ACCENT)] + ([] if self.query else [(tr("name, folder, port, PID. Not running yet is fine. Commas for several"), FAINT)])]
         room = min(64, self.cols - 6)
         typed = bool(self.query.rpartition(",")[2].strip())
         for i, o in enumerate(found[first:first + show], first):
@@ -1935,7 +1976,7 @@ def listing(source, q: str) -> str:
     app = App(source, 80, 24)
     app.receive(source.sample())
     now, out = time.time(), []
-    for p in exact(q, app.search(typed(q)), app.everyone()):
+    for p in app.meant(q):
         name = p.title if p.app in p.title else f"{p.title} ({p.app})"
         if p.virtual and typed(q) not in name.casefold():
             name += "".join(f" · {box}" for box in app.packed(typed(q)))

@@ -20,6 +20,10 @@
 - A mistyped option gets a line or two that name it and suggest the right one, not the list of all options
 - Searching for a port no longer lists programs that only have the number in their command
 - Paste an address such as `localhost:3000` or `http://127.0.0.1:5173/` to find the server behind it
+- Pasting works in `/` and `o`, and on the aquarium itself, where it opens `/`. It used to be thrown away without a word. A whole row that a server printed will do: the address is picked out of it
+- `Ctrl+U` empties what was typed, and `Ctrl+W` or Option+Backspace takes away the last word. Option with an arrow key no longer counts as `Esc` in the Mac's Terminal
+- In the list of ended programs, `x`, `s`, `f` and `b` are about the row pointed at. They used to go to the fish picked before the list was opened
+- `bowl 3000` finds the container that has the port in a pipe too, as in `bowl 3000 | cat`, when Docker belongs to root
 - The question before closing a server shows its port, and "killing…" turns into "killed" once the program is gone
 - Searching for a container by its name or port says which one was found, as in `Docker · web`
 - Before Docker itself is closed, you are told that every container stops with it
