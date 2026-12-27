@@ -642,6 +642,23 @@ class Living(unittest.TestCase):
             homes.append(whale - late)
         self.assertGreater(homes[1], homes[0])
 
+    def test_port_of_a_container(self):
+        """Docker holds the ports of every container. Finding one said only "Docker", and killing that stops them all."""
+        body = [{"Names": ["/web"], "State": "running", "Ports": [{"PrivatePort": 80, "PublicPort": 3000, "Type": "tcp"}, {"IP": "::", "PrivatePort": 80, "PublicPort": 3000, "Type": "tcp"}]},
+                {"Names": ["/db"], "State": "running", "Ports": [{"PrivatePort": 5432, "Type": "tcp"}]}, {"Names": ["/mail"], "State": "running", "Ports": None}]
+        boxes = procs.parse_boxes(json.dumps(body).encode())
+        self.assertEqual((boxes, [box.ports for box in boxes]), ((("db", ""), ("mail", ""), ("web", "")), [(), (), (3000,)]))
+        app = App(DemoSource(), 80, 24, demo=True, seed=3)
+        for ports in ((1111, 2222, 3000), ()):                  # Linux doesn't tell whose port it is when Docker belongs to root
+            whale = replace(proc(6, "com.docker.backend", mb=150), ports=ports)
+            app.receive(Sample([whale, proc(7, "web-thing", mb=5)], 0, 0, boxes=boxes))
+            app.mode, app.query = "search", "3000"
+            row = next(text for cells in app.draw().cells if "backend" in (text := "".join(c for c, _ in cells)) and "❯" in text)
+            self.assertIn("· web", row)
+            self.assertEqual(":3000" in row, bool(ports))
+        self.assertIn("컨테이너 3개도 같이 멈춰요", app.warning([whale]))
+        self.assertEqual(app.search("5432"), [])                 # Only inside the container, so nothing here is reached by it
+
     def test_container_found_without_a_whale_in_view(self):
         """A small window may have no room for the whale. Finding its container brings it in."""
         app = App(DemoSource(), 60, 24, demo=True, seed=3)

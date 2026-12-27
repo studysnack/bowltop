@@ -953,6 +953,8 @@ class App:
         """What would be noticed right after killing: a call or music cuts off, or the computer can sleep again."""
         family = [q for p in procs for q in [p, *self.family(p.key)]]
         holds, bases = {hold for q in family for hold in q.holds}, list(dict.fromkeys(q.title for q in family if q.database))
+        if self.world.boxes and any(p.virtual for p in procs):
+            return tr("All its containers stop too ({count}). For just one, use docker stop", count=len(self.world.boxes))
         return (tr("{fit} is a database. Programs using it may fail", fit=fit(', '.join(bases), 24)) if bases else
                 tr("It's using the mic. A call or recording would be cut off") if MIC in holds else tr("It's playing sound right now") if SOUND in holds
                 else tr("It's keeping the computer awake. Without it the computer may sleep") if AWAKE in holds else "")
@@ -1160,6 +1162,11 @@ class App:
         """Whether the word says what this one is or does, rather than being somewhere in its name."""
         return bool(p.agent if q in also("ai") else p.trouble and says(q, STATES[p.trouble]) or self.measure(p, q)[0] or any(q in also(*HOLDS[hold][1]) for hold in p.holds))
 
+    def packed(self, q: str) -> list[str]:
+        """The containers this word finds, by a part of the name or by a port. Docker holds the ports of all of them, so the process alone says nothing."""
+        port = number(q)
+        return [box[0] for box in self.world.boxes if len(q) > 1 and q in box[0].casefold() or port is not None and port in getattr(box, "ports", ())]
+
     @per_sample
     def search(self, q: str) -> list[Proc]:
         if not q:
@@ -1173,7 +1180,7 @@ class App:
         whole = (home + q[1:] if q == "~" or q.startswith("~/") else q) or q
         found, porter = [], None
         places = {pid: tidy(place).casefold() for pid, place in self.places().items()} if long else {}
-        if len(q) > 1 and any(q in name.casefold() for name, _ in self.world.boxes):       # A whale can also be found by container name, even if a small window has no room for one now
+        if self.packed(q):                                       # A whale can also be found by container name, even if a small window has no room for one now
             porter = self.world.porter() or next((p.key for p in sorted(self.everyone(), key=lambda p: -p.rss) if p.virtual), None)
         for p in self.everyone():
             name, app = p.title.casefold(), p.app.casefold()
@@ -1732,15 +1739,14 @@ class App:
         for i, (word, ps) in enumerate(found[first:first + show] if not typed else [], first):
             on, seen = i == self.cursor, ", ".join(dict.fromkeys(p.title for p in ps))
             lines.append([self.pointer(on, i), (word + " " * (10 - width(word)), ACCENT if on else INK), (tr("{count:>3} fish  ", count=len(ps)) + fit(seen, room - 22), GRAY)])
-        rows = [(p, self.why(p)) for p in found[first:first + show]] if typed else []
+        rows, typed_in = [(p, self.why(p)) for p in found[first:first + show]] if typed else [], self.query.strip().casefold()
         most = max((width(why) for _, why in rows), default=0)
         for i, (p, why) in enumerate(rows, first):
-            right = " " * ((max(13, most) if most and room >= 60 else most) - width(why)) + why + (f"  CPU {p.cpu:>3.0f}%" if room >= 60 or self.query.strip().casefold() == "cpu" else "") + (f"  {size(p.mb):>7}" if room >= 48 or not most else "") + f"  {p.pid:>6}"
-            left = p.title if p.app in p.title else f"{p.title} ({p.app})"
-            q = self.query.strip().casefold()
+            right = " " * ((max(13, most) if most and room >= 60 else most) - width(why)) + why + (f"  CPU {p.cpu:>3.0f}%" if room >= 60 or typed_in == "cpu" else "") + (f"  {size(p.mb):>7}" if room >= 48 or not most else "") + f"  {p.pid:>6}"
+            left, q = p.title if p.app in p.title else f"{p.title} ({p.app})", typed_in
             if p.virtual and q not in left.casefold():           # It is here because of a container on its back, so say which
-                left += "".join(f" · {name}" for name, _ in self.world.boxes if q in name.casefold())
-            ports = "".join(f" :{port}" for port in p.ports[:2 if room >= 60 else 1])         # A long name is shortened, never its port
+                left += "".join(f" · {name}" for name in self.packed(q))
+            ports = "".join(f" :{port}" for port in sorted(p.ports, key=lambda port: port != number(q))[:2 if room >= 60 else 1])         # The one asked for first. A long name is shortened, never its port
             left = fit(left, room - width(right) - width(ports) - 1) + ports
             on = i == self.cursor
             lines.append([self.pointer(on, i), (left + " " * (room - width(right) - width(left)), ACCENT if on else INK), (right, ACCENT if on else GRAY)])
@@ -1930,6 +1936,8 @@ def listing(source, q: str) -> str:
     now, out = time.time(), []
     for p in exact(q, app.search(typed(q)), app.everyone()):
         name = p.title if p.app in p.title else f"{p.title} ({p.app})"
+        if p.virtual and typed(q) not in name.casefold():
+            name += "".join(f" · {box}" for box in app.packed(typed(q)))
         facts = name + "".join(f" :{port}" for port in p.ports), size(p.mb), ago(now - p.start), tidy(source.folder(p)) if not p.bundled else ""
         out.append(f"{p.pid:>7}  " + clean("  ".join(filter(None, facts))))
     return "\n".join(out)

@@ -142,6 +142,7 @@
     "Copied: {recipe}": "Copied: {recipe}",
     "idle on port {port}": "idle on port {port}",
     "busy nonstop": "busy nonstop",
+    "All its containers stop too ({count}). For just one, use docker stop": "All its containers stop too ({count}). For just one, use docker stop",
     "{fit} is a database. Programs using it may fail": "{fit} is a database. Programs using it may fail",
     "It's using the mic. A call or recording would be cut off": "It's using the mic. A call or recording would be cut off",
     "It's playing sound right now": "It's playing sound right now",

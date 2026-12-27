@@ -315,13 +315,19 @@ def docks() -> list[str]:
     return [os.path.expanduser(p) for p in (os.environ.get("XDG_RUNTIME_DIR", "/run") + "/docker.sock", "~/.docker/run/docker.sock", "~/.orbstack/run/docker.sock", "~/.colima/default/docker.sock", "/var/run/docker.sock")]
 
 
+class Box(tuple):
+    """(name, state) of a container. It also knows by which ports of this computer it is reached."""
+    ports: tuple = ()
+
+
 def parse_boxes(body: bytes) -> tuple:
     """(name, state) of running containers. The state is "", PAUSED, SICK or LOOPING."""
     out = []
     for box in json.loads(body):
         name = clean(((box.get("Names") or [""])[0]).lstrip("/") or str(box.get("Image", "?")))
         state, status = box.get("State", ""), box.get("Status", "")
-        out.append((name, PAUSED if state == "paused" else LOOPING if state == "restarting" else SICK if "(unhealthy)" in status else ""))
+        out.append(Box((name, PAUSED if state == "paused" else LOOPING if state == "restarting" else SICK if "(unhealthy)" in status else "")))
+        out[-1].ports = tuple(sorted({port for way in box.get("Ports") or () if isinstance(port := way.get("PublicPort"), int)}))
     return tuple(sorted(out))
 
 

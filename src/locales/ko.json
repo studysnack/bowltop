@@ -142,6 +142,7 @@
     "Copied: {recipe}": "복사했어요: {recipe}",
     "idle on port {port}": "포트 {port} 연 채 쉬는 중",
     "busy nonstop": "계속 바쁨",
+    "All its containers stop too ({count}). For just one, use docker stop": "컨테이너 {count}개도 같이 멈춰요. 하나만 멈추려면 docker stop을 쓰세요",
     "{fit} is a database. Programs using it may fail": "{fit}: 데이터베이스예요. 쓰던 프로그램에 오류가 날 수 있어요",
     "It's using the mic. A call or recording would be cut off": "지금 마이크를 쓰는 중이에요. 통화나 녹음이 끊겨요",
     "It's playing sound right now": "지금 소리를 내는 중이에요",

@@ -16,7 +16,8 @@
 - Searching for a port no longer lists programs that only have the number in their command
 - Paste an address such as `localhost:3000` or `http://127.0.0.1:5173/` to find the server behind it
 - The question before closing a server shows its port, and "killing…" turns into "killed" once the program is gone
-- Searching for a container by name says which one was found, as in `Docker · web`
+- Searching for a container by its name or port says which one was found, as in `Docker · web`
+- Before Docker itself is closed, you are told that every container stops with it
 - A long message continues on the next row in place of losing its end
 - When something you slowed down ends before its children, quitting still tells you how to bring them back to full speed
 
