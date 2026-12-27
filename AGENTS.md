@@ -74,6 +74,7 @@ Calling `RealSource()` gives the right one of `mac.py`, `linux.py` and `windows.
 - **Never kill a real program while testing.** When mashing keys or testing kill, always start with `--demo`. Tests that really kill something only touch processes they started themselves.
 - Don't commit or push until the user asks for it.
 - Always ask before killing, with "don't kill" as the default. System processes, other users' processes and the terminal the aquarium runs in can't be killed (`RealSource.protected`). The PID and start time are checked again right before sending.
+- What counts as a server left behind is in two places as well: `mark_orphans` and `forgotten` in Python, `Meter.forgotten` in `bar.swift`. Change both.
 - The Mac's protected list is in two places, `procs.py` and `bar/bar.swift`. On Linux and Windows it is `DESKTOP` and `CORE`. A test checks that they match.
 - While testing, don't open terminal windows, capture the screen or make sounds. To see the screen, draw it with `tools/shot.py`.
 - `--line` changes the settings of an AI, such as `~/.claude/settings.json`. Users turn it on themselves, so don't turn it on for testing. `--claude` is the old name of `--line claude`.

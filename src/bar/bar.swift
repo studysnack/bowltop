@@ -81,8 +81,15 @@ struct App { let name: String, uid: UInt32; var cpu = 0.0, mb = 0.0, pids: [Int3
 
 func guarded(_ path: String) -> Bool { systemPaths.contains { path.hasPrefix($0) } || path.hasPrefix("/System/") && !path.contains("/Applications/") }
 
+func bundled(_ path: String) -> Bool { path.contains(".app/") && !path.contains("/Python.app/") }
+
 /// One measurement. Made in the background and handed to the main thread whole, so nothing is read while it is being written.
-struct Look { var apps: [App] = [], cpu = 0.0, used = 0.0 }
+struct Look { var apps: [App] = [], cpu = 0.0, used = 0.0, left: [Left] = [] }
+
+/// A server whose starter is gone. pid is what to close: npm goes on without a port of its own, and the one under it has it.
+struct Left { let pid: Int32, born: UInt64, name: String, port: Int, folder: String
+    var key: String { "\(pid)/\(born)" }
+}
 
 func run(_ path: String, _ args: [String]) -> (Int32, String) {
     let p = Process(), pipe = Pipe()
@@ -146,12 +153,37 @@ func footprint(_ pid: Int32) -> Double? {
     return failed == 0 ? Double(info.ri_phys_footprint) / 1_048_576 : nil
 }
 
-/// When it started, in microseconds. A number used again belongs to one that started later.
-func born(_ pid: Int32) -> UInt64 {
+func about(_ pid: Int32) -> proc_bsdinfo? {
     var info = proc_bsdinfo()
     let size = Int32(MemoryLayout<proc_bsdinfo>.size)
-    return proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size ? info.pbi_start_tvsec * 1_000_000 + info.pbi_start_tvusec : 0
+    return proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size ? info : nil
 }
+
+/// The lowest port it listens on. Leaves out the ones the system hands out by itself, as Proc.server in procs.py does.
+func port(_ pid: Int32) -> Int? {
+    let one = MemoryLayout<proc_fdinfo>.stride, room = proc_pidinfo(pid, PROC_PIDLISTFDS, 0, nil, 0)
+    if room <= 0 { return nil }
+    var fds = [proc_fdinfo](repeating: proc_fdinfo(), count: Int(room) / one + 8)
+    let got = proc_pidinfo(pid, PROC_PIDLISTFDS, 0, &fds, Int32(fds.count * one)), size = Int32(MemoryLayout<socket_fdinfo>.size)
+    return fds.prefix(max(0, Int(got)) / one).compactMap { fd -> Int? in
+        var s = socket_fdinfo()
+        guard fd.proc_fdtype == UInt32(PROX_FDTYPE_SOCKET), proc_pidfdinfo(pid, fd.proc_fd, PROC_PIDFDSOCKETINFO, &s, size) == size,
+              s.psi.soi_kind == Int32(SOCKINFO_TCP), s.psi.soi_proto.pri_tcp.tcpsi_state == Int32(TSI_S_LISTEN) else { return nil }
+        return Int(UInt16(truncatingIfNeeded: s.psi.soi_proto.pri_tcp.tcpsi_ini.insi_lport).byteSwapped)
+    }.min().flatMap { $0 < 49152 ? $0 : nil }
+}
+
+/// The folder it runs in, with ~ for home. Empty if there is nothing to tell.
+func folder(_ pid: Int32) -> String {
+    var info = proc_vnodepathinfo()
+    let size = Int32(MemoryLayout<proc_vnodepathinfo>.size)
+    guard proc_pidinfo(pid, PROC_PIDVNODEPATHINFO, 0, &info, size) == size else { return "" }
+    let path = withUnsafeBytes(of: &info.pvi_cdir.vip_path) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+    return path == "/" ? "" : (path as NSString).abbreviatingWithTildeInPath
+}
+
+/// When it started, in microseconds. A number used again belongs to one that started later.
+func born(_ pid: Int32) -> UInt64 { about(pid).map { $0.pbi_start_tvsec * 1_000_000 + $0.pbi_start_tvusec } ?? 0 }
 
 final class Meter {
     private var scripts: [Int32: (String, String)] = [:]      // For each process (path, script name)
@@ -191,7 +223,44 @@ final class Meter {
         before = Dictionary(procs.map { ($0.pid, ($0.spent, $0.path)) }, uniquingKeysWith: { a, _ in a })
         at = now
         whole()
-        return Look(apps: found.values.sorted { ($0.cpu, $0.mb) > ($1.cpu, $1.mb) }, cpu: cpu, used: used)
+        return Look(apps: found.values.sorted { ($0.cpu, $0.mb) > ($1.cpu, $1.mb) }, cpu: cpu, used: used, left: forgotten(procs))
+    }
+
+    private var cared: [String: Bool] = [:]                    // Whether launchd looks after it. It doesn't change, so each is asked about once
+
+    /// Servers left behind. The rules are those of mark_orphans in procs.py. launchd is asked last, and only about one with a port.
+    private func forgotten(_ procs: [Proc]) -> [Left] {
+        let alive = Set(procs.map(\.pid)), under = Dictionary(grouping: procs, by: \.ppid)
+        var out: [Left] = [], new: [String: Bool] = [:]
+        for p in procs where p.ppid == 1 && p.uid == getuid() && p.pid != getpid() && !guarded(p.path) && !systemNames.contains(title(p.path)) && !bundled(p.path) {
+            guard let i = about(p.pid), i.pbi_status != UInt32(SZOMB), i.pbi_flags & UInt32(PROC_FLAG_SLEADER) == 0,
+                  i.pbi_pgid == UInt32(p.pid) || !alive.contains(Int32(bitPattern: i.pbi_pgid)),
+                  !(i.pbi_flags & UInt32(PROC_FLAG_CONTROLT) != 0 && shells.contains(title(p.path))) else { continue }
+            var family = [p], at = 0
+            while at < family.count { family += (under[family[at].pid] ?? []).filter { q in !family.contains { $0.pid == q.pid } }; at += 1 }
+            guard let (server, port) = family.lazy.filter({ !bundled($0.path) }).compactMap({ q in port(q.pid).map { (q, $0) } }).first else { continue }
+            let known = scripts[server.pid]?.1 ?? "", one = Left(pid: p.pid, born: i.pbi_start_tvsec * 1_000_000 + i.pbi_start_tvusec, name: known.isEmpty ? title(server.path) : known, port: port, folder: folder(server.pid))
+            if new[one.key] == nil { new[one.key] = cared[one.key] ?? looksAfter(p.pid) }
+            if new[one.key] == false { out.append(one) }
+        }
+        cared = new
+        return out.sorted { $0.port < $1.port }
+    }
+
+    /// nil if launchd didn't answer. Then it isn't called left behind, and is asked about again.
+    private func looksAfter(_ pid: Int32) -> Bool? {
+        let (code, said) = run("/bin/launchctl", ["list"])
+        return code == 0 && !said.isEmpty ? said.split(separator: "\n").contains { $0.hasPrefix("\(pid)\t") } : nil
+    }
+
+    /// Asks it to quit, or ends it at once. Checks again that it is the same one. Called on the same queue as sample.
+    func close(_ one: Left, force: Bool) {
+        guard let i = about(one.pid), i.pbi_uid == getuid(), one.born != 0, born(one.pid) == one.born else { return }
+        if force { kill(one.pid, SIGKILL); return }
+        let path = parse(run("/bin/ps", ["-wwo", "pid=,ppid=,uid=,rss=,time=,comm=", "-p", String(one.pid)]).1).first?.path ?? ""
+        if shells.contains(title(path)) { kill(one.pid, SIGHUP) }        // Shells pretend not to hear the quit signal
+        kill(one.pid, SIGTERM)
+        if i.pbi_status == UInt32(SSTOP) { kill(one.pid, SIGCONT) }      // Something stopped must be woken up to hear it
     }
 
     /// Excludes ones that ended and whose number went to another, and any the system needs that only share the name. Called on the same queue (work) as sample.
@@ -231,6 +300,13 @@ let words: [String: String] = {
 /// What to show, looked up by the English
 func tr(_ en: String) -> String { words[en].flatMap { $0.isEmpty ? nil : $0 } ?? en }
 
+func ago(_ born: UInt64) -> String {
+    let s = max(0, Int(Date().timeIntervalSince1970) - Int(born / 1_000_000))
+    if s < 60 { return String(format: tr("%ds"), s) }
+    if s < 3600 { return String(format: tr("%dm"), s / 60) }
+    return s < 86400 ? String(format: tr("%dh %dm"), s / 3600, s % 3600 / 60) : String(format: tr("%dd %dh"), s / 86400, s % 86400 / 3600)
+}
+
 func memory(_ mb: Double) -> String { mb >= 1000 ? String(format: "%.1fGB", mb / 1024) : String(format: "%.0fMB", mb) }
 
 // Aquarium --------------------------------------------------------------------
@@ -238,7 +314,7 @@ struct Swimmer { var key: String, cpu = 0.0, size = 0, x = 0.0, left = false, la
 
 final class Tank {
     static let wide = 38, tall = 18
-    var fish: [Swimmer] = [], level = 0.6, time = 0.0
+    var fish: [Swimmer] = [], level = 0.6, time = 0.0, light = false        // The light means a server was left behind
 
     /// The three apps using most. Fish already there keep their places.
     func stock(_ apps: [App], level: Double) {
@@ -270,7 +346,7 @@ final class Tank {
 
     /// If this is the same, so is the picture.
     func look(dark: Bool) -> String {
-        "\(dark) \(wave) \(Int(level * 40)) " + fish.map { "\(Int($0.x)),\($0.lane),\($0.size),\($0.left),\(Int($0.beat * 2) % 2),\(Int($0.cpu / 5))" }.joined(separator: " ")
+        "\(dark) \(light) \(wave) \(Int(level * 40)) " + fish.map { "\(Int($0.x)),\($0.lane),\($0.size),\($0.left),\(Int($0.beat * 2) % 2),\(Int($0.cpu / 5))" }.joined(separator: " ")
     }
 
     func picture(dark: Bool, scale: Int = 2) -> NSImage {
@@ -293,6 +369,7 @@ final class Tank {
             draw(pad, fish: f.size, x: 2 + Int(f.x), y: max(top + 1, y), left: f.left, wag: Int(f.beat * 2) % 2 == 0, ink: heat(f.cpu, dark: dark), around: deepWater, top: top + 1)
         }
         if fish.isEmpty { draw(pad, fish: 0, x: 15, y: low - 4, left: false, wag: false, ink: dark ? Ink(0x6B7884) : Ink(0x6B7884)) }
+        if light { pad.dot(w - 5, 0, dark ? Ink(0xF2C14E) : Ink(0xC98A00), 3, 3) }
         return pad.image
     }
 }
@@ -304,6 +381,7 @@ final class Bar: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let item = NSStatusBar.system.statusItem(withLength: CGFloat(Tank.wide + 8)), meter = Meter(), tank = Tank(), menu = NSMenu()
     var look = Look()                                          // The last measurement. Only the main thread touches it
     let work = DispatchQueue(label: "measure", qos: .utility)
+    var asked: Set<String> = []                                // Asked to quit. If still here, the next time is by force
     var slowed: Set<String> = [], asleep = false, open = false, measured = 0.0, busy = false, shown = "", timer: Timer?
 
     func applicationDidFinishLaunching(_: Notification) {
@@ -347,9 +425,16 @@ final class Bar: NSObject, NSApplicationDelegate, NSMenuDelegate {
             DispatchQueue.main.async { [self] in
                 busy = false; look = now
                 tank.stock(look.apps, level: look.used / meter.total)
+                show()
                 if open { fill() }
             }
         }
+    }
+
+    func show() {
+        tank.light = !look.left.isEmpty
+        asked.formIntersection(look.left.map(\.key))
+        item.button?.toolTip = look.left.first.map { "\($0.name) :\($0.port) " + (look.left.count > 1 ? String(format: tr("and %d more left behind"), look.left.count - 1) : tr("was left behind")) }
     }
 
     func menuWillOpen(_: NSMenu) { open = true; fill(); measure() }
@@ -384,6 +469,11 @@ final class Bar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         _ = add(String(format: tr("CPU %.0f%%   RAM %.0f/%.0fGB"), look.cpu, look.used / 1_073_741_824, meter.total / 1_073_741_824))
         for r in meter.reasons(cpu: look.cpu) { _ = add("● " + r) }
+        if !look.left.isEmpty {
+            want.append(.separator())
+            _ = add(tr("Left behind"))
+            for one in look.left.prefix(6) { add("\(one.name.count > 28 ? one.name.prefix(27) + "…" : Substring(one.name)) :\(one.port)", on: true).submenu = choices(one) }
+        }
         want.append(.separator())
         for a in look.apps.prefix(7) {
             let i = add(a.name, on: true)
@@ -412,6 +502,42 @@ final class Bar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         } else {
             menu.removeAllItems()
             want.forEach(menu.addItem)
+        }
+    }
+
+    /// Asks once more before killing, and the first answer is not to.
+    func choices(_ one: Left) -> NSMenu {
+        let force = asked.contains(one.key)
+        func menu(_ rows: [(String, Selector?)]) -> NSMenu {
+            let m = NSMenu()
+            m.autoenablesItems = false
+            for (title, action) in rows {
+                let i = title.isEmpty ? NSMenuItem.separator() : NSMenuItem(title: title, action: action, keyEquivalent: "")
+                i.target = self; i.representedObject = one; i.isEnabled = action != nil
+                m.addItem(i)
+            }
+            return m
+        }
+        let out = menu([(one.folder, nil)].filter { !$0.0.isEmpty } + [(String(format: tr("Running for %@"), ago(one.born)), nil), ("", nil), (tr("Open in the browser"), #selector(browse(_:))), (force ? tr("Force kill") : tr("Kill"), nil)])
+        out.items.last?.isEnabled = true
+        out.items.last?.submenu = menu([(tr("Unsaved work may be lost"), nil), (tr("Don't kill"), #selector(leave)), (tr("Kill it"), #selector(end(_:)))])
+        return out
+    }
+
+    @objc func leave() {}
+
+    @objc func browse(_ sender: NSMenuItem) {
+        if let one = sender.representedObject as? Left, let url = URL(string: "http://localhost:\(one.port)") { NSWorkspace.shared.open(url) }
+    }
+
+    @objc func end(_ sender: NSMenuItem) {
+        guard let one = sender.representedObject as? Left else { return }
+        let force = asked.contains(one.key)
+        asked.insert(one.key)
+        work.async { [self] in
+            meter.close(one, force: force)
+            Thread.sleep(forTimeInterval: 0.5)                 // Give it a moment before looking again
+            DispatchQueue.main.async { self.measure() }
         }
     }
 
@@ -462,7 +588,7 @@ if args.first == "--once" {                                  // Text only
         sheet.fill(CGRect(x: 0, y: (1 - row) * (Tank.tall + 6) * s, width: sheet.width, height: (Tank.tall + 6) * s))
         for (k, c) in cases.enumerated() {
             let tank = Tank()
-            tank.stock(c.0, level: c.1)
+            tank.stock(c.0, level: c.1); tank.light = k == 2
             for _ in 0..<9 { tank.step(0.16) }
             var box = CGRect(x: 0, y: 0, width: Tank.wide, height: Tank.tall)
             let picture = tank.picture(dark: dark, scale: s).cgImage(forProposedRect: &box, context: nil, hints: nil)!
@@ -478,7 +604,8 @@ if args.first == "--once" {                                  // Text only
         bar.open = round == 1
         bar.fill()
     }
-    for i in bar.menu.items { print(i.isSeparatorItem ? "---" : (i.attributedTitle?.string ?? i.title) + (i.submenu.map { " > " + $0.items.map(\.title).joined(separator: " / ") } ?? "") + (i.isEnabled ? "" : tr(" (text only)"))) }
+    func says(_ m: NSMenu) -> String { m.items.map { $0.title + ($0.submenu.map { " (" + says($0) + ")" } ?? "") }.joined(separator: " / ") }
+    for i in bar.menu.items { print(i.isSeparatorItem ? "---" : (i.attributedTitle?.string ?? i.title) + (i.submenu.map { " > " + says($0) } ?? "") + (i.isEnabled ? "" : tr(" (text only)"))) }
 } else {
     let app = NSApplication.shared, bar = Bar()
     app.setActivationPolicy(.accessory)
