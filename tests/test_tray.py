@@ -78,6 +78,12 @@ class Menu(unittest.TestCase):
         self.assertNotIn(tr("Left behind"), [row.text for row in self.tray.rows()])
         self.assertFalse(self.tray.tank.light)
 
+    def test_a_long_name_does_not_make_the_menu_wide(self):
+        self.source.procs = [replace(proc(10, "x" * 200), orphan=True, uid=self.source.uid, ports=(5173,))]
+        self.tray.measure()
+        self.assertLess(max(len(row.text) for row in flat(self.tray.rows())), 60)
+        self.assertLess(len(self.tray.tip()), 80)
+
     def test_what_holds_the_port_may_be_a_child(self):
         npm = replace(proc(10, "npm"), orphan=True, uid=501)
         node = replace(proc(11, "node"), ppid=10, ports=(5173,), uid=501)

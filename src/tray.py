@@ -132,6 +132,11 @@ class Group:
         return [p for p in self.procs if p.ppid not in pids]
 
 
+def named(server: Proc) -> str:
+    """As in "node :3000". Kept short, because a menu grows as wide as its longest row."""
+    return f"{server.title if len(server.title) <= 28 else server.title[:27] + '…'} :{server.ports[0]}"
+
+
 def groups(procs: list[Proc]) -> list[Group]:
     """The busiest first."""
     found: dict[tuple, Group] = {}
@@ -216,7 +221,7 @@ class Tray:
         if self.left:
             _, server = self.left[0]
             more = len(self.left) - 1
-            return f"bowltop · {server.title} :{server.ports[0]} " + (tr("and {count} more left behind", count=more) if more else tr("was left behind"))
+            return f"bowltop · {named(server)} " + (tr("and {count} more left behind", count=more) if more else tr("was left behind"))
         return f"bowltop · CPU {self.sample.cpu:.0f}%" + (f" · {self.tank.name}" if self.tank.name else "")
 
     def rows(self) -> list[Row]:
@@ -232,7 +237,7 @@ class Tray:
                 place, now = self.places.get(server.key, ""), time.time()
                 facts = [Row(place)] * bool(place not in ("", "/")) + [Row(tr("Running for {time}", time=ago(now - root.start)))]
                 facts += [Row(tr("Asked to quit, but it's still running"))] * (root.key in self.asked)
-                out.append(Row(f"{server.title} :{server.ports[0]}", kids=[*facts, Row(), Row(tr("Open in the browser"), ("browse", server.ports[0]))] + self.closing([root])))
+                out.append(Row(named(server), kids=[*facts, Row(), Row(tr("Open in the browser"), ("browse", server.ports[0]))] + self.closing([root])))
         out.append(Row())
         for g in groups(sample.procs)[:6]:
             tops = g.tops
