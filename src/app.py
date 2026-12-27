@@ -1189,6 +1189,8 @@ class App:
                 rank = 2
             if rank is not None:
                 found.append((rank, -much if rank == 2 else 0, -p.rss, p.pid, p))
+        if not any(f[0] < 4 for f in found) and (load := says(q, "memory") and (lambda p: p.mb) or says(q, "cpu") and (lambda p: p.cpu)):       # Nothing is growing or has it in its name, so the heaviest
+            found = [(2, -load(p), -p.rss, p.pid, p) for p in sorted(self.everyone(), key=load)[-20:] if load(p) >= 1]
         if found and min(f[0] for f in found) < 0:               # Names containing "ai" or "db" only when there is no AI or database at all
             found = [f for f in found if f[0] < 0]
         if any(port in f[4].ports for f in found) or any(self.means(f[4], q) for f in found):              # "server" somewhere in the command of a shell says nothing when there are servers, nor does a port number
@@ -1730,14 +1732,16 @@ class App:
         for i, (word, ps) in enumerate(found[first:first + show] if not typed else [], first):
             on, seen = i == self.cursor, ", ".join(dict.fromkeys(p.title for p in ps))
             lines.append([self.pointer(on, i), (word + " " * (10 - width(word)), ACCENT if on else INK), (tr("{count:>3} fish  ", count=len(ps)) + fit(seen, room - 22), GRAY)])
-        for i, p in enumerate(found[first:first + show] if typed else [], first):
-            why = self.why(p)
-            right = " " * max(0, 13 - width(why)) + why + (f"  CPU {p.cpu:>3.0f}%" if room >= 60 else "") + f"  {size(p.mb):>7}  {p.pid:>6}"
+        rows = [(p, self.why(p)) for p in found[first:first + show]] if typed else []
+        most = max((width(why) for _, why in rows), default=0)
+        for i, (p, why) in enumerate(rows, first):
+            right = " " * ((max(13, most) if most and room >= 60 else most) - width(why)) + why + (f"  CPU {p.cpu:>3.0f}%" if room >= 60 or self.query.strip().casefold() == "cpu" else "") + (f"  {size(p.mb):>7}" if room >= 48 or not most else "") + f"  {p.pid:>6}"
             left = p.title if p.app in p.title else f"{p.title} ({p.app})"
             q = self.query.strip().casefold()
             if p.virtual and q not in left.casefold():           # It is here because of a container on its back, so say which
                 left += "".join(f" · {name}" for name, _ in self.world.boxes if q in name.casefold())
-            left = fit(left + "".join(f" :{port}" for port in p.ports[:2]), room - width(right) - 1)
+            ports = "".join(f" :{port}" for port in p.ports[:2 if room >= 60 else 1])         # A long name is shortened, never its port
+            left = fit(left, room - width(right) - width(ports) - 1) + ports
             on = i == self.cursor
             lines.append([self.pointer(on, i), (left + " " * (room - width(right) - width(left)), ACCENT if on else INK), (right, ACCENT if on else GRAY)])
         if typed and not found:

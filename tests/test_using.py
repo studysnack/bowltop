@@ -1077,6 +1077,26 @@ class Fishing(unittest.TestCase):
         self.assertEqual([p.pid for p in app.caged], [9000])
         self.assertIn("node :3000", "".join(c for row in app.draw().cells for c, _ in row))
 
+    def test_finding_by_memory_or_cpu_lists_the_heaviest(self):
+        """Memory listed only what was growing, so usually nothing at all."""
+        app = self.app()
+        for word, load in (("메모리", lambda p: p.mb), ("memory", lambda p: p.mb), ("CPU", lambda p: p.cpu)):
+            found = app.search(word.casefold())
+            self.assertEqual(found, sorted(found, key=load, reverse=True), word)
+            self.assertEqual(load(found[0]), max(map(load, app.everyone())), word)
+        grown = next(p for p in app.everyone() if p.name == "Notes")
+        app.world.gains[grown.school] = 300
+        app.answers = None, {}                              # It answers the same for one sample
+        self.assertEqual({p.school for p in app.search("memory")}, {grown.school})          # What is growing still comes alone
+
+    def test_narrow_windows_still_tell_servers_apart(self):
+        app = self.app()
+        app.resize(40, 12)
+        for word in ("server", "서버", "dev"):
+            app.mode, app.query, app.cursor = "search", word, 0
+            rows = ["".join(c for c, _ in row) for row in app.draw().cells[app.edge + 2:]]
+            self.assertTrue(any("dev" in row and ":3000" in row and "1047" in row for row in rows), (word, rows))
+
     def test_children_left_slow_are_remembered(self):
         """Only what started them was remembered, so once that had ended nothing told how to undo it."""
         app = self.app()
