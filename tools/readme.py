@@ -269,20 +269,29 @@ def screen(lang: str, name: str, size: str, seconds: float, after: float = 0.3, 
 
 
 def shoot(lang: str, name: str, size: str, seconds: str, after: str, keys: str, during: str, news: str) -> None:
+    from types import SimpleNamespace
+
+    from src import app as program
     from src.app import App
     from src.procs import DemoSource
+    clock = [1000.0]                                              # Goes with the frames. With the real one, messages about a kill would come after the end
+    program.time = SimpleNamespace(**{**vars(time), "monotonic": lambda: clock[0]})
     dots.use(dots.QUARTER)
     cols, rows = map(int, size.split("x"))
     source = DemoSource()
     app = App(source, cols, rows, demo=True, seed=3)
     app.receive(source.sample())
 
+    def tick() -> None:
+        clock[0] += 1 / FPS
+        app.tick(1 / FPS)
+
     def press(key: str) -> None:
         if key != ".":
             app.key({"space": " "}.get(key, key))
             app.asked_at -= 1                                     # Skips the guard against repeated presses in the confirm panel
     for i in range(int(float(seconds) * FPS)):
-        app.tick(1 / FPS)
+        tick()
         if i % 24 == 23:
             app.receive(source.sample())
     for key in keys.split():
@@ -291,7 +300,7 @@ def shoot(lang: str, name: str, size: str, seconds: str, after: str, keys: str, 
     for i in range(count):
         if pressed and i * len(pressed) // count != (i - 1) * len(pressed) // count:
             press(pressed[i * len(pressed) // count])
-        app.tick(1 / FPS)
+        tick()
         if news and i % 24 == 23:
             app.receive(source.sample())
         if name.endswith(".gif"):
@@ -304,7 +313,7 @@ def shoot(lang: str, name: str, size: str, seconds: str, after: str, keys: str, 
 
 
 SCREENS = {
-    "demo": ("demo.gif", "100x30", 9, 13, "", ". . . . x . . . . . enter . . down . enter . . . . . .", True),
+    "demo": ("demo.gif", "100x30", 9, 14.5, "", ". . . . x . . . . . enter . . down . enter . . . . . . . . . .", True),
     "why": ("why.png", "100x30", 9, 0.3, "w", "", False),
     "only": ("only.gif", "100x28", 5, 17, "", ". o . b u i l d . enter . . . . . . . . . . . . . . .", True),
     "rewind": ("rewind.gif", "100x30", 5, 14, "r", ". . tab . . . left . left . . . tab . . . . . esc . .", False),

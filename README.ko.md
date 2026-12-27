@@ -5,7 +5,7 @@
 
 <p align="center"><a href="README.md">English</a> · <b>한국어</b></p>
 
-<p align="center"><a href="#설치">설치</a> · <a href="#어항에-사는-것들">어항에 사는 것들</a> · <a href="#조작">조작</a> · <a href="#상태-줄과-메뉴-막대의-작은-어항">상태 줄</a> · <a href="#어디서-무엇이-되나">어디서 무엇이 되나</a> · <a href="#자주-묻는-것">자주 묻는 것</a></p>
+<p align="center"><a href="#설치">설치</a> · <a href="#어항에-사는-것들">어항에 사는 것들</a> · <a href="#조작">조작</a> · <a href="#상태-줄-메뉴-막대-트레이의-작은-어항">상태 줄과 트레이</a> · <a href="#어디서-무엇이-되나">어디서 무엇이 되나</a> · <a href="#자주-묻는-것">자주 묻는 것</a></p>
 
 <p align="center">
 <a href="https://github.com/studysnack/bowltop/actions/workflows/test.yml"><img src="https://img.shields.io/github/actions/workflow/status/studysnack/bowltop/test.yml?branch=main&style=flat-square&label=tests&labelColor=282c34" alt="테스트"></a>
@@ -87,8 +87,9 @@ python3 bowltop.py --demo
 | 궁금한 것 | 이렇게 |
 |---|---|
 | 컴퓨터가 왜 느리지? | <kbd>w</kbd>가 이유와 프로그램을 짚어 줍니다 |
-| 3000번 포트를 누가 쓰지? | `bowl 3000`이라고 치거나, <kbd>/</kbd>를 누르고 `3000` |
+| 3000번 포트를 누가 쓰지? | `bowl 3000`이라고 치거나, 주소를 붙여 넣어 `bowl localhost:3000` |
 | 켜 두고 잊은 것이 있나? | <kbd>x</kbd>를 누르면 고아, 잊은 서버, 계속 바쁜 것이 맨 위에 나옵니다 |
+| 어항을 열지 않고 알 수 없나? | `bowltop --bar`를 켜 두면 시계 옆에 떠 있다가, 남은 서버가 있으면 노란 불을 켭니다 |
 | 아까 팬을 돌린 범인은? | <kbd>r</kbd>로 지난 시간을 봅니다 |
 | 빌드가 끝났나? | 골라서 <kbd>b</kbd>를 누르면 끝날 때 알려 줍니다 |
 | 물고기가 너무 많다면? | <kbd>o</kbd>로 한 프로그램과 그 아래만 봅니다 |
@@ -176,7 +177,7 @@ python3 bowltop.py --demo
 | 키 | |
 |---|---|
 | 방향키, <kbd>Tab</kbd>, 클릭 | 물고기 고르기 |
-| <kbd>/</kbd> | 이름, 포트, PID, 폴더로 찾기. `고아`, `서버`, `DB`, `인터넷`, `배터리` 같은 말도 됨 |
+| <kbd>/</kbd> | 이름, 포트, PID, 폴더로 찾기. `고아`, `서버`, `메모리`, `인터넷`, `배터리` 같은 말도 됨 |
 | <kbd>w</kbd> <kbd>o</kbd> <kbd>t</kbd> | 왜 느릴까, 이것만 보기, 프로세스 트리 |
 | <kbd>r</kbd> <kbd>d</kbd> | 지난 시간 보기, 끝난 프로그램 |
 | <kbd>x</kbd> <kbd>s</kbd> <kbd>f</kbd> | 끄기, 느리게, 잠깐 멈추기 (<kbd>s</kbd>와 <kbd>f</kbd>는 다시 누르면 되돌아감) |
@@ -196,7 +197,7 @@ python3 bowltop.py --demo
 
 | 옵션 | |
 |---|---|
-| `bowl 3000` | 켜자마자 찾기. 이름, 포트, PID, 폴더. `bowl node \| cat`처럼 이어 붙이면 글로만 나옴 |
+| `bowl 3000` | 켜자마자 찾기. 이름, 포트, 주소, PID, 폴더. `bowl node \| cat`처럼 이어 붙이면 글로만 나옴 |
 | `--why` | 왜 느린지 글로만 알려 주고 끝냄 |
 | `--photo` | 지금 모습 한 장만 찍고 끝냄 |
 | `--saver` | 화면 보호기. 물고기만 보이고 아무 키나 누르면 끝남 |
@@ -208,7 +209,7 @@ python3 bowltop.py --demo
 
 </details>
 
-## 상태 줄과 메뉴 막대의 작은 어항
+## 상태 줄, 메뉴 막대, 트레이의 작은 어항
 
 `--line claude`는 Claude Code 상태 줄에 두 줄짜리 어항을 넣습니다. 큰 물고기가 클로드이고 바쁠수록 주황색이 됩니다. 물 높이는 남은 context입니다. 클로드가 돌리는 명령은 작은 물고기, 포트를 연 서버는 게로 나타납니다. 빼려면 `--line claude off`입니다. macOS와 리눅스에서는 처음 켤 때 그 컴퓨터에서 만들기 때문에 리눅스에는 `gcc`가 있어야 합니다. 윈도우에서는 `uv tool install bowltop`이나 zip으로 설치하면 만들어진 것이 들어 있습니다. 윈도우에서는 Claude Code로만 확인했고, 아래의 다른 AI로는 아직 해 보지 않았습니다.
 
@@ -218,11 +219,15 @@ python3 bowltop.py --demo
 
 ![상태 줄 어항, 다섯 배 빠르게](pictures/ko/line.gif)
 
-`--bar`는 메뉴 막대에 작은 어항을 띄웁니다. 물 높이는 쓰고 있는 메모리이고, 물고기는 CPU를 가장 많이 쓰는 앱 셋입니다.
+`--bar`는 맥에서는 메뉴 막대에, 리눅스와 윈도우에서는 시계 옆 트레이에 작은 어항을 띄웁니다. 물 높이는 쓰고 있는 메모리이고, 물고기는 CPU를 가장 많이 쓰는 앱입니다. 맥에는 셋, 트레이에는 하나가 나옵니다. 터미널을 닫아도 남아 있습니다.
 
 <img src="pictures/bar.png" width="560" alt="메뉴 막대 어항. 어두운 막대와 밝은 막대">
 
-맥에서는 둘 다 처음 쓸 때 Xcode 명령줄 도구가 필요합니다.
+**노란 불은 남은 서버가 있다는 뜻입니다.** 띄운 프로그램은 꺼졌는데 혼자 계속 도는 서버입니다. 어항을 누르면 포트, 폴더, 켜진 지 얼마나 됐는지가 나오고, 브라우저로 열거나 끌 수 있습니다. 메뉴에는 가장 바쁜 앱도 나옵니다.
+
+치우려면 메뉴 맨 아래의 '치우기'를 누릅니다. 리눅스와 윈도우에서는 `--bar off`로도 됩니다. 윈도우에서는 bowltop을 업그레이드하기 전에 먼저 치우세요. GNOME은 AppIndicator 확장이 있어야 트레이 아이콘이 보이고, 우분투에는 들어 있습니다.
+
+맥에서는 `--line`과 `--bar` 모두 처음 쓸 때 Xcode 명령줄 도구가 필요합니다.
 
 ## 어디서 무엇이 되나
 
@@ -239,15 +244,15 @@ python3 bowltop.py --demo
 | 절전을 막는 프로그램 | ✓ | ✓ | – (OS가 정확한 정보를 제공하지 않음) |
 | 전력 | ✓ | – (OS가 프로세스별 정보를 제공하지 않음) | – (OS가 프로세스별 정보를 제공하지 않음) |
 | AI 상태 줄 | ✓ | ✓ | ✓ |
-| 메뉴 막대 | ✓ | – (검토 중) | – (검토 중) |
+| 메뉴 막대나 트레이 | ✓ | △ (가상 화면에서만 검증) | △ (Wine에서만 검증) |
 
 ✓ 지원 · △ 구현됨, 검증 예정 · – 미지원
 
 **어디까지 돌려 봤나**
 
 - **macOS**: 날마다 씁니다.
-- **리눅스**: 우분투에서 테스트가 통과했습니다. 실제 화면은 Xfce 데스크톱의 GNOME 터미널, Konsole, Xfce 터미널과 데비안, 알파인 컨테이너에서 봤습니다. 데스크톱은 PC가 아니라 가상 화면에 띄운 것입니다.
-- **윈도우**: 윈도우 11 PC의 Windows Terminal과 옛 콘솔 창에서 써 봤습니다. Windows Server 2025에서도 테스트가 통과했습니다.
+- **리눅스**: 우분투에서 테스트가 통과했습니다. 실제 화면은 Xfce 데스크톱의 GNOME 터미널, Konsole, Xfce 터미널과 데비안, 알파인 컨테이너에서 봤습니다. 트레이는 GNOME, KDE Plasma, Xfce에서 써 봤습니다. 데스크톱은 모두 PC가 아니라 가상 화면에 띄운 것입니다.
+- **윈도우**: 윈도우 11 PC의 Windows Terminal과 옛 콘솔 창에서 써 봤습니다. Windows Server 2025에서도 테스트가 통과했습니다. 트레이는 아직 Wine에서만 써 봤습니다.
 
 리눅스의 인터넷 사용은 TCP만 셉니다. 영상 통화, 게임, 일부 브라우저 통신(HTTP/3)은 나오지 않습니다. 이것까지 세려면 `bowltop --udp`를 치세요. 작은 도우미를 만들고(`gcc` 필요) 직접 칠 `sudo setcap` 한 줄을 보여 줍니다. 그 권한은 bowltop이 아니라 도우미만 받습니다. `bowltop --udp off`로 지웁니다.
 
@@ -265,7 +270,7 @@ Ghostty 1.2부터가 가장 곱고, 그다음은 iTerm 3.7부터입니다. 다�
 
 **왜 다 안 보이나요?** 볼 만한 것만 창 크기에 맞게 나옵니다. 나머지도 <kbd>/</kbd>로 찾을 수 있고, <kbd>+</kbd>를 누르면 더 나옵니다.
 
-**어떻게 지우나요?** 상태 줄 어항을 켰다면 먼저 `bowltop --line claude off`를 치세요. 그다음 `brew uninstall bowltop`이나 `uv tool uninstall bowltop`처럼 설치한 방법으로 지웁니다. `--line`과 `--bar`가 만든 것은 맥은 `~/Library/Application Support/bowltop`, 리눅스는 `~/.local/share/bowltop`, 윈도우는 `%LOCALAPPDATA%\bowltop`에 있고, 폴더째 지워도 됩니다.
+**어떻게 지우나요?** 상태 줄 어항을 켰다면 먼저 `bowltop --line claude off`를 치세요. 메뉴 막대나 트레이에 작은 어항이 있으면 그 메뉴에서 치웁니다. 그다음 `brew uninstall bowltop`이나 `uv tool uninstall bowltop`처럼 설치한 방법으로 지웁니다. `--line`과 `--bar`가 만든 것은 맥은 `~/Library/Application Support/bowltop`, 리눅스는 `~/.local/share/bowltop`, 윈도우는 `%LOCALAPPDATA%\bowltop`에 있고, 폴더째 지워도 됩니다.
 
 ## 개발
 

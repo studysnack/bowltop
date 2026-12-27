@@ -5,7 +5,7 @@ Find the ones that were left behind or are eating your CPU, and close them.</p>
 
 <p align="center"><b>English</b> · <a href="README.ko.md">한국어</a></p>
 
-<p align="center"><a href="#install">Install</a> · <a href="#who-lives-in-the-tank">Who lives in the tank</a> · <a href="#keys">Keys</a> · <a href="#little-ones-for-the-status-line-and-menu-bar">Status line</a> · <a href="#what-works-where">What works where</a> · <a href="#questions">Questions</a></p>
+<p align="center"><a href="#install">Install</a> · <a href="#who-lives-in-the-tank">Who lives in the tank</a> · <a href="#keys">Keys</a> · <a href="#little-ones-for-the-status-line-menu-bar-and-tray">Status line and tray</a> · <a href="#what-works-where">What works where</a> · <a href="#questions">Questions</a></p>
 
 <p align="center">
 <a href="https://github.com/studysnack/bowltop/actions/workflows/test.yml"><img src="https://img.shields.io/github/actions/workflow/status/studysnack/bowltop/test.yml?branch=main&style=flat-square&label=tests&labelColor=282c34" alt="Tests"></a>
@@ -87,8 +87,9 @@ python3 bowltop.py --demo
 | You want to know | Do this |
 |---|---|
 | Why is my computer slow? | <kbd>w</kbd> names the reason and the program |
-| What is holding port 3000? | `bowl 3000`, or <kbd>/</kbd> and then `3000` |
+| What is holding port 3000? | `bowl 3000`, or paste the address: `bowl localhost:3000` |
 | What did I leave running? | <kbd>x</kbd> lists orphans, forgotten servers and nonstop programs first |
+| Can it tell me without opening it? | `bowltop --bar` stays by the clock, with a yellow light when a server was left behind |
 | What kept the fan on a minute ago? | <kbd>r</kbd> goes back in time |
 | Is my build done? | pick it and press <kbd>b</kbd> to be notified |
 | Too many fish? | <kbd>o</kbd> shows one program and what runs under it |
@@ -176,7 +177,7 @@ The mouse works too: click a fish, a line in a list, or a hint at the bottom. Pr
 | Key | |
 |---|---|
 | arrows, <kbd>Tab</kbd>, click | pick a fish |
-| <kbd>/</kbd> | find by name, port, PID, folder, or words like `orphan`, `server`, `db`, `network`, `battery` |
+| <kbd>/</kbd> | find by name, port, PID, folder, or words like `orphan`, `server`, `memory`, `network`, `battery` |
 | <kbd>w</kbd> <kbd>o</kbd> <kbd>t</kbd> | why is it slow, show only this, family tree |
 | <kbd>r</kbd> <kbd>d</kbd> | look back in time, programs that ended |
 | <kbd>x</kbd> <kbd>s</kbd> <kbd>f</kbd> | kill, slow down, pause (press <kbd>s</kbd> or <kbd>f</kbd> again to undo) |
@@ -196,7 +197,7 @@ The mouse works too: click a fish, a line in a list, or a hint at the bottom. Pr
 
 | Option | |
 |---|---|
-| `bowl 3000` | find something right away: a name, port, PID or folder. In a pipe, as in `bowl node \| cat`, it prints plain text |
+| `bowl 3000` | find something right away: a name, port, address, PID or folder. In a pipe, as in `bowl node \| cat`, it prints plain text |
 | `--why` | say in words why things are slow, then exit |
 | `--photo` | print one still picture and exit |
 | `--saver` | screen saver: fish only, any key ends it |
@@ -204,11 +205,11 @@ The mouse works too: click a fish, a line in a list, or a hint at the bottom. Pr
 | `--dots braille` | if the fish look like broken boxes |
 | `--theme light` | if the text is hard to read. `light` or `dark`. By default bowltop asks the terminal |
 | `--no-mouse` | leave the mouse to the terminal, for selecting text |
-| `--every 5`, `--fps 8` | update less often. |
+| `--every 5`, `--fps 8` | update less often |
 
 </details>
 
-## Little ones for the status line and menu bar
+## Little ones for the status line, menu bar and tray
 
 `--line claude` adds a two-line aquarium to the status line of Claude Code. The big fish is Claude, and it turns orange when busy. The water level is how much context is left. Commands it runs are small fish, and servers with an open port are crabs. Take it out with `--line claude off`. On macOS and Linux it is built on your computer the first time, so Linux needs `gcc`. On Windows it comes ready-made with `uv tool install bowltop` and with the zip. There it has been tried with Claude Code only, not yet with the others below.
 
@@ -218,11 +219,15 @@ The big aquarium shows the numbers too. Pick an AI, or type `ai` after <kbd>/</k
 
 ![Status line aquarium, five times faster than real](pictures/en/line.gif)
 
-`--bar` puts a tiny one in the menu bar. The water level is memory in use, and the fish are the three apps using the most CPU.
+`--bar` puts a tiny one in the menu bar on a Mac, and in the tray next to the clock on Linux and Windows. The water level is memory in use, and the fish are the apps using the most CPU: three on a Mac, one in the tray. It stays when you close the terminal.
 
 <img src="pictures/bar.png" width="560" alt="Menu bar aquarium, in dark and light">
 
-On a Mac both need the Xcode command line tools the first time.
+**A yellow light means a server was left behind**: it still runs, but what started it is gone. Click the aquarium to see its port, folder and how long it has been running, and to open it in the browser or kill it. The menu also lists the busiest apps.
+
+To take it out, choose "Remove" at the bottom of its menu. On Linux and Windows `--bar off` does it too. On Windows, do that before you upgrade bowltop. GNOME shows tray icons only with the AppIndicator extension, which Ubuntu comes with.
+
+On a Mac both `--line` and `--bar` need the Xcode command line tools the first time.
 
 ## What works where
 
@@ -239,15 +244,15 @@ On a Mac both need the Xcode command line tools the first time.
 | What keeps the computer awake | ✓ | ✓ | – (no reliable data from the OS) |
 | Power | ✓ | – (no per-process data from the OS) | – (no per-process data from the OS) |
 | AI status line | ✓ | ✓ | ✓ |
-| Menu bar | ✓ | – (under consideration) | – (under consideration) |
+| Menu bar or tray | ✓ | △ (verified on virtual desktops only) | △ (verified in Wine only) |
 
 ✓ supported · △ implemented, verification pending · – not supported
 
 **How far it was tested**
 
 - **macOS**: used every day.
-- **Linux**: the tests pass on Ubuntu. The real screen was seen on an Xfce desktop, in GNOME Terminal, Konsole and Xfce Terminal, and in Debian and Alpine containers. The desktop ran on a virtual screen, not on a PC.
-- **Windows**: tried on a Windows 11 PC, in Windows Terminal and in the old console window. The tests pass on Windows Server 2025 too.
+- **Linux**: the tests pass on Ubuntu. The real screen was seen on an Xfce desktop, in GNOME Terminal, Konsole and Xfce Terminal, and in Debian and Alpine containers. The tray was tried on GNOME, KDE Plasma and Xfce. All of these desktops ran on a virtual screen, not on a PC.
+- **Windows**: tried on a Windows 11 PC, in Windows Terminal and in the old console window. The tests pass on Windows Server 2025 too. The tray was only tried in Wine so far.
 
 On Linux, network use counts TCP only, so video calls, games and some browser traffic (HTTP/3) are missing. To count those too, run `bowltop --udp`. It builds a small helper (needs `gcc`) and shows one `sudo setcap` line for you to run. Only the helper gets that permission, not bowltop. `bowltop --udp off` removes it.
 
@@ -265,7 +270,7 @@ Ghostty 1.2 or newer draws the finest fish, then iTerm 3.7 or newer. Other termi
 
 **Why isn't everything in the tank?** Only the ones worth seeing swim, as many as fit in your window. <kbd>/</kbd> finds the others too, and <kbd>+</kbd> lets more in.
 
-**How do I remove it?** If you turned on the status line, run `bowltop --line claude off` first. Then `brew uninstall bowltop`, `uv tool uninstall bowltop` or the same with your package manager. What `--line` and `--bar` built is in `~/Library/Application Support/bowltop` on a Mac `~/.local/share/bowltop` on Linux and `%LOCALAPPDATA%\bowltop` on Windows, and you can delete that folder.
+**How do I remove it?** If you turned on the status line, run `bowltop --line claude off` first. If the small aquarium is in the menu bar or tray, choose "Remove" in its menu. Then `brew uninstall bowltop`, `uv tool uninstall bowltop` or the same with your package manager. What `--line` and `--bar` built is in `~/Library/Application Support/bowltop` on a Mac, `~/.local/share/bowltop` on Linux and `%LOCALAPPDATA%\bowltop` on Windows, and you can delete that folder.
 
 ## Developing
 
