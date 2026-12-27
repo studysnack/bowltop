@@ -190,6 +190,7 @@ The version is written in one place, `VERSION` in `src/__init__.py`, and `CHANGE
 - The words from `KERN_PROCARGS2` are followed by environment variables. Skip only the padding to 8 bytes, or an empty first word shifts everything and secrets leak in.
 - Helper processes are started by `launchd`, so their parent isn't the app. The undocumented `responsibility_get_pid_responsible_for_pid` finds the app.
 - `gitstatus` from powerlevel10k looks like an orphan but isn't one.
+- `bar.swift` is compiled on the user's Mac, and older Swift gives up on a long expression that a newer one takes. Join lists of rows one by one. To find slow ones: `swiftc -typecheck -Xfrontend -warn-long-expression-type-checking=60 src/bar/bar.swift`.
 - Shells ignore SIGTERM, so SIGHUP is sent first. Frozen ones get SIGCONT too.
 - `tools/shot.py` fakes the passing of time. Features that use the real clock, such as the list of ended programs, have to be checked by really running it.
 - The aquarium doesn't count children it started itself. Start test processes through a shell.

@@ -520,7 +520,14 @@ final class Bar: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             return m
         }
-        let out = menu([(one.folder, nil)].filter { !$0.0.isEmpty } + [(String(format: tr("Running for %@"), ago(one.born)), nil)] + (force ? [(tr("Asked to quit, but it's still running"), nil)] : []) + [("", nil)] + (databases.contains(one.name.lowercased()) ? [] : [(tr("Open in the browser"), #selector(browse(_:)))]) + [(force ? tr("Force kill") : tr("Kill"), nil)])
+        var rows: [(String, Selector?)] = []                  // One by one. As a single expression, some versions of Swift give up on it
+        if !one.folder.isEmpty { rows.append((one.folder, nil)) }
+        rows.append((String(format: tr("Running for %@"), ago(one.born)), nil))
+        if force { rows.append((tr("Asked to quit, but it's still running"), nil)) }
+        rows.append(("", nil))
+        if !databases.contains(one.name.lowercased()) { rows.append((tr("Open in the browser"), #selector(browse(_:)))) }
+        rows.append((force ? tr("Force kill") : tr("Kill"), nil))
+        let out = menu(rows)
         out.items.last?.isEnabled = true
         out.items.last?.submenu = menu([(tr("Unsaved work may be lost"), nil), (tr("Don't kill"), #selector(leave)), (tr("Kill it"), #selector(end(_:)))])
         return out
