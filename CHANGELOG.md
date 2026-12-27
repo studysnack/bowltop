@@ -6,7 +6,7 @@
 - The menu bar aquarium on a Mac shows servers left behind as well: a yellow light, and rows in its menu that open or close them
 - `x` lists servers of the same name one by one with their ports, as in `node :3000` and `node :3001`, and puts forgotten servers first. They used to be one row, so closing one closed them all. The folder it runs in is shown too
 - Finding `memory` or `cpu` lists what uses the most, as in `bowl memory`. It used to say there was nothing unless something was growing
-- In narrow windows the list of what was found keeps names and ports
+- In narrow windows the list of what was found keeps names and ports. Advice and warnings take two rows there in place of losing their end, and what you type stays in sight
 - The list of ended programs (`d`) shows which port a server had
 - After closing several programs at once, you are told as soon as they are all gone, not 6 seconds later
 - What a server prints into the same terminal no longer stays on the aquarium. The screen is drawn again every 3 seconds while something else runs there

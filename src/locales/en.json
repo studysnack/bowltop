@@ -265,6 +265,7 @@
     "Kill these {count} processes?": "Kill these {count} processes?",
     "They really will be killed. Unsaved work may be lost": "They really will be killed. Unsaved work may be lost",
     "They really will be killed": "They really will be killed",
+    "It's working right now": "It's working right now",
     "It's busy running {fit}": "It's busy running {fit}",
     "{count} of their children will go too, or stay as orphans": "{count} of their children will go too, or stay as orphans",
     "Deeper has run longer · moss means over a day · the surface is recent CPU · the sand is how full the disk is": "Deeper has run longer · moss means over a day · the surface is recent CPU · the sand is how full the disk is",

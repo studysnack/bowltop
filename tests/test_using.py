@@ -407,6 +407,38 @@ class Fishing(unittest.TestCase):
                 self.assertIn("끝▏", "".join(c[0] for line in app.draw().cells for c in line))
             app.key("esc")
 
+    def test_narrow_windows_say_everything(self):
+        """What to do and what to watch out for isn't cut short, and Enter stays in the hints."""
+        app = self.app()
+        text = lambda: "\n".join("".join(c[0] for c in line) for line in app.draw().cells[app.edge:])
+        app.resize(44, 16)
+        for key in "/o":
+            app.key(key)
+            self.assertIn("Enter", text().splitlines()[-1])
+            app.key("esc")
+        app.key("w")
+        tip = app.reasons()[0].tip
+        self.assertGreater(width(tip), 40)
+        self.assertIn(tip.replace(" ", ""), re.sub(r"\s", "", text()))
+        app.key("esc")
+        for key in ("o", *"~/a/long/way/down/to/web"):
+            app.key(key)
+        self.assertIn("…/web", text())
+        app.key("esc")
+        whale = next(p for p in app.everyone() if p.virtual)
+        app.show(whale)
+        app.key("x")
+        self.assertIn(app.warning([whale]).replace(" ", ""), re.sub(r"\s", "", text()))
+
+    def test_what_is_killed_is_at_work_itself(self):
+        app = self.app()
+        app.key("x")
+        app.cursor = next(i for i, g in enumerate(app.catch()) if g[0].startswith("dev-server"))
+        app.point = app.catch()[app.cursor][:2]
+        app.key("enter")
+        text = "".join(c[0] for line in app.draw().cells for c in line)
+        self.assertIn("지금 일하고 있어요", text)
+
     def test_keys_in_the_list_of_ended_programs(self):
         """They are about the row pointed at, not the fish picked before the list was opened."""
         app = self.app()

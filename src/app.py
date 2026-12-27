@@ -1345,11 +1345,18 @@ class App:
             self.line(canvas, i, parts)
         return y
 
+    def folded(self, text: str, style: str, indent: int = 0) -> list:
+        """One row, or two when it is too long for the window."""
+        return [[(" " * indent + part, style)] for part in fold(text, self.cols - 4 - indent) if part]
+
     def hints(self, *keys: tuple[str, str], lead: str = "", indent: int = 2) -> list:
         """The hints on the last row. Keys bright, actions dim, and clickable. When short of room, the longest goes first, but the first, the last, help and the way back always stay."""
         keys = [(tr("Arrows") if self.spelled and key in ("↑↓", "←→") else key, word) for key, word in keys]
         room = self.cols - 4 - indent - (width(lead) + 3 if lead else 0)
         while keys and sum(width(k + w) + 4 for k, w in keys) - 3 > room:
+            if len(keys) == 3 and keys[1][0] == "Enter" and keys[0][0] in ("↑↓", tr("Arrows")):       # A list says by itself that one can move in it
+                keys.pop(0)
+                continue
             spare = [i for i, (key, word) in enumerate(keys) if 0 < i < len(keys) - 1 and key != "?" and word != ALL]
             keys.pop(max(spare, key=lambda i: (width("".join(keys[i])), i)) if spare else max(0, len(keys) - 2))
         parts = [(" " * indent + (lead + "   " if lead else ""), GRAY)]
@@ -1604,8 +1611,8 @@ class App:
             room, who = self.cols - wide - 11, ""
             for name, much, _ in r.who:                          # Only as many as fit whole. A number cut short reads as another number
                 gap = "   " * bool(who)
-                name = fit(name, max(0, min(18, room - width(who + gap + much) - 1)))
-                if width(name) < 4 and name.endswith("…") or not name:
+                name, full = fit(name, max(0, min(18, room - width(who + gap + much) - 1))), name
+                if name != full and width(name) < (8 if who else 4) or not name:
                     break
                 who += f"{gap}{name} {much}"
             lines.append([self.pointer(on, i), ("● " if r.level else "○ ", ACCENT if r.level == BAD else LAMP if r.level else FAINT), (r.what + " " * (wide - width(r.what) + 3) * bool(who), ACCENT if on else INK), (who, GRAY)])
@@ -1620,9 +1627,9 @@ class App:
                 tip = tr("{name}: {doing}", name=busy[0], doing=busy[1]) if busy else tr("Still running: {names}", names=', '.join(left)) if left else tr("All of them are gone now") if r.who else ""
             else:
                 tip = tr("{name}: {doing}. It quiets down when it's done", name=busy[0], doing=busy[1]) if busy else r.tip
-            lines += [[], [("  " + tip, GRAY)]]
+            lines += [[], *(self.folded(tip, GRAY, 2) or [[]])]
         elif not self.past:
-            lines += [[], [(tr("  If just one app feels stuck, it may have hung. Find it with / and restart it"), GRAY)]]
+            lines += [[], *self.folded(tr("  If just one app feels stuck, it may have hung. Find it with / and restart it").strip(), GRAY, 2)]
         lines += [[]] * self.airy
         acts = [("Enter", tr("go to it")), *[("s", tr("slow down")), ("x", tr("kill"))] * (not self.past)]
         lines.append(self.hints(*[("↑↓", tr("pick a reason"))] * (len(found) > 1), *acts * has, ("Esc", tr("back") if self.past else tr("close"))))
@@ -1646,7 +1653,7 @@ class App:
             lines.append([(tr("It really will be killed. Unsaved work may be lost"), INK)]
                          if self.cols >= 66 else [(tr("Really kills it. Unsaved work is lost"), INK)])
         if not late and self.warning([p]):
-            lines.append([(self.warning([p]), LAMP)])
+            lines += self.folded(self.warning([p]), LAMP)
         if kids:
             lines.append([(tr("{kids} of its children may go with it", kids=kids), GRAY)])
         lines.append([])
@@ -1672,11 +1679,11 @@ class App:
                  [(tr("It's only practice, so nothing real happens"), GRAY) if self.demo else
                   (tr("They really will be killed. Unsaved work may be lost") if self.cols >= 66 else tr("They really will be killed"), INK)]]
         if busy:
-            lines.append([(tr("It's busy running {fit}", fit=fit(busy, 20)), LAMP)])
+            lines.append([(tr("It's working right now") if busy in {p.title for p in chosen} else tr("It's busy running {fit}", fit=fit(busy, 20)), LAMP)])
         if self.warning(chosen):
-            lines.append([(self.warning(chosen), LAMP)])
+            lines += self.folded(self.warning(chosen), LAMP)
         if kids:
-            lines.append([(tr("{count} of their children will go too, or stay as orphans", count=len(kids)), GRAY)])
+            lines += self.folded(tr("{count} of their children will go too, or stay as orphans", count=len(kids)), GRAY)
         lines.append([])
         for i, text in enumerate((tr("Don't kill"), tr("Kill"))):
             on = self.answer == i
@@ -1793,7 +1800,7 @@ class App:
             on = i == self.cursor
             lines.append([self.pointer(on, i), (left + " " * (room - width(right) - width(left)), ACCENT if on else INK), (right, ACCENT if on else GRAY)])
         if typed and not found:
-            lines.append([(fit("  " + self.lacking(typed_in), self.cols - 4) if self.lacking(typed_in) else tr("  No such fish"), GRAY)])
+            lines += self.folded(self.lacking(typed_in) or tr("  No such fish").strip(), GRAY, 2)
         lines += [[]] * (show + 1 + self.airy - len(lines))
         at = f"{min(self.cursor, len(found) - 1) + 1}/" if len(found) > show else ""
         lines.append(self.hints(*[("↑↓", tr("pick")), ("Enter", tr("show"))] * bool(found), ("Esc", tr("close")), lead=tr("{at}{count} fish", at=at, count=len(found)) if found and typed else ""))
@@ -1837,9 +1844,11 @@ class App:
         typed = bool(self.query.rpartition(",")[2].strip())
         for i, o in enumerate(found[first:first + show], first):
             on, cold = i == self.cursor, not o.procs
-            right = "" if cold else tr("  CPU {cpu:>4.0f}%  {size:>7}  {count:>3} fish", cpu=o.cpu, size=size(o.mb), count=len(o.procs))
+            right = "" if cold else tr("  CPU {cpu:>4.0f}%  {size:>7}  {count:>3} fish", cpu=o.cpu, size=size(o.mb), count=len(o.procs)) if room >= 48 else f"  CPU {o.cpu:>4.0f}%  {size(o.mb):>7}"
             note = (tr("  seen before") if not typed and i < len(self.recent) else tr("  not running yet. It'll show up when it starts") if cold else tr("  folder") if o.want.folder
                     else tr("  all") if typed and not i and len(found) > 1 else "")
+            if cold and width(note) > room // 2:                 # When narrow, what was typed matters more than what comes next
+                note = note.partition(".")[0]
             left = o.name if not o.want.folder or o.more else "…/" + os.path.basename(o.name) if width(o.name) > room - width(right + note) - 1 else o.name
             left = fit(left, room - width(right) - width(note) - 1)
             lines.append([self.pointer(on, i), (left, ACCENT if on else INK), (note + " " * (room - width(left + note + right)), FAINT), (right, ACCENT if on else GRAY)])
