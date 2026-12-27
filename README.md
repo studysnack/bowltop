@@ -87,7 +87,7 @@ python3 bowltop.py --demo
 | You want to know | Do this |
 |---|---|
 | Why is my computer slow? | <kbd>w</kbd> names the reason and the program |
-| What is holding port 3000? | `bowl 3000`, or paste the address: `bowl localhost:3000` |
+| What is holding port 3000? | `bowl 3000`, or <kbd>/</kbd> and then `3000` |
 | What did I leave running? | <kbd>x</kbd> lists orphans, forgotten servers and nonstop programs first |
 | Can it tell me without opening it? | `bowltop --bar` stays by the clock, with a yellow light when a server was left behind |
 | What kept the fan on a minute ago? | <kbd>r</kbd> goes back in time |
@@ -224,6 +224,8 @@ The big aquarium shows the numbers too. Pick an AI, or type `ai` after <kbd>/</k
 <img src="pictures/bar.png" width="560" alt="Menu bar aquarium, in dark and light">
 
 **A yellow light means a server was left behind**: it still runs, but what started it is gone. Click the aquarium to see its port, folder and how long it has been running, and to open it in the browser or kill it. The menu also lists the busiest apps.
+
+The tray and the yellow light come with the next version. They are not in 0.1.6 yet.
 
 To take it out, choose "Remove" at the bottom of its menu. On Linux and Windows `--bar off` does it too. On Windows, do that before you upgrade bowltop. GNOME shows tray icons only with the AppIndicator extension, which Ubuntu comes with.
 
