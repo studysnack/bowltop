@@ -38,10 +38,10 @@ RECENT = tr("recent CPU")
 ANYWHERE = frozenset("/owtrdgx?vsfbcpnm+=-_ ")        # Keys that work in every panel
 GRAPH = 20           # Width of the selected fish's CPU graph
 # Four groups: picking, looking, acting, and the rest
-HELP = [(tr("Pick"), [(tr("Arrows Tab"), tr("pick")), (tr("Click"), tr("pick")), ("/", tr("find")), ("p", tr("go to parent"))]),
+HELP = [(tr("Pick"), [(tr("Arrows Tab"), tr("pick")), (tr("Click"), tr("pick")), ("/", tr("find")), ("p", tr("go to parent")), ("Enter", tr("open server"))]),
         (tr("Look"), [("w", tr("why is it slow?")), ("o", tr("show only this")), ("t", tr("family tree")), ("r", tr("look back")), ("d", tr("ended programs"))]),
         (tr("Act"), [("x", tr("kill")), ("s", tr("slow down")), ("f", tr("pause it")), ("b", tr("notify at end")), ("c", tr("copy command"))]),
-        (tr("Screen"), [("+ -", tr("more, fewer")), ("n", tr("hide names")), ("v", tr("hide all text")), (tr("Space"), tr("hold still")), ("q", tr("quit"))])]
+        (tr("Screen"), [("+ -", tr("more, fewer")), ("n", tr("hide names")), (tr("Space"), tr("hold still")), ("v", tr("hide all text")), ("q", tr("quit"))])]
 LEGEND = [(tr("Size"), tr("memory")), (tr("Color"), "CPU"), (tr("Depth"), tr("age")), (tr("School"), tr("same app")),
           (tr("Jellyfish"), tr("system")), (tr("Snail"), tr("shell")), (tr("Crab"), tr("server")), (tr("Whale"), "Docker"), (tr("Octopus"), "AI"), (tr("Seahorse"), tr("database")),
           (tr("Turtle"), tr("slowed")), (tr("Lantern"), tr("orphan")), (tr("Ice"), tr("stopped")), (tr("Puffer"), tr("disk wait")),

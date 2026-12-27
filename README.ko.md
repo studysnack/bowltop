@@ -184,6 +184,7 @@ python3 bowltop.py --demo
 | <kbd>b</kbd> <kbd>c</kbd> | 끝나면 알림, 폴더와 명령 복사 |
 | 서버에서 <kbd>Enter</kbd> | 브라우저로 열기. ssh로 접속했다면 주소를 복사 |
 | <kbd>+</kbd> <kbd>-</kbd> <kbd>n</kbd> <kbd>v</kbd> | 물고기 많이 적게, 이름 숨기기, 글자 숨기기 |
+| <kbd>m</kbd>이나 빈 물 클릭 | 먹이 주기. 가까운 물고기가 와서 먹음 |
 
 <details>
 <summary>도움말 화면</summary>

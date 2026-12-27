@@ -184,6 +184,7 @@ The mouse works too: click a fish, a line in a list, or a hint at the bottom. Pr
 | <kbd>b</kbd> <kbd>c</kbd> | notify when done, copy its folder and command |
 | <kbd>Enter</kbd> on a server | open it in the browser. Over ssh, copies the address |
 | <kbd>+</kbd> <kbd>-</kbd> <kbd>n</kbd> <kbd>v</kbd> | more or fewer fish, hide names, hide all text |
+| <kbd>m</kbd>, or click empty water | drop some food. Fish nearby come and eat it |
 
 <details>
 <summary>The help screen</summary>
