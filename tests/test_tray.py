@@ -91,6 +91,12 @@ class Menu(unittest.TestCase):
         self.assertEqual(forgotten([other, node, npm], 501), [(npm, node)])
         self.assertEqual(forgotten([other, node, npm], 502), [])
 
+    def test_a_database_may_be_left_on_purpose(self):
+        base = replace(proc(10, "redis-server"), orphan=True, uid=501, ports=(6379,))
+        shell = replace(proc(11, "sh"), orphan=True, uid=501)
+        self.assertEqual(forgotten([base], 501), [])
+        self.assertEqual(forgotten([shell, replace(base, ppid=11, orphan=False)], 501)[0][0], shell)
+
     def test_kills_only_after_asking_once_more(self):
         server = self.find("dev-server :3000")
         ask = self.find(tr("Kill"), server.kids)

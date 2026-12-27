@@ -147,10 +147,10 @@ def groups(procs: list[Proc]) -> list[Group]:
 
 
 def forgotten(procs: list[Proc], uid: int) -> list[tuple[Proc, Proc]]:
-    """Servers whose starter is gone, as (what to close, what holds the port). npm goes on without a port of its own, and the one under it has it."""
+    """Servers whose starter is gone, as (what to close, what holds the port). npm goes on without a port of its own, and the one under it has it. A database may be left on purpose, as in App.suspects."""
     out = []
     for p in procs:
-        if p.orphan and p.uid == uid and not p.system and not p.zombie:
+        if p.orphan and p.uid == uid and not p.system and not p.zombie and not p.database:
             server = next((q for q in [p, *descendants(procs, p.pid)] if q.server), None)
             if server:
                 out.append((p, server))
@@ -237,7 +237,7 @@ class Tray:
                 place, now = self.places.get(server.key, ""), time.time()
                 facts = [Row(place)] * bool(place not in ("", "/")) + [Row(tr("Running for {time}", time=ago(now - root.start)))]
                 facts += [Row(tr("Asked to quit, but it's still running"))] * (root.key in self.asked)
-                out.append(Row(named(server), kids=[*facts, Row(), Row(tr("Open in the browser"), ("browse", server.ports[0]))] + self.closing([root])))
+                out.append(Row(named(server), kids=[*facts, Row(), *[Row(tr("Open in the browser"), ("browse", server.ports[0]))] * (not server.database)] + self.closing([root])))
         out.append(Row())
         for g in groups(sample.procs)[:6]:
             tops = g.tops

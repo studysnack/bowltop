@@ -70,6 +70,8 @@ func draw(_ pad: Pad, fish: Int, x: Int, y: Int, left: Bool, wag: Bool, ink: Ink
 
 // Measuring -------------------------------------------------------------------
 let systemNames: Set<String> = ["WindowServer", "init", "kernel_task", "launchd", "loginwindow", "systemd"]
+/// Quiet for days and still needed, so one left running isn't called left behind. The same as DATABASES in procs.py.
+let databases: Set<String> = ["postgres", "postmaster", "redis-server", "valkey-server", "mysqld", "mariadbd", "mongod", "clickhouse", "clickhouse-server", "clickhouse-serv", "cockroach", "influxd", "neo4j", "sqlservr", "memcached"]
 let systemPaths = ["/System/Library/", "/usr/libexec/", "/usr/sbin/", "/sbin/", "/Library/Apple/", "/lib/systemd/", "/usr/lib/systemd/"]
 
 struct Proc { let pid: Int32, ppid: Int32, uid: UInt32, mb: Double, spent: Double, path: String }
@@ -232,7 +234,7 @@ final class Meter {
     private func forgotten(_ procs: [Proc]) -> [Left] {
         let alive = Set(procs.map(\.pid)), under = Dictionary(grouping: procs, by: \.ppid)
         var out: [Left] = [], new: [String: Bool] = [:]
-        for p in procs where p.ppid == 1 && p.uid == getuid() && p.pid != getpid() && !guarded(p.path) && !systemNames.contains(title(p.path)) && !bundled(p.path) {
+        for p in procs where p.ppid == 1 && p.uid == getuid() && p.pid != getpid() && !guarded(p.path) && !systemNames.contains(title(p.path)) && !databases.contains(title(p.path).lowercased()) && !bundled(p.path) {
             guard let i = about(p.pid), i.pbi_status != UInt32(SZOMB), i.pbi_flags & UInt32(PROC_FLAG_SLEADER) == 0,
                   i.pbi_pgid == UInt32(p.pid) || !alive.contains(Int32(bitPattern: i.pbi_pgid)),
                   !(i.pbi_flags & UInt32(PROC_FLAG_CONTROLT) != 0 && shells.contains(title(p.path))) else { continue }
@@ -518,7 +520,7 @@ final class Bar: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             return m
         }
-        let out = menu([(one.folder, nil)].filter { !$0.0.isEmpty } + [(String(format: tr("Running for %@"), ago(one.born)), nil)] + (force ? [(tr("Asked to quit, but it's still running"), nil)] : []) + [("", nil), (tr("Open in the browser"), #selector(browse(_:))), (force ? tr("Force kill") : tr("Kill"), nil)])
+        let out = menu([(one.folder, nil)].filter { !$0.0.isEmpty } + [(String(format: tr("Running for %@"), ago(one.born)), nil)] + (force ? [(tr("Asked to quit, but it's still running"), nil)] : []) + [("", nil)] + (databases.contains(one.name.lowercased()) ? [] : [(tr("Open in the browser"), #selector(browse(_:)))]) + [(force ? tr("Force kill") : tr("Kill"), nil)])
         out.items.last?.isEnabled = true
         out.items.last?.submenu = menu([(tr("Unsaved work may be lost"), nil), (tr("Don't kill"), #selector(leave)), (tr("Kill it"), #selector(end(_:)))])
         return out

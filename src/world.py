@@ -12,7 +12,7 @@ from . import fish as art
 from .draw import ACCENT, FAINT, FROZEN, GRAIN, GRAY, ICE, LAMP, LEAF, PAST, SAND, SHELL, SPARK, WATER, Canvas, fit, heat, ink, pale, width
 from .season import CHESTS, box, layers, season, shell
 from .lang import MAC, WINDOWS, tr
-from .procs import PAUSED, BUSY_DISK, BUSY_GPU, BUSY_NET, SHELLS, Proc, Sample, choose, gather, leader_of, AWAKE, MIC, NAP, SOUND
+from .procs import PAUSED, BUSY_DISK, BUSY_GPU, BUSY_NET, EPHEMERAL, SHELLS, Proc, Sample, choose, gather, leader_of, AWAKE, MIC, NAP, SOUND
 
 TIERS = {True: (110, 400, 1100), False: (60, 260)}       # MB. Where the body size of leaders and followers grows
 MUG = ink("D9CDB8")
@@ -154,7 +154,7 @@ class Creature:
         """The name tag: [(text, color), ...]. Name, school size and port, network, CPU."""
         p, social = self.proc, self.kind in ("fish", "crab")
         count = f" {self.mates}" if self.boss is None and social and self.mates > 1 else ""
-        if social and self.ports and self.ports[0] < 49152 and not p.bundled:         # Ports above this are ephemeral
+        if social and self.ports and self.ports[0] < EPHEMERAL and not p.bundled:         # Ports above this are ephemeral
             count += f" :{self.ports[0]}"
         return [(fit(p.title if self.boss is not None or not social or p.alone or self.apart else p.app, max(24, self.room) if p.agent else self.room), FAINT if self.asleep else GRAY), (count, FAINT),
                 (f" +{size(self.gain)}" if self.gain and self.boss is None else "", LAMP),

@@ -251,8 +251,8 @@ class App:
         """Says so when a server loses what started it while we watch, as when its terminal is closed. It goes on holding its port, and that is easy to forget."""
         before, going = {p.key: p for p in self.everyone()}, self.haul[0] if self.haul else ()
         for p in procs:
-            if p.orphan and p.uid == self.source.uid and p.key in before and not before[p.key].orphan and self.near(p.key):
-                server = next((q for q in [p, *descendants(procs, p.pid)] if q.ports and q.key not in going), None)
+            if p.orphan and not p.database and p.uid == self.source.uid and p.key in before and not before[p.key].orphan and self.near(p.key):
+                server = next((q for q in [p, *descendants(procs, p.pid)] if q.server and q.key not in going), None)
                 if server:
                     return self.say(tr("{title} :{port}: left behind by what started it. It's at the top of x", title=fit(server.title, 20), port=server.ports[0]), 86400 if self.away else 15)        # Waits until the user is back
 

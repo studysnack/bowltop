@@ -39,6 +39,7 @@ HABITS = [(re.compile(who, re.I), re.compile(code), frozenset(takes.split())) fo
     (r"php", r"-r", "-d"))]
 WHALES = re.compile(r"((com\.)?docker|orbstack|colima|podman|lima|qemu|vmmem|containerd|utm|vmware|parallels|virtualbox)", re.I)      # A computer inside the computer
 AGENTS = {"claude", "codex", "agy", "gemini", "opencode", "aider", "goose", "crush", "amp", "copilot", "cursor-agent", "qwen", "grok", "droid", "kimi"}      # AIs that work in a terminal. Each folder is its own school
+EPHEMERAL = 32768 if sys.platform.startswith("linux") else 49152      # From here up the system hands out ports to anyone who asks for any
 DATABASES = {"postgres", "postmaster", "redis-server", "valkey-server", "mysqld", "mariadbd", "mongod", "clickhouse", "clickhouse-server", "clickhouse-serv", "cockroach", "influxd", "neo4j", "sqlservr", "memcached"}      # Linux cuts names at 15 characters
 CURSOR = re.compile(r"/cursor-agent/versions/[^/\s]+/index\.js(\s|$)")      # Cursor's CLI is node running this. It can be started as cursor-agent or just agent
 UNSAFE = re.compile(r"[;&|<>$`\\\"'(){}\[\]*?!#~^]")      # Characters a shell reads with another meaning
@@ -124,7 +125,7 @@ class Proc:
     @property
     def server(self) -> bool:
         """Listening on a port. Excludes ports apps use among themselves and ephemeral ones."""
-        return bool(self.ports) and self.ports[0] < 49152 and not self.bundled
+        return bool(self.ports) and self.ports[0] < EPHEMERAL and not self.bundled
 
     @property
     def online(self) -> bool:

@@ -12,6 +12,7 @@
 - What a server prints into the same terminal no longer stays on the aquarium. The screen is drawn again every 3 seconds while something else runs there
 - When a terminal is closed and a server started there goes on without it, the aquarium says so at once, with its port
 - `bowl server` lists only servers, not every shell with the word in its command
+- On Linux, a program that only has a temporary port from the system (32768 and up) is no longer taken for a server
 - `npm run dev` is called that, not only `run`. The same goes for pnpm, yarn and bun
 - When a server is closed and something starts it again, you are told so
 - When a server is closed but its workers still hold the port, you are told who they are. That goes for a server under `npm` too, which has no port of its own

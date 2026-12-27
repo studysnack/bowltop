@@ -24,10 +24,11 @@ class MenuBar(unittest.TestCase):
     source = CODE / "bar" / "bar.swift"
 
     def test_same_things_are_protected(self):
-        from src.procs import PROTECTED_NAMES, PROTECTED_PATHS
+        from src.procs import DATABASES, PROTECTED_NAMES, PROTECTED_PATHS
         text = self.source.read_text(encoding="utf-8")
-        names, paths = (re.findall(r'"([^"]+)"', re.search(r"let %s[^=]*= \[(.*?)\]" % what, text)[1]) for what in ("systemNames", "systemPaths"))
+        names, paths, bases = (re.findall(r'"([^"]+)"', re.search(r"let %s[^=]*= \[(.*?)\]" % what, text)[1]) for what in ("systemNames", "systemPaths", "databases"))
         self.assertEqual((set(names), tuple(paths)), (set(PROTECTED_NAMES), PROTECTED_PATHS))
+        self.assertEqual(set(bases), DATABASES)
 
     @unittest.skipUnless(sys.platform == "darwin" and shutil.which("swiftc"), "macOS와 swiftc가 있어야 한다")
     def test_builds_and_knows_this_test(self):

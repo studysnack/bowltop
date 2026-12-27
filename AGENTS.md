@@ -74,7 +74,7 @@ Calling `RealSource()` gives the right one of `mac.py`, `linux.py` and `windows.
 - **Never kill a real program while testing.** When mashing keys or testing kill, always start with `--demo`. Tests that really kill something only touch processes they started themselves.
 - Don't commit or push until the user asks for it.
 - Always ask before killing, with "don't kill" as the default. System processes, other users' processes and the terminal the aquarium runs in can't be killed (`RealSource.protected`). The PID and start time are checked again right before sending.
-- What counts as a server left behind is in two places as well: `mark_orphans` and `forgotten` in Python, `Meter.forgotten` in `bar.swift`. Change both.
+- What counts as a server left behind is in two places as well: `mark_orphans` and `forgotten` in Python, `Meter.forgotten` in `bar.swift`. Change both. Databases are left out, because they may be left running on purpose.
 - The Mac's protected list is in two places, `procs.py` and `bar/bar.swift`. On Linux and Windows it is `DESKTOP` and `CORE`. A test checks that they match.
 - While testing, don't open terminal windows, capture the screen or make sounds. To see the screen, draw it with `tools/shot.py`.
 - `--line` changes the settings of an AI, such as `~/.claude/settings.json`. Users turn it on themselves, so don't turn it on for testing. `--claude` is the old name of `--line claude`.
@@ -130,7 +130,7 @@ Tests are split by subject, one file each in `tests/`. What they share is in `co
 
 ```bash
 python3 -m unittest tests.test_language          # only one subject
-python3 -m unittest                  # 343 tests, a minute or two. Running two at once makes test_real_children fail, because each counts the other's processes
+python3 -m unittest                  # 344 tests, a minute or two. Running two at once makes test_real_children fail, because each counts the other's processes
 /usr/bin/python3 -m unittest         # also on the 3.9 that comes with the Mac
 uv run tools/shot.py out.png 120x30 --quarter --seconds 9 --keys "x down space"    # as seen in the Mac's own Terminal
 uv run tools/sheet.py sheet.png 2 a.png b.gif@0.5                                  # several pictures in one

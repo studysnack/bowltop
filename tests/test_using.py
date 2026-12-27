@@ -135,6 +135,11 @@ class Fishing(unittest.TestCase):
         app.receive(sample(shell, server, alone))
         app.receive(sample(shell, server, replace(alone, orphan=True)))         # Holds no port
         self.assertNotIn(":3000", app.message)
+        for other in (replace(alone, name="redis-server", ports=(6379,)), replace(alone, ports=(60123,))):         # A database may be left on purpose, and a port from the system is no server
+            app.receive(sample(shell, server, other))
+            app.message = ""
+            app.receive(sample(shell, server, replace(other, orphan=True)))
+            self.assertEqual(app.message, "")
         app.receive(sample(replace(shell, orphan=True), server))         # The shell is the orphan, but the server is what matters
         self.assertIn("node :3000", app.message)
         self.assertLessEqual(width(app.message), 76)
