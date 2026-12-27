@@ -24,7 +24,7 @@ from .procs import (AWAKE, HOME, LONG_ARGS, MIC, NAP, ORPHAN, SHELLS, SOUND, STA
 from .tape import Past, Tape, busiest
 from .term import Console, Terminal, browse, copy, guard, notifies, notify, prepare, window
 from .why import BAD, NOTE, Reason, chore, reasons
-from .world import SIGNS, TOIL, Creature, World, always, digging, lasting, size, speed, traffic
+from .world import SIGNS, TOIL, Creature, World, ago, always, digging, lasting, size, speed, traffic
 
 INK, BOLD, HOT = "", "1", "1;" + ACCENT
 JAMO = dict(zip("ㅂㅌㅛㅜㅗㅓㅏㅣㄹㅔㅇㄴㅎㅠㅡㅊㅍㅈㄱㅐㅅ", "qxynhjklfpdsgbmcvwrot"))        # So keys work with the Korean keyboard on
@@ -61,17 +61,6 @@ def typed(text: str) -> str:
 def plain(event):
     """The character to read as a command key. The same key even with the Korean keyboard or Caps Lock on."""
     return JAMO.get(event, event.lower() if isinstance(event, str) and len(event) == 1 else event)
-
-
-def ago(seconds: float) -> str:
-    s = max(0, int(seconds))
-    if s < 60:
-        return tr("{s}s", s=s)
-    if s < 3600:
-        return tr("{minutes}m", minutes=s // 60)
-    if s < 86400:
-        return tr("{hours}h {minutes}m", hours=s // 3600, minutes=s % 3600 // 60)
-    return tr("{days}d {hours}h", days=s // 86400, hours=s % 86400 // 3600)
 
 
 def took(seconds: float) -> str:
@@ -1993,7 +1982,7 @@ def main() -> int:
     ap.add_argument("--every", type=float, default=2, help=tr("seconds between readings (default 2)"))
     ap.add_argument("--saver", action="store_true", help=tr("screen saver. Fish only, no text. Any key ends it"))
     ap.add_argument("--no-mouse", action="store_true", help=tr("leave the mouse alone, so you can select text in the terminal"))
-    ap.add_argument("--bar", action="store_true", help=tr("put a little aquarium in the menu bar (macOS)"))
+    ap.add_argument("--bar", nargs="?", const="on", choices=("on", "off", "stay"), metavar="{on,off}", help=tr("put a little aquarium in the menu bar, or in the tray on Linux and Windows. Add off to take it out"))        # stay is what on starts
     ap.add_argument("--line", nargs="+", metavar="AI", help=tr("put a two-line aquarium in the status line of claude, agy, copilot or qwen. Add off to take it out"))
     ap.add_argument("--udp", nargs="?", const="on", choices=("on", "off"), help=tr("count UDP in network use too. Needs admin rights once to allow it. Add off to turn it off (Linux)"))
     ap.add_argument("--claude", nargs="?", const="on", choices=("on", "off"), help=argparse.SUPPRESS)        # The old name. The same as --line claude
@@ -2005,7 +1994,7 @@ def main() -> int:
     if args.dots != "auto":
         dots.use({"solid": dots.SOLID, "sixth": dots.SIXTH, "quarter": dots.QUARTER, "braille": dots.BRAILLE}[args.dots])
     if args.bar:
-        return bar()
+        return bar(args.bar)
     if args.claude:
         args.line = ["claude", args.claude]
     if args.udp:

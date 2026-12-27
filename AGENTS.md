@@ -2,7 +2,7 @@
 
 A terminal aquarium where running processes swim as fish. How to use it and what it does are in [`README.md`](README.md) (Korean: [`README.ko.md`](README.ko.md)). This file holds only what you need to know to change the code.
 
-- Runs on macOS, Linux and Windows. Python 3.9 or later, standard library only. The menu bar aquarium is Swift and the status line aquarium is C.
+- Runs on macOS, Linux and Windows. Python 3.9 or later, standard library only. The menu bar aquarium of the Mac is Swift, the tray one of Linux and Windows is Python, and the status line aquarium is C.
 - The name is **bowltop**, and both `bowltop` and `bowl` are commands. The top left of the screen and notifications say `bowltop` too. When Korean text refers to the thing itself, it says "어항" (aquarium).
 - **Write comments, docstrings and this file in English.** Text on screen is written in both Korean and English (see "Languages").
 - The README is in English by default (`README.md`), with a link to Korean at the top. Change both when you change one. Don't claim that something works if it hasn't been run.
@@ -67,6 +67,8 @@ Calling `RealSource()` gives the right one of `mac.py`, `linux.py` and `windows.
 - If the window closes, a signal ends it, or it dies from an error, there is nowhere to explain how to undo things. So it puts back what it paused or slowed by itself (`App.restore`).
 - What `--bar` and `--line` build goes into `~/Library/Application Support/bowltop`, on Linux `~/.local/share/bowltop`, on Windows `%LOCALAPPDATA%\bowltop`. Nothing is written to the install folder. With brew, that folder disappears on upgrade. After an upgrade bowltop builds the status line aquarium again by itself (`renew`), but not when run from a git checkout, so testing never replaces the one in use.
 
+- **The tray** (`--bar` on Linux and Windows). `Tray` in `tray.py` measures in a thread and makes the rows, and each system's part only draws and tells which row was clicked. An icon is 16 to 48 pixels, so it holds the water and one fish, and it changes at most a few times a second because every new picture costs the panel work. Killing takes a second row in a branch, after "don't kill". Python has no D-Bus, so `tray_linux.py` speaks the little that is needed (`StatusNotifierItem` and `com.canonical.dbusmenu`). Each row keeps its number for good: a menu may be open while the list changes, and a click must mean the row that was seen. The panel asks about the icon before it answers the registration, so never wait for that answer. On Windows the window is hidden but not message-only, or it wouldn't hear that Explorer has started again.
+
 ## Must keep
 
 - **Never kill a real program while testing.** When mashing keys or testing kill, always start with `--demo`. Tests that really kill something only touch processes they started themselves.
@@ -111,6 +113,7 @@ The code is in `src/` and the tests are in `tests/`. `bowltop.py` at the root is
 | `draw.py` | Colors, character cells (`Canvas`), sending only changed cells (`Painter`) |
 | `fish.py`, `quad.py`, `dots.py` | Character art and dots |
 | `usage.py` | An AI's remaining context and limits. Reads only numbers, from the file the status line aquarium writes and from Codex session files |
+| `tray.py`, `tray_linux.py`, `tray_windows.py` | The aquarium in the tray (`--bar` on Linux and Windows): what is shared, then each system's part |
 | `only.py` | Show only this, the family tree, waiting for something to start |
 | `tape.py` | Looking back. Written only to memory, every 5 seconds (about 13 MB for 6 hours) |
 | `why.py`, `diary.py`, `guide.py`, `season.py` | Why slow, ended programs, the picture guide, what sits on the floor (a treasure chest that lets out bubbles when clicked, the tree 12/15 to 12/25) |
@@ -126,7 +129,7 @@ Tests are split by subject, one file each in `tests/`. What they share is in `co
 
 ```bash
 python3 -m unittest tests.test_language          # only one subject
-python3 -m unittest                  # 317 tests, a minute or two. Running two at once makes test_real_children fail, because each counts the other's processes
+python3 -m unittest                  # 334 tests, a minute or two. Running two at once makes test_real_children fail, because each counts the other's processes
 /usr/bin/python3 -m unittest         # also on the 3.9 that comes with the Mac
 uv run tools/shot.py out.png 120x30 --quarter --seconds 9 --keys "x down space"    # as seen in the Mac's own Terminal
 uv run tools/sheet.py sheet.png 2 a.png b.gif@0.5                                  # several pictures in one
@@ -200,6 +203,7 @@ The version is written in one place, `VERSION` in `src/__init__.py`, and `CHANGE
 - How `quarter` looks in the Mac's own Terminal. Only checked, under the same conditions, that no braille comes out.
 - How `sixth` looks in iTerm.
 - The opened menu of the menu bar aquarium. Only seen as an image file.
+- The tray on a real Linux or Windows computer. On virtual screens in containers it was seen in GNOME Shell (with the AppIndicator extension), KDE Plasma, Xfce and Wine, where killing from the menu, opening the big aquarium and removing it were tried.
 - GNOME and KDE themselves. An Xfce desktop on a virtual screen (Xvfb in a container) showed the screen in GNOME Terminal, Konsole and Xfce Terminal, and the notification arrived.
 - GPU use on Linux. Only tried with made-up files and a made-up `nvidia-smi`.
 

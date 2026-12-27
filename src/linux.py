@@ -25,7 +25,8 @@ INITS = {"systemd", "init"}    # What adopts processes that lost their parent
 # Killing these cuts off the screen, sound or login. Never touched, even when they belong to the user
 DESKTOP = {"gnome-shell", "gnome-session", "gnome-session-binary", "gnome-session-b", "mutter", "kwin_x11", "kwin_wayland", "plasmashell", "ksmserver", "startplasma-x11", "startplasma-wayland",
            "xfce4-session", "xfwm4", "cinnamon", "cinnamon-session", "mate-session", "marco", "lxsession", "lxqt-session", "sway", "Hyprland", "i3", "openbox", "weston", "niri", "river", "labwc",
-           "Xorg", "Xwayland", "X", "dbus-daemon", "dbus-broker", "dbus-broker-launch", "pipewire", "pipewire-pulse", "wireplumber", "pulseaudio", "gnome-keyring-daemon", "ibus-daemon", "fcitx5"}
+           "Xorg", "Xwayland", "X", "dbus-daemon", "dbus-broker", "dbus-broker-launch", "pipewire", "pipewire-pulse", "wireplumber", "pulseaudio", "gnome-keyring-daemon", "ibus-daemon", "fcitx5",
+           "xfce4-panel", "mate-panel", "lxqt-panel", "kded5", "kded6"}
 
 
 def slurp(path: str) -> bytes:

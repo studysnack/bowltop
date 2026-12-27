@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `--bar` works on Linux and Windows too. It puts a small aquarium in the tray next to the clock: the water is memory, the fish is the busiest program, and a yellow light means a server was left behind. Its menu lists those servers with their ports and folders, and can open or close them. `--bar off` takes it out. GNOME needs the AppIndicator extension, which Ubuntu comes with
 - `x` lists servers of the same name one by one with their ports, as in `node :3000` and `node :3001`, and puts forgotten servers first. They used to be one row, so closing one closed them all. The folder it runs in is shown too
 - Finding `memory` or `cpu` lists what uses the most, as in `bowl memory`. It used to say there was nothing unless something was growing
 - In narrow windows the list of what was found keeps names and ports

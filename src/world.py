@@ -171,6 +171,17 @@ def swimmer(p: Proc) -> str:
     return "octopus" if p.agent else "seahorse" if p.database else "fish/" + art.coat_of(p.app)
 
 
+def ago(seconds: float) -> str:
+    s = max(0, int(seconds))
+    if s < 60:
+        return tr("{s}s", s=s)
+    if s < 3600:
+        return tr("{minutes}m", minutes=s // 60)
+    if s < 86400:
+        return tr("{hours}h {minutes}m", hours=s // 3600, minutes=s % 3600 // 60)
+    return tr("{days}d {hours}h", days=s // 86400, hours=s % 86400 // 3600)
+
+
 def size(mb: float) -> str:
     return f"{mb / 1024:.1f}GB" if mb >= 1000 else f"{mb:.0f}MB"
 

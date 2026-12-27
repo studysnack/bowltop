@@ -224,13 +224,16 @@ def udp(how: str) -> int:
     return 0
 
 
-def bar() -> int:
-    """Puts a small aquarium in the menu bar. Builds it the first time."""
+def bar(what: str = "on") -> int:
+    """Puts a small aquarium in the menu bar, or in the tray where there is none. Builds the one for the Mac the first time."""
+    if not MAC:
+        from .tray import tray
+        return tray(what)
     folder = Path(__file__).resolve().parent / "bar"
     source, made = folder / "bar.swift", kept("bowltop-bar")
-    if not MAC:
-        print(tr("The menu bar aquarium only works on macOS"), file=sys.stderr)
-        return 1
+    if what != "on":                                             # Ending it from outside would leave slow what was slowed there
+        print(tr("Click it in the menu bar and choose 'Remove from menu bar'"))
+        return 0
     if subprocess.run(["pgrep", "-U", str(os.getuid()), "-f", f"^{re.escape(str(made))}"], capture_output=True).returncode == 0:
         print(tr("It's already in the menu bar. To remove it, click it and choose 'Remove from menu bar'") if current(source, made) else
               tr("The one in the menu bar is an older version. Click it, choose 'Remove from menu bar', then run --bar again"))
