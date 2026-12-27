@@ -14,7 +14,9 @@
 - `bowl server` lists only servers, not every shell with the word in its command
 - `npm run dev` is called that, not only `run`. The same goes for pnpm, yarn and bun
 - When a server is closed and something starts it again, you are told so
-- When a server is closed but its workers still hold the port, you are told who they are
+- When a server is closed but its workers still hold the port, you are told who they are. That goes for a server under `npm` too, which has no port of its own
+- When nothing is found on a port, as in `bowl 3000`, you are told whether the port is free or taken by something that can't be seen, such as another user's program
+- A mistyped option gets a line or two that name it and suggest the right one, not the list of all options
 - Searching for a port no longer lists programs that only have the number in their command
 - Paste an address such as `localhost:3000` or `http://127.0.0.1:5173/` to find the server behind it
 - The question before closing a server shows its port, and "killing…" turns into "killed" once the program is gone

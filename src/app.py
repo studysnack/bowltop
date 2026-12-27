@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import difflib
 import os
 import re
 import sys
@@ -933,6 +934,10 @@ class App:
         """All descendants of this process."""
         return descendants(self.everyone(), key[0])
 
+    def moorings(self, p: Proc) -> list[int]:
+        """The ports that should be free once this is gone. npm and shells have none of their own, and may end without the server under them."""
+        return [*p.ports, *(port for q in self.family(p.key) if q.server for port in q.ports)]
+
     def work(self, procs: list[Proc]) -> str:
         """What these processes and their descendants are doing now. Empty if idle."""
         family = [q for p in procs for q in [p, *self.family(p.key)] if q.cpu >= 1 or MIC in q.holds or SOUND in q.holds]
@@ -1100,7 +1105,7 @@ class App:
             if not keys:
                 return self.say(next((v for v in result.values() if v), tr("There's nothing to kill")))
             self.world.cast_net(keys)
-            self.haul = (keys, time.monotonic(), {port for p in self.caged if p.key in keys for port in p.ports})
+            self.haul = (keys, time.monotonic(), {port for p in self.caged if p.key in keys for port in self.moorings(p)})
             self.say(tr("Killing {count}…", count=len(keys)), 6)
             return self.resample()
         c = self.world.creatures.get(proc.key) if proc else None
@@ -1121,7 +1126,7 @@ class App:
         self.world._set(c, "hooked")
         tip = "" if self.tipped or not self.recipes.get(proc.key, (None, ""))[1] else tr(" To start it again, copy its command from d")        # Said only once
         self.tipped = self.tipped or bool(tip)
-        self.closing[proc.key] = tip, proc.ports, time.monotonic()
+        self.closing[proc.key] = tip, self.moorings(proc), time.monotonic()
         self.say(tr("{title}: killing…", title=proc.title) + tip, 8 if tip else 4.5)
         self.resample()
 
@@ -1146,6 +1151,13 @@ class App:
     def topics(self) -> list[tuple[str, list[Proc]]]:
         """Words to show before anything is typed. Only the ones that match something now."""
         return [(word, found) for word in TOPICS if (found := [p for p in self.search(typed(word)) if self.means(p, typed(word))])]
+
+    @per_sample
+    def lacking(self, q: str) -> str:
+        """What to say when nothing was found. For a port, whether it is free is what was really asked."""
+        port = number(q)
+        free = self.source.vacant(port) if port and port < 65536 else None
+        return tr("Port {port} is free", port=port) if free else tr("Port {port} is taken by something not seen here, maybe another user's", port=port) if free is False else ""
 
     def means(self, p: Proc, q: str) -> bool:
         """Whether the word says what this one is or does, rather than being somewhere in its name."""
@@ -1740,7 +1752,7 @@ class App:
             on = i == self.cursor
             lines.append([self.pointer(on, i), (left + " " * (room - width(right) - width(left)), ACCENT if on else INK), (right, ACCENT if on else GRAY)])
         if typed and not found:
-            lines.append([(tr("  No such fish"), GRAY)])
+            lines.append([(fit("  " + self.lacking(typed_in), self.cols - 4) if self.lacking(typed_in) else tr("  No such fish"), GRAY)])
         lines += [[]] * (show + 1 + self.airy - len(lines))
         at = f"{min(self.cursor, len(found) - 1) + 1}/" if len(found) > show else ""
         lines.append(self.hints(*[("↑↓", tr("pick")), ("Enter", tr("show"))] * bool(found), ("Esc", tr("close")), lead=tr("{at}{count} fish", at=at, count=len(found)) if found and typed else ""))
@@ -1932,6 +1944,12 @@ def listing(source, q: str) -> str:
     return "\n".join(out)
 
 
+def nothing(source, q: str) -> str:
+    """What to say in a pipe when nothing was found."""
+    lacking = App(source, 80, 24).lacking(q)
+    return f"bowltop: {lacking}" if lacking else tr("bowltop: no such program")
+
+
 def photo(source, cols: int, rows: int, demo: bool, only: list = [], light: bool = False) -> str:
     """One picture of the aquarium now. Text only, so it makes a nice greeting when a terminal opens."""
     app = App(source, cols, rows + 3, demo=demo)
@@ -1969,9 +1987,17 @@ def tell(make) -> int:
     return 0
 
 
+class Options(argparse.ArgumentParser):
+    def error(self, message: str) -> None:
+        """Only what is wrong. All the options before it would push it off a small window."""
+        wrong = re.search(r": (--[\w-]+)", message) if message.startswith("unrecognized") else None
+        close = difflib.get_close_matches(wrong[1], [name for name in self._option_string_actions if name != "--claude"], 1) if wrong else []
+        self.exit(2, f"bowltop: {message}\n" + (tr("Did you mean {option}?", option=close[0]) + "\n" if close else "") + tr("To see the options: bowltop --help") + "\n")
+
+
 def main() -> int:
     prepare()
-    ap = argparse.ArgumentParser(prog="bowltop", description=tr("A terminal aquarium where your running programs swim as fish"))
+    ap = Options(prog="bowltop", description=tr("A terminal aquarium where your running programs swim as fish"))
     ap.add_argument("find", nargs="*", metavar=tr("FIND"), help=tr("find this right away: a name, port, PID or folder (e.g. bowltop 3000)"))
     ap.add_argument("--demo", action="store_true", help=tr("practice with fake processes (killing them does nothing)"))
     ap.add_argument("--only", metavar=tr("NAME"), help=tr("show only this program and what runs under it. Waits if it isn't running yet. Commas for several (e.g. --only claude,node)"))
@@ -2015,7 +2041,7 @@ def main() -> int:
         told = listing(source, sought)
         if told:
             return tell(lambda: told)
-        print(tr("bowltop: no such program"), file=sys.stderr)
+        print(nothing(source, sought), file=sys.stderr)
         return 1                                                 # As grep does
     if not (sys.stdin.isatty() and sys.stdout.isatty()):
         where = tr("run this in a terminal") + (tr(". In Git Bash, put winpty in front") if WINDOWS else "")

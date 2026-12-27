@@ -476,6 +476,10 @@ class RealSource:
         """Whether slowing down can't be undone. If so, ask first."""
         return False
 
+    def vacant(self, port: int) -> bool | None:
+        """Whether a port that none of the programs here has is really free. None if that can't be told. Windows shows the ports of everyone."""
+        return True
+
     def argv(self, pid: int) -> list[str]:
         """The command exactly as words. An empty list if unknown."""
         return []
@@ -740,6 +744,9 @@ class DemoSource:
 
     def sticky(self, proc: Proc) -> bool:
         return False
+
+    def vacant(self, port: int) -> bool | None:
+        return True
 
     def command(self, proc: Proc) -> str:
         return proc.args or proc.path

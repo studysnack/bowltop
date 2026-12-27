@@ -195,6 +195,30 @@ class Fishing(unittest.TestCase):
         app.receive(sample(again))                               # Something starts it again by itself
         self.assertIn(tr("{title} :{port}: started again", title="gunicorn", port=3000), app.message)
 
+    def test_says_when_the_server_under_npm_stays(self):
+        """npm has no port of its own, so the one under it has to be watched."""
+        for word in ("space", ""):                               # Together with others, and alone
+            app = App(DemoSource(), 110, 32, seed=3)
+            uid = app.source.uid
+            npm, node = replace(proc(500, "npm", ppid=1), uid=uid, orphan=True), replace(proc(501, "node", ppid=500), uid=uid, ports=(3000,))
+            sample = lambda *more: replace(app.source.sample(), procs=list(more))
+            app.source.sample = lambda now=app.source.sample(): now
+            app.source.kill = lambda p, force=False: None
+            app.source.kill_all = lambda procs, force=False: {p.key: None for p in procs}
+            app.receive(sample(npm, node))
+            if word:
+                app.caged, app.action = [npm], "net"
+                app.cast()
+                self.assertEqual(app.haul[2], {3000})
+            else:
+                app.target, app.action, app.force = npm, "kill", False
+                app.cast()
+                app.receive(sample(replace(node, ppid=1, orphan=True)))
+                app.freed = (app.freed[0], app.freed[1] - 2, app.freed[2])
+                app.receive(sample(replace(node, ppid=1, orphan=True)))
+                self.assertIn("3000", app.message)
+                self.assertIn("node", app.message)
+
     def test_a_port_number_is_not_looked_for_in_commands(self):
         app = App(DemoSource(), 110, 32, seed=3)
         server, other = replace(proc(500, "node"), ports=(3000,)), replace(proc(501, "tail"), args="tail -n 3000 log")

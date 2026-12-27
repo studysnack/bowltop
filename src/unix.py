@@ -1,8 +1,10 @@
 """Shared by macOS and Linux. Kills and freezes by sending signals."""
 from __future__ import annotations
 
+import errno
 import os
 import signal
+import socket
 
 from .procs import SHELLS, Proc, RealSource
 
@@ -23,6 +25,22 @@ class UnixSource(RealSource):
             except ProcessLookupError:                     # If the earlier signal already made it leave, all the better
                 if not i:
                     raise
+
+    def vacant(self, port: int) -> bool | None:
+        """Ports of other users can't be read, but taking one for a moment tells whether it is in use. Nobody can connect to it meanwhile."""
+        sure = False
+        for family, host in ((socket.AF_INET, ""), (socket.AF_INET, "127.0.0.1"), (socket.AF_INET6, "::"), (socket.AF_INET6, "::1")):
+            try:
+                with socket.socket(family, socket.SOCK_STREAM) as s:
+                    s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)       # Or connections that ended a moment ago count
+                    if family == socket.AF_INET6:
+                        s.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
+                    s.bind((host, port))
+                    sure = True
+            except OSError as e:                           # Low ports may not be ours to take, and there may be no IPv6
+                if e.errno == errno.EADDRINUSE:
+                    return False
+        return sure or None
 
     def hold(self, now: Proc, on: bool) -> None:
         os.kill(now.pid, signal.SIGSTOP if on else signal.SIGCONT)

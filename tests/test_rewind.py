@@ -1,5 +1,8 @@
 """Looking back in time"""
+import io
 import os
+import socket
+import sys
 import time
 import unittest
 from dataclasses import replace
@@ -7,7 +10,8 @@ from unittest import mock
 
 from tests.common import proc
 from src.draw import char_width
-from src.app import App, exact, listing, spell
+from src.app import App, exact, listing, main, nothing, spell
+from src.lang import WINDOWS, tr
 from src.procs import DemoSource, Sample
 from src.tape import GAP, Tape
 
@@ -157,6 +161,37 @@ class Rewind(unittest.TestCase):
         self.assertEqual(exact("3000", us[:4], us), [])
         self.assertRegex(listing(DemoSource(), "3000"), r"^ *\d+  dev-server :3000  \d+MB  .+$")
         self.assertEqual(listing(DemoSource(), "nosuch"), "")
+
+    def test_a_port_nobody_here_has(self):
+        """Whether it is free is what was asked. One held by another user can't be seen, so it isn't called free."""
+        source = DemoSource()
+        self.assertEqual(nothing(source, "nosuch"), tr("bowltop: no such program"))
+        self.assertEqual(nothing(source, "99999"), tr("bowltop: no such program"))
+        self.assertIn(tr("Port {port} is free", port=9999), nothing(source, "localhost:9999"))
+        source.vacant = lambda port: False
+        self.assertIn(tr("Port {port} is taken by something not seen here, maybe another user's", port=9999), nothing(source, "9999"))
+        source.vacant = lambda port: None
+        self.assertEqual(nothing(source, "80"), tr("bowltop: no such program"))
+
+    @unittest.skipIf(WINDOWS, "Windows shows every port")
+    def test_whether_a_port_is_free(self):
+        from src.unix import UnixSource
+        vacant = lambda port: UnixSource.vacant(None, port)
+        for family, host in ((socket.AF_INET, "127.0.0.1"), (socket.AF_INET, "")):
+            with socket.socket(family) as s:
+                s.bind((host, 0))
+                s.listen()
+                port = s.getsockname()[1]
+                self.assertIs(vacant(port), False)
+            self.assertIs(vacant(port), True)
+
+    def test_a_wrong_option_is_named_in_a_line_or_two(self):
+        for words, told in ((["--thme", "light"], "--theme"), (["--fps", "x"], "--fps"), (["--zzzz"], "--zzzz")):
+            with mock.patch.object(sys, "argv", ["bowltop", *words]), mock.patch.object(sys, "stderr", io.StringIO()) as said, self.assertRaises(SystemExit) as end:
+                main()
+            self.assertEqual(end.exception.code, 2)
+            self.assertIn(told, said.getvalue())
+            self.assertLessEqual(said.getvalue().count("\n"), 3)
 
     def test_words_only_tell_what_the_system_is_at(self):
         source = DemoSource()
