@@ -425,11 +425,11 @@ class Fishing(unittest.TestCase):
         app = self.app()
         app.key("g")
         groups = {(name, why): len(ps) for name, why, ps in app.suspects()}
-        self.assertEqual(groups, {("zsh", "고아"): 3, ("dev-server", "고아"): 1, ("vim", "멈춤"): 1, ("train.py", "계속 바쁨"): 1})
-        app.key("down"), app.key("enter")                   # If none were added, ask about the one pointed at
+        self.assertEqual(groups, {("zsh", "고아"): 3, ("dev-server :3000", "고아"): 1, ("vim", "멈춤"): 1, ("train.py", "계속 바쁨"): 1})
+        app.key("enter")                                    # If none were added, ask about the one pointed at. Servers come first
         self.assertEqual((app.mode, [p.name for p in app.caged]), ("confirm", ["dev-server"]))
         app.key("esc"), app.key("g")
-        app.key(" ")                                        # Only the top group (zsh)
+        app.key("down"), app.key(" ")                       # Only the second group (zsh)
         app.key("enter")
         self.assertEqual((app.mode, app.action, app.answer), ("confirm", "net", 0))
         text = "".join("".join(c[0] for c in line) for line in app.draw().cells)
@@ -439,7 +439,7 @@ class Fishing(unittest.TestCase):
         app.asked_at -= 1
         app.key("enter")                                    # The default is not to kill
         self.assertEqual((app.mode, len(app.source.procs)), ("watch", before))
-        for key in ("g", " ", "enter", "down"):
+        for key in ("g", "down", " ", "enter", "down"):
             app.key(key)
         app.asked_at -= 1
         app.key("enter")
@@ -457,7 +457,7 @@ class Fishing(unittest.TestCase):
 
     def test_net_kills_are_noted_as_killed(self):
         app = self.app()
-        for key in ("g", "down", "enter", "down"):
+        for key in ("g", "enter", "down"):
             app.key(key)
         app.asked_at -= 1
         app.key("enter")
@@ -777,7 +777,7 @@ class Fishing(unittest.TestCase):
     def test_net_catches_only_what_was_shown(self):
         """A new orphan that appears while the question is up is left alone, even with the same name."""
         app = self.app()
-        for key in ("g", " ", "enter", "down"):
+        for key in ("g", "down", " ", "enter", "down"):
             app.key(key)
         late = Proc(**{**next(p for p in app.source.procs if p.name == "zsh" and p.orphan).__dict__, "pid": 7777})
         app.source.procs.append(late)
@@ -1049,6 +1049,28 @@ class Fishing(unittest.TestCase):
             rows = ["".join(c for c, _ in row).strip() for row in app.draw().cells[app.edge + 1:]]
             self.assertEqual(rows[:2], ["a-server-with-quite-a-long-name.py: killed.", "To start it again, copy its command from d"])
             self.assertIn("q ", rows[2])
+
+    def test_servers_of_one_name_are_listed_by_port(self):
+        """They were one row, "node x3", so closing one meant closing all of them, and nothing told which was which."""
+        app = self.app()
+        base = next(p for p in app.source.procs if p.title == "dev-server")
+        node = lambda pid, **more: replace(base, pid=pid, name="node", path="/usr/bin/node", args="node server.js", task="", **more)
+        app.source.procs += [node(9000, ports=(3000,)), node(9001, ports=(3001,)), node(9002, ports=(3001,)),
+                             node(9003, ports=()), replace(node(9004, ports=(5173,)), ppid=9003, orphan=False)]
+        app.receive(app.source.sample())
+        app.key("x")
+        rows = {name: [p.pid for p in ps] for name, why, ps in app.catch() if why and name.startswith("node")}
+        self.assertEqual(rows, {"node :3000": [9000], "node :3001": [9001, 9002], "node :5173": [9003]})
+        self.assertRegex(app.catch()[0][0], r":\d+$")            # Where the notice about a server left behind says it is
+        at = next(i for i, g in enumerate(app.catch()) if g[0] == "node :3000")
+        for _ in range(at):
+            app.key("down")
+        app.source.procs = [replace(p, ports=(4000,)) if p.pid == 9000 else p for p in app.source.procs]
+        app.receive(app.source.sample())
+        self.assertEqual(app.catch()[app.cursor][2][0].pid, 9000)           # Another port while choosing must not move the row away
+        app.key("enter")
+        self.assertEqual([p.pid for p in app.caged], [9000])
+        self.assertIn("node :3000", "".join(c for row in app.draw().cells for c, _ in row))
 
     def test_children_left_slow_are_remembered(self):
         """Only what started them was remembered, so once that had ended nothing told how to undo it."""

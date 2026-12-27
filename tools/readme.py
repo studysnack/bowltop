@@ -304,7 +304,7 @@ def shoot(lang: str, name: str, size: str, seconds: str, after: str, keys: str, 
 
 
 SCREENS = {
-    "demo": ("demo.gif", "100x30", 9, 13, "", ". . . . x . . down . . enter . . down . enter . . . . . .", True),
+    "demo": ("demo.gif", "100x30", 9, 13, "", ". . . . x . . . . . enter . . down . enter . . . . . .", True),
     "why": ("why.png", "100x30", 9, 0.3, "w", "", False),
     "only": ("only.gif", "100x28", 5, 17, "", ". o . b u i l d . enter . . . . . . . . . . . . . . .", True),
     "rewind": ("rewind.gif", "100x30", 5, 14, "r", ". . tab . . . left . left . . . tab . . . . . esc . .", False),

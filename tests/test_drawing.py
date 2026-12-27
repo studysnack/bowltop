@@ -530,7 +530,7 @@ class Living(unittest.TestCase):
         app.receive(Sample([base, idle], 1 << 30, 16 << 30))
         self.assertEqual((app.world.creatures[base.key].look[0], app.world.creatures[idle.key].look[0]), ("seahorse", "crab"))
         self.assertEqual([name for name, _, _ in app.suspects()], ["api"])
-        self.assertIn("postgres", [name for name, _, _ in app.others()])
+        self.assertIn("postgres :5432", [name for name, _, _ in app.others()])
         self.assertIn("데이터베이스", app.warning([base]))
         self.assertEqual(app.warning([idle]), "")
         self.assertEqual([p.name for p in app.search("서버")], ["postgres", "api"])          # Lowest port first

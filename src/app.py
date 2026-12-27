@@ -161,6 +161,7 @@ class App:
         self.basket: set = set()            # The groups put in the net
         self.rank: dict = {}                # The order each group was first seen in since the net was opened
         self.point: tuple | None = None     # The group the net points at
+        self.berths: dict = {}              # The port each process is listed under in the net
         self.haul: tuple | None = None      # (what was caught with the net, when)
         self.closing: dict = {}             # What was asked to quit one at a time: (the tip to go with the news that it did, its ports, when)
         self.freed: tuple | None = None     # (ports that should be free now, since when, when it was asked)
@@ -340,6 +341,7 @@ class App:
         self.rested(here, time.time())
         self.folders = {}                                        # Asked again for each sample, because a shell can move to another folder
         self.inherit(sample.procs, here)
+        self.berths = {k: port for k, port in self.berths.items() if k in here}
         now, still = time.monotonic(), {p.key: p for p in sample.procs if p.stopped}
         if self.easing and now - self.easing[3] > 5:             # How much was saved. It takes a couple of samples to know
             name, keys, before, _ = self.easing
@@ -870,6 +872,13 @@ class App:
         else:
             self.pass_on(event, e.proc if e and not e.end else None)
 
+    def berth(self, p: Proc, kin: bool = False) -> str:
+        """The port that tells one server from another of the same name, as in " :3000". Stays the same while the net is open, or the row being pointed at would turn into another."""
+        if p.key not in self.berths or self.mode not in ("net", "confirm"):
+            self.berths[p.key] = next((q.ports[0] for q in [p, *(self.family(p.key) if kin else ())] if q.server), 0)
+        port = self.berths[p.key]
+        return f" :{port}" if port else ""
+
     @per_sample
     def suspects(self) -> list[tuple[str, str, list[Proc]]]:
         """What is worth catching with the net: (name, reason, processes). Nothing is picked automatically."""
@@ -880,14 +889,16 @@ class App:
             if p.uid != self.source.uid or p.system or p.zombie or p.database or not self.near(p.key):        # A database is quiet for days and still needed
                 continue
             e = self.diary.entries.get(p.key)
-            why = (p.trouble if p.orphan or p.stopped
+            lost = p.orphan or p.stopped
+            why = (p.trouble if lost
                    else tr("idle on port {port}", port=p.ports[0]) if p.server and p.cpu < 1 and p.ppid not in apps and now - p.start > 86400
                    else tr("busy nonstop") if p.key in self.world.toiled else "")
             if why and not self.source.protected(p, everyone):
-                found.setdefault((p.title, why), []).append(p)
+                port = self.berth(p, True) if lost else self.berth(p) if p.key in self.world.toiled else ""       # npm has no port of its own, but the one under it does. An idle server has it in the reason
+                found.setdefault((p.title + port, why), []).append(p)
         rank = {ORPHAN: 0, STOPPED: 1}
         return sorted(((name, why, ps) for (name, why), ps in found.items()),
-                      key=lambda g: (rank.get(g[1], 2), -len(g[2]), -sum(p.rss for p in g[2]), g[0]))
+                      key=lambda g: (rank.get(g[1], 2), not any(self.berths.get(p.key) for p in g[2]), -len(g[2]), -sum(p.rss for p in g[2]), g[0]))       # A forgotten server before forgotten shells
 
     @per_sample
     def others(self) -> list[tuple[str, str, list[Proc]]]:
@@ -902,8 +913,10 @@ class App:
             pids = {p.pid for p in ps}
             tops = [leader_of(ps)] if ps[0].bundled else [p for p in ps if p.ppid not in pids]
             tops = [p for p in tops if not self.source.protected(p, everyone)]
-            if tops:
-                out.append((name, "", tops))
+            docks: dict[str, list[Proc]] = {}
+            for p in tops:
+                docks.setdefault("" if p.bundled else self.berth(p), []).append(p)
+            out += [(name + port, "", ps) for port, ps in docks.items()]
         return sorted(out, key=lambda g: (-self.weigh(g[2])[0] - 3 * self.weigh(g[2])[1], g[0]))
 
     def weigh(self, procs: list[Proc]) -> tuple[float, float]:
@@ -1424,14 +1437,9 @@ class App:
             hint = self.hints(*keys)
         command: list = [(tr("  Last run ") + self.record(self.only.runs[-1]), GRAY)] if not c and self.only and self.only.runs else []
         if c and self.roomy:                                     # The command it is running, as is
-            if c.key not in self.folders:
-                self.folders[c.key] = self.source.folder(p)
-            text, place = homely(p.args or p.path), tidy(self.folders[c.key])
-            if place and place != "/" and not p.bundled:         # The folder it is running in
-                place = fit(place, room // 2)
-                command = [("  " + place + "  ", GRAY), (fit(text, room - width(place) - 2), FAINT)]
-            elif text != p.title:
-                command = [("  " + fit(text, room), FAINT)]
+            command = self.running(p, room)
+            if len(command) == 1 and homely(p.args or p.path) == p.title:        # Nothing the row above doesn't say
+                command = []
         told = [("  " + self.message, ACCENT)] if time.monotonic() < self.message_until else [(tr("  Paused · press Space to go on"), GRAY)] if self.paused else []
         if told and graph and width(told[0][0]) > room + 2:      # The graph makes way while a long message is up
             graph = 0
@@ -1481,6 +1489,16 @@ class App:
         lines.append(self.hints(("←→", tr("earlier, later")), ("Tab", tr("busy times")), ("w", tr("why slow?")), ("Esc", tr("back to now")), lead="".join(hot)))
         return self.foot(canvas, lines)
 
+    def running(self, p: Proc, room: int, placed: bool = True) -> list:
+        """The command it is running, as is, after the folder it runs in."""
+        if placed and p.key not in self.folders:
+            self.folders[p.key] = self.source.folder(p)
+        text, place = homely(p.args or p.path), tidy(self.folders[p.key]) if placed else ""
+        if not place or place == "/" or p.bundled:
+            return [("  " + fit(text, room), FAINT)]
+        place = fit(place, room // 2)
+        return [("  " + place + "  ", GRAY), (fit(text, room - width(place) - 2), FAINT)]
+
     def foot_net(self, canvas: Canvas) -> int:
         """Choose what to kill. The likely ones come first."""
         groups = self.catch()
@@ -1492,7 +1510,9 @@ class App:
         wide = max(12, min(30, self.cols - 46))
         for i, (name, why, ps) in enumerate(groups[first:first + show], first):
             on, full = i == self.cursor, (name, why) in self.basket
-            many = tr(" ×{count}", count=len(ps)) if len(ps) > 1 else ""
+            head, _, port = name.rpartition(" :")                # A long name is shortened, never its port
+            name, port = (head, f" :{port}") if head and port.isdigit() else (name, "")
+            many = port + (tr(" ×{count}", count=len(ps)) if len(ps) > 1 else "")
             text = fit(name, wide - width(many)) + many
             busy, (heavy, cpu) = self.work(ps), self.weigh(ps)
             facts, age = why or (f"CPU {cpu:.0f}%" if cpu >= 1 else tr("idle")), tr("{time}", "so far", time=ago(time.time() - min(p.start for p in ps)))
@@ -1511,8 +1531,8 @@ class App:
             kids = {q.key: q.title for p in ps for q in self.family(p.key) if q not in ps}
             names = [name for name, _ in Counter(kids.values()).most_common() if name not in {p.title for p in ps}]
             along = tr("{count} may go with it: {names}", count=len(kids), names=', '.join(names)) if names else ""
-            command = fit(homely(ps[0].args or ps[0].path), max((self.cols - 6) // 3, self.cols - 9 - width(along)) if along else self.cols - 6)        # The names matter more than the end of a long command
-            lines[-1] = [("  " + command, FAINT), (fit("   " + along, self.cols - 6 - width(command)) if along else "", GRAY)]
+            command = self.running(ps[0], max((self.cols - 6) // 3, self.cols - 9 - width(along)) if along else self.cols - 6, len(ps) == 1)        # The names matter more than the end of a long command
+            lines[-1] = [*command, (fit("   " + along, self.cols - 4 - sum(width(text) for text, _ in command)) if along else "", GRAY)]
         chosen = self.basketful()
         keys = [("Enter", tr("kill")), (tr("Space"), tr("pick several"))] * bool(groups) + [("/", tr("find"))] + [("a", tr("all likely ones"))] * bool(odd) + [("Esc", tr("close"))]
         lines.append(self.hints(*keys, lead=(tr("{count} processes", count=len(chosen)) if len(chosen) != 1 else tr("1 process")) if chosen else ""))
@@ -1591,7 +1611,8 @@ class App:
         chosen = self.caged
         counts: dict[str, int] = {}
         for p in chosen:
-            counts[p.title] = counts.get(p.title, 0) + 1
+            name = p.title + self.berth(p)
+            counts[name] = counts.get(name, 0) + 1
         what = ", ".join(name + (tr(" ×{n}", n=n) if n > 1 else "") for name, n in counts.items())
         busy, keys = self.work(chosen), {p.key for p in chosen}
         kids = {q.key for p in chosen for q in self.family(p.key)} - keys
