@@ -13,6 +13,8 @@
 - Paste an address such as `localhost:3000` or `http://127.0.0.1:5173/` to find the server behind it
 - The question before closing a server shows its port, and "killing…" turns into "killed" once the program is gone
 - Searching for a container by name says which one was found, as in `Docker · web`
+- A long message continues on the next row in place of losing its end
+- When something you slowed down ends before its children, quitting still tells you how to bring them back to full speed
 
 ## 0.1.6
 

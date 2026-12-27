@@ -168,6 +168,18 @@ def fit(text: str, room: int) -> str:
     return out + "…" if room > 0 else ""
 
 
+def fold(text: str, room: int) -> tuple[str, str]:
+    """Two rows for what is wider than room, parted after a sentence if both parts fit, or else at a space."""
+    if width(text) <= room:
+        return text, ""
+    cuts = [i for i, c in enumerate(text) if c == " " and text[:i].strip() and width(text[:i]) <= room]
+    if not cuts:
+        return text, ""
+    whole = [i for i in cuts if text[i - 1] == "." and width(text[i + 1:]) <= room]
+    at = (whole or cuts)[-1]
+    return text[:at], text[at + 1:]
+
+
 class Canvas:
     def __init__(self, cols: int, rows: int) -> None:
         self.cols, self.rows = cols, rows

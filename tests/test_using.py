@@ -10,6 +10,7 @@ import tempfile
 import threading
 import time
 import unittest
+from collections import Counter
 from pathlib import Path
 from dataclasses import replace
 from unittest import mock
@@ -1036,6 +1037,34 @@ class Fishing(unittest.TestCase):
         app.receive(app.source.sample())
         self.assertEqual((len(app.alarms), app.world.bells), (1, set()))
         self.assertIn("train.py", app.alarms[0])
+
+    def test_a_long_message_keeps_its_end(self):
+        """What to do comes last, and with a long name that was the part cut off. The buttons stay."""
+        for pick in (False, True):
+            app = self.app()
+            app.resize(80, 24)
+            if pick:
+                self.pick(app, "python3")
+            app.say("a-server-with-quite-a-long-name.py: killed. To start it again, copy its command from d")
+            rows = ["".join(c for c, _ in row).strip() for row in app.draw().cells[app.edge + 1:]]
+            self.assertEqual(rows[:2], ["a-server-with-quite-a-long-name.py: killed.", "To start it again, copy its command from d"])
+            self.assertIn("q ", rows[2])
+
+    def test_children_left_slow_are_remembered(self):
+        """Only what started them was remembered, so once that had ended nothing told how to undo it."""
+        app = self.app()
+        kids = Counter(p.ppid for p in app.source.procs)
+        top = next(p for p in app.source.procs if kids[p.pid] and not app.source.protected(p, app.source.procs))
+        under = descendants(app.source.procs, top.pid)
+        app.source.slow(top, True)
+        app.slowed = {top.key: top}
+        app.receive(app.source.sample())
+        self.assertEqual(list(app.slowed), [top.key])
+        app.source.procs = [replace(p, ppid=1) if p.ppid == top.pid else p for p in app.source.procs if p.key != top.key]
+        app.receive(app.source.sample())
+        self.assertEqual(set(app.slowed), {p.key for p in under if p.ppid == top.pid})
+        app.restore()
+        self.assertFalse(app.slowed or any(p.slow for p in app.source.procs if p.key in {q.key for q in under}))
 
     def test_undoes_everything_when_the_window_closes(self):
         """If the window closes there is no way to say how to undo it, so what was paused or slowed is put back on its own."""

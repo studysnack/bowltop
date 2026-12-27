@@ -13,7 +13,7 @@ from pathlib import Path
 
 from . import VERSION, dots
 from . import fish as art
-from .draw import ACCENT, FAINT, GRAY, LAMP, Canvas, Painter, bright, fit, heat, still, width
+from .draw import ACCENT, FAINT, GRAY, LAMP, Canvas, Painter, bright, fit, fold, heat, still, width
 from .diary import CAUGHT, LONG, WORTH, Diary
 from .guide import Guide
 from .install import bar, line, renew, udp
@@ -167,6 +167,7 @@ class App:
         self.sampled_at = 0.0               # When the last sample came
         self.shared = False                 # Another program may write into this terminal
         self.slowed: dict = {}              # What was slowed down here
+        self.brood: dict = {}               # What was under each of those in the last sample
         self.easing: tuple | None = None    # What was just slowed down (name, family, power it was using, when)
         self.alarms: list = []              # Notifications waiting to go out
         self.clipboard = ""                 # Text to send to the clipboard
@@ -264,6 +265,14 @@ class App:
                 if server:
                     return self.say(tr("{title} :{port}: left behind by what started it. It's at the top of x", title=fit(server.title, 20), port=server.ports[0]), 86400 if self.away else 15)        # Waits until the user is back
 
+    def inherit(self, procs, here: dict) -> None:
+        """What was slowed along with something stays slow after that has ended, so from then on it is remembered on its own."""
+        for key in self.slowed.keys() - here.keys():
+            left = {p.pid: p for k in self.brood.get(key, ()) if (p := here.get(k)) and p.slow}
+            self.slowed.update({p.key: p for p in left.values() if p.ppid not in left})
+        self.slowed = {k: p for k, p in self.slowed.items() if k in here}
+        self.brood = {k: [p.key for p in descendants(procs, p.pid) if p.uid == self.source.uid and not p.system] for k, p in self.slowed.items()}
+
     def still_held(self, procs) -> None:
         """Workers of a server often outlive it and keep its port, and some servers are started again by themselves. They get a moment to leave, then we say who is there."""
         if self.freed is None or (since := time.monotonic() - self.freed[1]) < 1.5:
@@ -330,7 +339,7 @@ class App:
         self.world.bells &= here.keys()
         self.rested(here, time.time())
         self.folders = {}                                        # Asked again for each sample, because a shell can move to another folder
-        self.slowed = {k: p for k, p in self.slowed.items() if k in here}
+        self.inherit(sample.procs, here)
         now, still = time.monotonic(), {p.key: p for p in sample.procs if p.stopped}
         if self.easing and now - self.easing[3] > 5:             # How much was saved. It takes a couple of samples to know
             name, keys, before, _ = self.easing
@@ -1426,7 +1435,12 @@ class App:
         told = [("  " + self.message, ACCENT)] if time.monotonic() < self.message_until else [(tr("  Paused · press Space to go on"), GRAY)] if self.paused else []
         if told and graph and width(told[0][0]) > room + 2:      # The graph makes way while a long message is up
             graph = 0
-        y = self.foot(canvas, ([prompt, told or command, hint] if c else [told or prompt, command, hint]) if self.roomy else [told or prompt, hint])       # The buttons below stay even while a message is up
+        rows = ([prompt, told or command, hint] if c else [told or prompt, command, hint]) if self.roomy else [told or prompt, hint]       # The buttons below stay even while a message is up
+        if told and self.roomy:                                  # What to do comes last in a message, so a long one takes both rows rather than losing its end
+            first, rest = fold(told[0][0], self.cols - 4)
+            if rest:
+                rows[:2] = [[(first, told[0][1])], [("  " + rest, told[0][1])]]
+        y = self.foot(canvas, rows)
         if graph:
             self.graph(canvas, c, self.cols - 2 - graph, y + 1, graph)
         return y
