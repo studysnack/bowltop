@@ -67,7 +67,7 @@ Calling `RealSource()` gives the right one of `mac.py`, `linux.py` and `windows.
 - If the window closes, a signal ends it, or it dies from an error, there is nowhere to explain how to undo things. So it puts back what it paused or slowed by itself (`App.restore`).
 - What `--bar` and `--line` build goes into `~/Library/Application Support/bowltop`, on Linux `~/.local/share/bowltop`, on Windows `%LOCALAPPDATA%\bowltop`. Nothing is written to the install folder. With brew, that folder disappears on upgrade. After an upgrade bowltop builds the status line aquarium again by itself (`renew`), but not when run from a git checkout, so testing never replaces the one in use.
 
-- **The tray** (`--bar` on Linux and Windows). `Tray` in `tray.py` measures in a thread and makes the rows, and each system's part only draws and tells which row was clicked. An icon is 16 to 48 pixels, so it holds the water and one fish, and it changes at most a few times a second because every new picture costs the panel work. Killing takes a second row in a branch, after "don't kill". Python has no D-Bus, so `tray_linux.py` speaks the little that is needed (`StatusNotifierItem` and `com.canonical.dbusmenu`). Each row keeps its number for good: a menu may be open while the list changes, and a click must mean the row that was seen. The panel asks about the icon before it answers the registration, so never wait for that answer. Its version is asked as well, so `--bar` after an upgrade replaces the old one. On Windows the window is hidden but not message-only, or it wouldn't hear that Explorer has started again.
+- **The tray** (`--bar` on Linux and Windows). `Tray` in `tray.py` measures in a thread and makes the rows, and each system's part only draws and tells which row was clicked. An icon is 16 to 48 pixels, so it holds the water and one fish, and it changes at most a few times a second because every new picture costs the panel work. Killing takes a second row in a branch, after "don't kill". Python has no D-Bus, so `tray_linux.py` speaks the little that is needed (`StatusNotifierItem` and `com.canonical.dbusmenu`). Each row keeps its number for good: a menu may be open while the list changes, and a click must mean the row that was seen. The panel asks about the icon before it answers the registration, so never wait for that answer. Its version is asked as well, so `--bar` after an upgrade replaces the old one. A row for a server closes what started it, and then the server too if that is still there (`follow`, also in `bar.swift`): a shell may end without telling it. On Windows the window is hidden but not message-only, or it wouldn't hear that Explorer has started again.
 
 ## Must keep
 
@@ -130,7 +130,7 @@ Tests are split by subject, one file each in `tests/`. What they share is in `co
 
 ```bash
 python3 -m unittest tests.test_language          # only one subject
-python3 -m unittest                  # 336 tests, a minute or two. Running two at once makes test_real_children fail, because each counts the other's processes
+python3 -m unittest                  # 338 tests, a minute or two. Running two at once makes test_real_children fail, because each counts the other's processes
 /usr/bin/python3 -m unittest         # also on the 3.9 that comes with the Mac
 uv run tools/shot.py out.png 120x30 --quarter --seconds 9 --keys "x down space"    # as seen in the Mac's own Terminal
 uv run tools/sheet.py sheet.png 2 a.png b.gif@0.5                                  # several pictures in one

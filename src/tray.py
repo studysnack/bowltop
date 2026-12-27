@@ -161,6 +161,8 @@ class Tray:
         self.left: list[tuple[Proc, Proc]] = []
         self.slowed: dict[tuple, Proc] = {}
         self.asked: set[tuple] = set()                          # Asked to close. If still here, the next time is by force
+        self.under: dict[tuple, tuple] = {}                     # What was asked to close and held a port only through a child: that child, by force or not, and when
+        self.hurry = 0.0                                        # Until when to look often, to show soon that something is gone
         self.places: dict[tuple, str] = {}
         self.over = threading.Event()
         self.jobs: queue.Queue = queue.Queue()
@@ -176,7 +178,7 @@ class Tray:
             except Exception:                                    # noqa: BLE001 - one bad reading must not end it
                 pass
             try:
-                job = self.jobs.get(timeout=SOON if self.open else EVERY)
+                job = self.jobs.get(timeout=SOON if self.open or time.monotonic() < self.hurry else EVERY)
                 if job:
                     job()
                     time.sleep(0.4)                              # Measured again right after, so give it a moment to show
@@ -190,11 +192,22 @@ class Tray:
         sample.procs = [p for p in sample.procs if p.pid != self.source.me]
         here = {p.key: p for p in sample.procs if not p.zombie}
         self.slowed, self.asked = {k: p for k, p in self.slowed.items() if k in here}, self.asked & here.keys()
+        self.follow(here)
         left = forgotten(sample.procs, self.source.uid)
         self.places = {q.key: self.places.get(q.key) or tidy(self.source.folder(q)) for _, q in left}
         self.left, self.sample = left, sample                    # Swapped in whole, because the other thread reads them
         busy = groups(sample.procs)[:1]
         self.tank.stock(sample.mem_used / max(1, sample.mem_total), busy[0].name if busy and busy[0].cpu >= 0.5 else "", busy[0].cpu if busy else 0.0, bool(left))
+
+    def follow(self, here: dict) -> None:
+        """A shell or npm may end without telling the server under it, which was the one the user meant. So that is asked as well."""
+        now = time.monotonic()
+        for key, (server, force, when) in list(self.under.items()):
+            if server.key not in here or now - when > 30:        # Much later it has nothing to do with our asking
+                del self.under[key]
+            elif key not in here and now - when > 1.5:           # It may be on its way out already
+                del self.under[key]
+                self.asked |= {k for k, problem in self.source.kill_all([server], force).items() if not problem}
 
     def tip(self) -> str:
         """What hovering says."""
@@ -218,6 +231,7 @@ class Tray:
             for root, server in self.left[:6]:
                 place, now = self.places.get(server.key, ""), time.time()
                 facts = [Row(place)] * bool(place not in ("", "/")) + [Row(tr("Running for {time}", time=ago(now - root.start)))]
+                facts += [Row(tr("Asked to quit, but it's still running"))] * (root.key in self.asked)
                 out.append(Row(f"{server.title} :{server.ports[0]}", kids=[*facts, Row(), Row(tr("Open in the browser"), ("browse", server.ports[0]))] + self.closing([root])))
         out.append(Row())
         for g in groups(sample.procs)[:6]:
@@ -257,8 +271,10 @@ class Tray:
     def act(self, what: str, keys: list) -> None:
         procs = [p for p in (self.sample.procs if self.sample else ()) if p.key in keys]
         if what in ("kill", "force"):
+            self.hurry = time.monotonic() + 12
             told = self.source.kill_all(procs, what == "force")
             self.asked |= {k for k, problem in told.items() if not problem}
+            self.under.update({root.key: (server, what == "force", time.monotonic()) for root, server in self.left if root.key != server.key and root.key in told and not told[root.key]})
         else:
             told = {p.key: self.source.slow(p, what == "slow") for p in procs}
             for p in procs:

@@ -87,7 +87,7 @@ func bundled(_ path: String) -> Bool { path.contains(".app/") && !path.contains(
 struct Look { var apps: [App] = [], cpu = 0.0, used = 0.0, left: [Left] = [] }
 
 /// A server whose starter is gone. pid is what to close: npm goes on without a port of its own, and the one under it has it.
-struct Left { let pid: Int32, born: UInt64, name: String, port: Int, folder: String
+struct Left { var pid: Int32, born: UInt64, name: String, port: Int, folder: String, server: Int32      // server holds the port. It may be a child
     var key: String { "\(pid)/\(born)" }
 }
 
@@ -239,7 +239,7 @@ final class Meter {
             var family = [p], at = 0
             while at < family.count { family += (under[family[at].pid] ?? []).filter { q in !family.contains { $0.pid == q.pid } }; at += 1 }
             guard let (server, port) = family.lazy.filter({ !bundled($0.path) }).compactMap({ q in port(q.pid).map { (q, $0) } }).first else { continue }
-            let known = scripts[server.pid]?.1 ?? "", one = Left(pid: p.pid, born: i.pbi_start_tvsec * 1_000_000 + i.pbi_start_tvusec, name: known.isEmpty ? title(server.path) : known, port: port, folder: folder(server.pid))
+            let known = scripts[server.pid]?.1 ?? "", one = Left(pid: p.pid, born: i.pbi_start_tvsec * 1_000_000 + i.pbi_start_tvusec, name: known.isEmpty ? title(server.path) : known, port: port, folder: folder(server.pid), server: server.pid)
             if new[one.key] == nil { new[one.key] = cared[one.key] ?? looksAfter(p.pid) }
             if new[one.key] == false { out.append(one) }
         }
@@ -518,7 +518,7 @@ final class Bar: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             return m
         }
-        let out = menu([(one.folder, nil)].filter { !$0.0.isEmpty } + [(String(format: tr("Running for %@"), ago(one.born)), nil), ("", nil), (tr("Open in the browser"), #selector(browse(_:))), (force ? tr("Force kill") : tr("Kill"), nil)])
+        let out = menu([(one.folder, nil)].filter { !$0.0.isEmpty } + [(String(format: tr("Running for %@"), ago(one.born)), nil)] + (force ? [(tr("Asked to quit, but it's still running"), nil)] : []) + [("", nil), (tr("Open in the browser"), #selector(browse(_:))), (force ? tr("Force kill") : tr("Kill"), nil)])
         out.items.last?.isEnabled = true
         out.items.last?.submenu = menu([(tr("Unsaved work may be lost"), nil), (tr("Don't kill"), #selector(leave)), (tr("Kill it"), #selector(end(_:)))])
         return out
@@ -530,12 +530,29 @@ final class Bar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if let one = sender.representedObject as? Left, let url = URL(string: "http://localhost:\(one.port)") { NSWorkspace.shared.open(url) }
     }
 
+    /// A shell or npm may end without telling the server under it, which was the one the user meant. So that is asked as well.
+    func follow(_ one: Left, _ server: Left, force: Bool, tries: Int = 4) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [self] in
+            work.async { [self] in
+                if born(server.pid) != server.born { return }
+                let gone = born(one.pid) != one.born
+                if gone { meter.close(server, force: force); Thread.sleep(forTimeInterval: 0.5) }
+                DispatchQueue.main.async { [self] in
+                    if gone { asked.insert(server.key); measure() } else if tries > 1 { follow(one, server, force: force, tries: tries - 1) }
+                }
+            }
+        }
+    }
+
     @objc func end(_ sender: NSMenuItem) {
         guard let one = sender.representedObject as? Left else { return }
         let force = asked.contains(one.key)
         asked.insert(one.key)
         work.async { [self] in
+            var server = one
+            server.pid = one.server; server.born = born(one.server)       // Read while its parent is still there
             meter.close(one, force: force)
+            if server.pid != one.pid, server.born != 0 { follow(one, server, force: force) }
             Thread.sleep(forTimeInterval: 0.5)                 // Give it a moment before looking again
             DispatchQueue.main.async { self.measure() }
         }

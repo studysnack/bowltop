@@ -110,6 +110,36 @@ class Menu(unittest.TestCase):
         self.tray.jobs.get()()
         self.assertFalse(any(p.name == "Game" for p in self.source.procs))
 
+    def test_the_server_under_a_shell_goes_too(self):
+        npm = replace(proc(10, "npm"), orphan=True, uid=self.source.uid)
+        node = replace(proc(11, "node"), ppid=10, ports=(5173,), uid=self.source.uid)
+        self.source.procs, said = [npm, node], []
+        self.tray.measure()
+        self.source.kill_all = lambda procs, force=False: said.append(([p.name for p in procs], force)) or {p.key: None for p in procs}
+        self.tray.act("kill", [npm.key])
+        self.source.procs = [replace(node, ppid=1, orphan=True)]
+        self.tray.measure()
+        self.assertEqual(said, [(["npm"], False)])              # It may be on its way out, so it gets a moment
+        with mock.patch.object(tray.time, "monotonic", return_value=tray.time.monotonic() + 2):
+            self.tray.measure()
+            self.tray.measure()
+        self.assertEqual(said, [(["npm"], False), (["node"], False)])
+        self.assertTrue(self.find(tr("Asked to quit, but it's still running")))
+        self.assertTrue(self.find(tr("Force kill")))
+
+    def test_a_server_that_goes_on_much_later_is_left_alone(self):
+        npm = replace(proc(10, "npm"), orphan=True, uid=self.source.uid)
+        node = replace(proc(11, "node"), ppid=10, ports=(5173,), uid=self.source.uid)
+        self.source.procs = [npm, node]
+        self.tray.measure()
+        self.source.kill_all = lambda procs, force=False: {p.key: None for p in procs}
+        self.tray.act("kill", [npm.key])
+        self.source.kill_all = mock.Mock()
+        with mock.patch.object(tray.time, "monotonic", return_value=tray.time.monotonic() + 60):
+            self.source.procs = [replace(node, ppid=1, orphan=True)]
+            self.tray.measure()
+        self.source.kill_all.assert_not_called()
+
     def test_the_system_is_left_alone(self):
         rows = [row for row in self.tray.rows() if row.text.startswith("WindowServer")]
         self.assertEqual([[kid.key for kid in row.kids] for row in rows], [[()]])
