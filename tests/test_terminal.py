@@ -145,6 +145,17 @@ class RealTerminal(unittest.TestCase):
                 bowltop.main()
         self.assertEqual(left, [("freeze", source.procs[0].pid, False), ("slow", source.procs[1].pid, False)])
 
+    def test_what_reads_a_pipe_on_windows_gets_what_it_expects(self):
+        """more and PowerShell take it for the encoding of the console."""
+        from src.term import spoken
+        env = {k: v for k, v in os.environ.items() if k not in ("MSYSTEM", "PYTHONIOENCODING", "PYTHONUTF8")}
+        out, into = os.pipe()
+        with os.fdopen(out), os.fdopen(into, "w") as pipe, tempfile.TemporaryFile("w") as file, mock.patch("ctypes.WinDLL", create=True) as system:
+            for page, asked, want in ((949, {}, "cp949"), (437, {}, "cp437"), (65001, {}, "utf-8"), (0, {}, "utf-8"), (949, {"MSYSTEM": "MINGW64"}, "utf-8"), (949, {"PYTHONIOENCODING": "utf-8"}, "utf-8")):
+                system.return_value.GetConsoleOutputCP.return_value = page
+                with mock.patch.dict(os.environ, {**env, **asked}, clear=True):
+                    self.assertEqual((spoken(pipe), spoken(file)), (want, "utf-8"), (page, asked))
+
     def test_version(self):
         """Both commands and all packages use this version."""
         from src import app as bowltop
