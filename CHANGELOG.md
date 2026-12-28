@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.7
 
 - `--bar` works on Linux and Windows too. It puts a small aquarium in the tray next to the clock: the water is memory, the fish is the busiest program, and a yellow light means a server was left behind. Its menu lists those servers with their ports and folders, and can open or close them. `--bar off` takes it out. GNOME needs the AppIndicator extension, which Ubuntu comes with
 - The menu bar aquarium on a Mac shows servers left behind as well: a yellow light, and rows in its menu that open or close them
