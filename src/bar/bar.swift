@@ -385,7 +385,8 @@ final class Bar: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var look = Look()                                          // The last measurement. Only the main thread touches it
     let work = DispatchQueue(label: "measure", qos: .utility)
     var asked: Set<String> = []                                // Asked to quit. If still here, the next time is by force
-    var slowed: Set<String> = [], asleep = false, open = false, measured = 0.0, busy = false, shown = "", timer: Timer?
+    var slowed: [Int32: UInt64] = [:]                          // What was slowed here, as (number, when it started). By name, one started again would count too
+    var asleep = false, open = false, measured = 0.0, busy = false, shown = "", timer: Timer?
 
     func applicationDidFinishLaunching(_: Notification) {
         menu.delegate = self
@@ -437,6 +438,7 @@ final class Bar: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func show() {
         tank.light = !look.left.isEmpty
         asked.formIntersection(look.left.map(\.key))
+        slowed = slowed.filter { one in look.apps.contains { $0.born[one.key] == one.value } }
         item.button?.toolTip = look.left.first.map { "\($0.name) :\($0.port) " + (look.left.count > 1 ? String(format: tr("and %d more left behind"), look.left.count - 1) : tr("was left behind")) }
     }
 
@@ -489,7 +491,7 @@ final class Bar: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 sub.addItem(s)
             }
             if a.mine {
-                more(slowed.contains(a.name) ? tr("Back to full speed") : tr("Slow down"), #selector(slow(_:)))
+                more(isSlow(a) ? tr("Back to full speed") : tr("Slow down"), #selector(slow(_:)))
                 if NSWorkspace.shared.runningApplications.contains(where: { a.pids.contains($0.processIdentifier) && $0.activationPolicy == .regular }) { more(tr("Quit"), #selector(quit(_:))) }
             } else { more(tr("macOS needs this one, so it's left alone"), nil) }
             i.submenu = sub
@@ -577,11 +579,13 @@ final class Bar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    func isSlow(_ a: App) -> Bool { a.born.contains { slowed[$0.key] == $0.value } }
+
     @objc func slow(_ sender: NSMenuItem) {
         guard let a = sender.representedObject as? App, a.mine else { return }        // As it was when the menu was drawn. One started again since then is another
-        let name = a.name, on = !slowed.contains(name)
+        let on = !isSlow(a)
         work.async { [self] in for pid in meter.still(a) { _ = run("/usr/sbin/taskpolicy", [on ? "-b" : "-B", "-p", String(pid)]) } }
-        if on { slowed.insert(name) } else { slowed.remove(name) }
+        for (pid, born) in a.born { slowed[pid] = on ? born : nil }
     }
 
     /// The same as ⌘Q. If there is something to save, the app asks.
@@ -602,7 +606,7 @@ final class Bar: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// Once this is gone there is nowhere to undo it, so what was slowed here goes back to full speed.
     func applicationWillTerminate(_: Notification) {
-        work.sync { for a in look.apps where a.mine && slowed.contains(a.name) { for pid in meter.still(a) { _ = run("/usr/sbin/taskpolicy", ["-B", "-p", String(pid)]) } } }
+        work.sync { for a in look.apps where a.mine && isSlow(a) { for pid in meter.still(a) { _ = run("/usr/sbin/taskpolicy", ["-B", "-p", String(pid)]) } } }
     }
 }
 
