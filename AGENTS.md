@@ -132,7 +132,7 @@ Tests are split by subject, one file each in `tests/`. What they share is in `co
 
 ```bash
 python3 -m unittest tests.test_language          # only one subject
-python3 -m unittest                  # 356 tests, a minute or two. Running two at once makes test_real_children fail, because each counts the other's processes
+python3 -m unittest                  # 357 tests, a minute or two. Running two at once makes test_real_children fail, because each counts the other's processes
 /usr/bin/python3 -m unittest         # also on the 3.9 that comes with the Mac
 uv run tools/shot.py out.png 120x30 --quarter --seconds 9 --keys "x down space"    # as seen in the Mac's own Terminal
 uv run tools/sheet.py sheet.png 2 a.png b.gif@0.5                                  # several pictures in one
@@ -151,6 +151,7 @@ python3 tools/measure.py cost        # CPU and memory
 - The Windows screen can also be checked with Wine in a container: Wine 12 on `debian:sid-slim`, with Python for Windows ARM (the embed zip from python.org, with `python312._pth` deleted), run with `LANG=C.UTF-8`. For building packages, `pythonarm64` from nuget is easier because it includes pip. Wine 10 in Debian 13 hangs while starting on an M5. Wine has no command line lookup, thread states or disk amounts, so it can differ from real Windows.
 - `.github/workflows/test.yml` runs the tests on all three systems for pushes to main and for PRs, with Python 3.9 and 3.15. All of them passed on 2026-12-25. Its computers differ from a real one: Linux runs everything inside a systemd service, macOS is a virtual machine without power readings, and both can be slow, so don't measure time only once. They also have only 3 or 4 cores, and the made-up past of `--demo` has other waves there, so fix `os.cpu_count` in tests that look at it.
 - The tray was tried on a Windows 11 PC on 2026-12-28, over remote desktop at 100% scaling with a dark taskbar: its menu, killing, slowing, the pip and zip installs, and an hour at 0.3% of a core and 30 MB. After Explorer started again the icon came back but stood still. That was fixed, and seen to work there after two restarts. Not seen: a light taskbar, other scalings, logging off.
+- Real npm is worth trying on each system, because it calls itself something else on each: on a Mac the process is named `npm run dev`, on Windows it is `node`. Tests with made-up processes missed that once.
 - Leftover `__pycache__` can mix in old art. If something looks odd, delete it and look again.
 
 The README pictures are in `pictures/`, and all but the menu bar one (`bar.png`) are made again with this command. Run it when the look of the screen changes. It takes a few minutes.
