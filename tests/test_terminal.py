@@ -278,6 +278,12 @@ class RealTerminal(unittest.TestCase):
             os.close(out)
         self.assertEqual(b"".join(got).decode(), text)
 
+    def test_wrong_options_are_explained_in_the_language_of_the_screen(self):
+        for options, want in ((("--hlep",), "모르는 옵션이에요: --hlep"), (("--only",), "--only 뒤에 값을"), (("--dots", "nope"), "하나를 적으세요: auto, solid"), (("--fps", "fast"), "숫자를 적으세요")):
+            done = subprocess.run([sys.executable, str(HERE / "bowltop.py"), *options], stdin=subprocess.DEVNULL, capture_output=True, env={**os.environ, "BOWLTOP_LANG": "ko", "PYTHONIOENCODING": "utf-8"}, timeout=60)
+            self.assertEqual(done.returncode, 2)
+            self.assertIn(want, done.stderr.decode("utf-8"))
+
     def test_not_a_terminal(self):
         """winget starts an app this way to see whether it works. Any code but 0 looks broken to it."""
         for options, code in (((), 0), (("--demo",), 2)):

@@ -28,8 +28,8 @@ class Entry:
 
 
 class Diary:
-    def __init__(self, uid: int) -> None:
-        self.uid = uid
+    def __init__(self, uid: int, me: int = 0) -> None:
+        self.uid, self.me = uid, me             # me is the aquarium itself, which is no news
         self.opened: float | None = None
         self.entries: dict[tuple, Entry] = {}
         self.spent: dict[str, float] = {}       # Energy used per app since we started (J). What helpers use counts toward the app
@@ -39,7 +39,7 @@ class Diary:
 
     def worth(self, p: Proc) -> bool:
         """App helpers, shells and system processes are left out; there are too many."""
-        return (p.uid == self.uid and not p.system and not p.zombie and p.name not in SHELLS
+        return (p.uid == self.uid and not p.system and not p.zombie and p.pid != self.me and p.name not in SHELLS
                 and not (p.bundled and p.name != p.app))
 
     def update(self, procs: list[Proc], now: float, caught: set) -> list[Entry]:

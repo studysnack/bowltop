@@ -12,11 +12,12 @@
 - A program that was killed but never collected by its parent is no longer said to have not quit
 - What ends by itself while you are asked about several leaves the question
 - Two projects that both run `npm run dev` are two rows in the list of `x`, with their ports. They used to be one row, and closing it closed both. The port shows when it is picked as well, and `Enter` opens it
+- The list of ended programs (`d`) shows which port `npm run dev` was on, and no longer lists the aquarium itself
 - What you paused with `f` says so, not that `Ctrl+Z` stopped it, and `Enter` explains why a paused server can't be opened
 - Showing only a folder with a long path calls it by its own name, as in `…/website`. It used to be cut before that
 - `d` covers no more of the aquarium than its list needs
 - In small windows the list of `x` keeps names whole where there is room, and messages take two rows rather than losing their end
-- `2d 0h` is now `2d`, and a mistyped option is explained in Korean too
+- `2d 0h` is now `2d`, and mistyped options are explained in Korean too
 
 ## 0.1.7
 

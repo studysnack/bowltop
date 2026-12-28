@@ -1705,12 +1705,31 @@ class Panels(unittest.TestCase):
         self.assertIn("localhost:4101", app.message)
         app.key("x")
         self.assertTrue(any("npm run dev" in row and "4101" in row for row in self.text(app)))
+        app.key("esc")
+        app.key("esc")                                           # Once it is gone, the news and the list of ended programs still tell which one it was
+        app.key("x")
+        app.point = ("npm run dev :4101", "")
+        app.key("enter")
+        app.asked_at -= 1
+        app.key("y")
+        app.receive(app.source.sample())
+        app.haul = app.haul[0], app.haul[1] - 10, app.haul[2]
+        app.tick(0.1)
+        self.assertEqual(app.message, "npm run dev :4101: 껐어요")
+        app.key("d")
+        self.assertTrue(any("npm run dev :4101" in row for row in self.text(app)))
 
     def test_a_long_folder_is_called_by_its_end(self):
         from src.only import Only, Want
         long = Want("~/work/clients/somebody/website", folder="/Users/kim/work/clients/somebody/website")
         self.assertEqual((Only([long], 0.0).title, Only([long], 0.0).name), ("…/website",) * 2)
         self.assertEqual([Want("~/shop", folder="/Users/kim/shop").short, Want("a-very-long-name-of-a-program").short], ["~/shop", "a-very-long-name-of-a-program"])
+
+    def test_the_aquarium_is_not_in_its_own_list(self):
+        diary = Diary(501, 42)
+        diary.update([], 1000.0, set())
+        diary.update([proc(42, "bowltop.py"), proc(43, "job")], 1015.0, set())
+        self.assertEqual([e.proc.pid for e in diary.rows()], [43])
 
     def test_a_short_list_covers_little(self):
         app = self.open(100, 30, "d")

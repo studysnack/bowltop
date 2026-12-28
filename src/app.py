@@ -181,6 +181,7 @@ class App:
         self.rank: dict = {}                # The order each group was first seen in since the net was opened
         self.point: tuple | None = None     # The group the net points at
         self.berths: dict = {}              # The port each process is listed under in the net
+        self.called: dict = {}              # What each of those was called. The port is forgotten along with the process
         self.haul: tuple | None = None      # (what was caught with the net, when)
         self.closing: dict = {}             # What was asked to quit one at a time: (the tip to go with the news that it did, its ports, when)
         self.under: dict = {}               # What was asked to quit and may leave others running: (those, by force or not, when it was seen gone)
@@ -201,7 +202,7 @@ class App:
         self.asked_at = 0.0
         self.answer = 0                     # The line picked in the confirm panel. 0 is to leave it alone
         self.query, self.cursor = "", 0
-        self.diary = Diary(source.uid)
+        self.diary = Diary(source.uid, source.me)
         self.labels, self.paused = True, False
         self.spelled = False                # Arrow keys as a word, where the console can't draw arrows in one cell
         self.drawn = float("-inf")          # when the last frame was drawn
@@ -368,6 +369,9 @@ class App:
             if e.busy >= LONG and e.how != CAUGHT and self.near(e.proc.key):
                 self.world.gift(e.lived >= 600)
                 self.say(tr("{title}: finished after {ago}", title=e.proc.title, ago=ago(e.lived)), 12)
+        for p in sample.procs:
+            if p.starter and p.key in self.diary.entries and (ports := self.moorings(p)):
+                self.diary.entries[p.key].port = ports[0]        # Tells one npm run dev from another once it has ended
         self.remember()
         here = {p.key: p for p in sample.procs if not p.zombie}
         self.follow(here)
@@ -602,7 +606,7 @@ class App:
             self.escaped |= left.keys()
             self.under = {k: v for k, v in self.under.items() if k not in left}       # If it goes much later, that is no news about our asking
             self.world.caught += len(keys) - len(left)
-            one = next((p.title + self.berth(p) for p in self.caged if p.key in keys), "") if len(keys) == 1 and not left else ""
+            one = next((name for key, name in self.called.items() if key in keys), "") if len(keys) == 1 and not left else ""
             news = [tr("{title}: killed", title=one) if one else tr("Killed {count}", count=len(keys) - len(left))] * (len(keys) > len(left))
             if left:
                 name = fit(next(iter(left.values())).title, 16)
@@ -1217,6 +1221,8 @@ class App:
         self.slowed = {k: p for k, p in list(self.slowed.items()) if left(self.source.slow(p, False))}
 
     def cast(self) -> None:
+        if self.action == "net":
+            self.called = {p.key: p.title + self.berth(p) for p in self.caged}       # As the panel says it, so before it closes
         self.mode, proc = "watch", self.target
         if self.action == "net":
             stubborn = [p for p in self.caged if p.key in self.escaped]
@@ -2158,6 +2164,12 @@ class Options(argparse.ArgumentParser):
         close = difflib.get_close_matches(wrong[1], [name for name in self._option_string_actions if name != "--claude"], 1) if wrong else []
         if message.startswith("unrecognized arguments: "):
             message = tr("unknown option: {what}", what=message.partition(": ")[2])
+        elif m := re.fullmatch(r"argument (\S+): expected .*argument", message):
+            message = tr("{option} needs something after it", option=m[1])
+        elif m := re.fullmatch(r"argument (\S+): invalid choice: .*\(choose from (.*)\)", message):
+            message = tr("{option} takes one of these: {choices}", option=m[1], choices=m[2].replace("'", ""))
+        elif m := re.fullmatch(r"argument (\S+): invalid float value: '(.*)'", message):
+            message = tr("{option} takes a number, not {what}", option=m[1], what=m[2])
         self.exit(2, f"bowltop: {message}\n" + (tr("Did you mean {option}?", option=close[0]) + "\n" if close else "") + tr("To see the options: bowltop --help") + "\n")
 
 
