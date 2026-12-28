@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.8
 
 - Typing with the Korean keyboard on no longer breaks the screen. The letter being put together used to be drawn over the fish, wherever the hidden cursor was. Now it shows in an empty place at the bottom, or where you type
 - Keys work when Korean letters join up too: `토` counts as `x` and `h`. Letters missing before, such as `ㅁ` for `a`, work as well
