@@ -468,14 +468,14 @@ class App:
         old = self.only.keys
         places = self.source.places(procs) if self.only.folders else {}
         for want, p in self.only.sift(procs, self.source.owners(procs), time.time(), places):
-            if want.word in self.world.bobs:
-                self.world.hail[p.key] = self.world.bobs[want.word]
+            if want.short in self.world.bobs:
+                self.world.hail[p.key] = self.world.bobs[want.short]
             self.tell(tr("{title}: started", title=p.title), self.only.bell)
         if self.only.over:
             self.say(tr("{name}: closed, so everything is back", name=self.only.name), 8)
             self.only = self.tape.only = None
             return self.world.focus(None, fresh=True)
-        self.world.focus(self.only.keys | old, [w.word for w in self.only.waiting], fresh, self.only.up)
+        self.world.focus(self.only.keys | old, [w.short for w in self.only.waiting], fresh, self.only.up)
         self.world.awaited = self.only.bell
 
     def tell(self, text: str, ring: bool) -> None:
@@ -930,14 +930,19 @@ class App:
         """The address of the server picked. Empty if a browser has nothing to show for it."""
         c = self.world.creatures.get(self.selected)
         p = c.proc if c else None
+        p = next((q for q in self.family(p.key) if q.server and not q.database), p) if p and p.starter and not p.server else p       # npm has it one below
         return f"http://localhost:{p.ports[0]}" if p and p.server and p.uid == self.source.uid and not (p.system or p.database or p.zombie) else ""
 
     def visit(self) -> None:
-        url = self.site()
-        if url and self.demo:
+        url, c = self.site(), self.world.creatures.get(self.selected)
+        if url and c.proc.stopped:                               # The browser would wait for an answer that never comes
+            self.say(tr("{title}: paused, so it can't answer. Press f to go on", title=c.proc.title))
+        elif url and self.demo:
             self.say(tr("Just practice, so it isn't really opened: {url}", url=url))
         elif url:
             self.address = url
+        elif c:
+            self.say(tr("{title}: not a server you can open in a browser", title=c.proc.title))
 
     def hand(self, proc: Proc, recipe: str) -> None:
         if not recipe:
@@ -979,6 +984,11 @@ class App:
         port = self.berths[p.key]
         return f" :{port}" if port else ""
 
+    @staticmethod
+    def fronts(p: Proc) -> bool:
+        """Whether it goes by the port of the server under it. npm and scripts do. A terminal, a shell one types in and an AI are more than that server."""
+        return p.starter or bool(p.task) and not p.agent
+
     @per_sample
     def suspects(self) -> list[tuple[str, str, list[Proc]]]:
         """What is worth catching with the net: (name, reason, processes). Nothing is picked automatically."""
@@ -994,7 +1004,7 @@ class App:
                    else tr("idle on port {port}", port=p.ports[0]) if p.server and p.cpu < 1 and p.ppid not in apps and now - p.start > 86400
                    else tr("busy nonstop") if p.key in self.world.toiled else "")
             if why and not self.source.protected(p, everyone):
-                port = self.berth(p, True) if lost else self.berth(p) if p.key in self.world.toiled else ""       # npm has no port of its own, but the one under it does. An idle server has it in the reason
+                port = self.berth(p, lost or self.fronts(p)) if lost or p.key in self.world.toiled else ""       # npm has no port of its own, but the one under it does. An idle server has it in the reason
                 found.setdefault((p.title + port, why), []).append(p)
         rank = {ORPHAN: 0, STOPPED: 1}
         return sorted(((name, why, ps) for (name, why), ps in found.items()),
@@ -1015,7 +1025,7 @@ class App:
             tops = [p for p in tops if not self.source.protected(p, everyone)]
             docks: dict[str, list[Proc]] = {}
             for p in tops:
-                docks.setdefault("" if p.bundled else self.berth(p), []).append(p)
+                docks.setdefault("" if p.bundled else self.berth(p, self.fronts(p)), []).append(p)        # Two projects may both be npm run dev, and closing one must not close the other
             out += [(name + port, "", ps) for port, ps in docks.items()]
         return sorted(out, key=lambda g: (-self.weigh(g[2])[0] - 3 * self.weigh(g[2])[1], g[0]))
 
@@ -1500,7 +1510,7 @@ class App:
         if p.zombie:
             parent = next((q.name for q in self.everyone() if q.pid == p.ppid), tr("its parent"))
             return tr("zombie, {fit} never collected it", fit=fit(parent, 16))
-        return ((tr("paused") if WINDOWS else tr("stopped, as with Ctrl+Z")) if p.stopped else tr("orphan, its parent died first") if p.orphan
+        return (tr("paused by you") if p.stopped and p.key in self.iced else (tr("paused") if WINDOWS else tr("stopped, as with Ctrl+Z")) if p.stopped else tr("orphan, its parent died first") if p.orphan
                 else tr("waiting, likely on the disk") if c.look[0] == "puff" else "")
 
     @per_sample
@@ -1543,8 +1553,8 @@ class App:
                 facts.insert(bool(state), tr("disk ") + ", ".join(f"{speed(rate)} {what}" for what, rate in zip((tr("read"), tr("write")), p.disk) if rate >= 1e6))
             if p.gpu >= 3:
                 facts.insert(bool(state), f"GPU {p.gpu:.0f}%")
-            if p.ports:
-                facts.insert(bool(state), tr("port ") + ", ".join(map(str, p.ports[:3])) + ("…" if len(p.ports) > 3 else ""))
+            if ports := self.moorings(p) if p.starter else p.ports:
+                facts.insert(bool(state), tr("port ") + ", ".join(map(str, ports[:3])) + ("…" if len(ports) > 3 else ""))
             if c.mates > 1:
                 facts.append(tr("school of {mates}, {size}", mates=c.mates, size=size(c.app_mb)))
             name = fit(p.title, max(10, self.cols // 3))
@@ -1557,14 +1567,14 @@ class App:
             keys = [("?", tr("more")), ("q", tr("quit"))]
             if safe:
                 keys[:0] = [("x", tr("force kill") if c.key in self.escaped else tr("kill")), ("s", tr("full speed") if p.slow else tr("slow down")),
-                            *[("f", tr("go on"))] * p.stopped, *[("Enter", tr("open"))] * bool(self.site()),
+                            *[("f", tr("go on"))] * p.stopped, *[("Enter", tr("open"))] * bool(self.site() and not p.stopped),
                             ("b", tr("don't notify") if p.key in self.world.bells else tr("notify me", "AI") if p.agent else tr("notify me"))]
             keys.insert(-2, ("o", ALL if self.topmost(c) else tr("show only this")))
         else:
             how = tr("Pick a fish with the arrow keys or the mouse")
             prompt = [("❯ ", GRAY), (how if width(how) <= self.cols - 6 else tr("Pick a fish with the arrow keys"), FAINT)]
             if self.only and self.only.waiting:
-                prompt[1:] = [(fit(", ".join(w.word for w in self.only.waiting), self.cols // 2), LAMP if self.only.bell else INK), (tr("  waiting for it to start"), GRAY)]
+                prompt[1:] = [(fit(", ".join(w.short for w in self.only.waiting), self.cols // 2), LAMP if self.only.bell else INK), (tr("  waiting for it to start"), GRAY)]
             elif self.only and self.only.run and self.only.run.whole:
                 prompt[1:] = [(fit(self.only.title, self.cols // 2), LAMP if self.only.bell else INK), (tr("  running for {took}", took=took(self.only.run.took)), GRAY)]
             elif self.lately and not self.only:
@@ -1731,8 +1741,9 @@ class App:
             return self.foot_confirm_net(canvas)
         cold, late = self.action == "freeze", self.action == "slow"
         sure, kids = (0, 0) if cold or late else self.company([p])
+        ports = self.moorings(p) if p.starter else p.ports
         lines = [[(tr("Pause this program?") if cold else tr("Slow it down?") if late else tr("Force kill this program?") if self.force else tr("Kill this program?"), HOT)], [],
-                 [("  ", INK), (fit(p.title, self.cols // 2), BOLD), ("  " + self.facts(*[tr("port ") + ", ".join(map(str, p.ports[:3]))] * bool(p.ports), size(p.mb), f"PID {p.pid}"), GRAY)], []]
+                 [("  ", INK), (fit(p.title, self.cols // 2), BOLD), ("  " + self.facts(*[tr("port ") + ", ".join(map(str, ports[:3]))] * bool(ports), size(p.mb), f"PID {p.pid}"), GRAY)], []]
         if self.demo:
             lines.append([(tr("It's only practice, so nothing real happens"), GRAY)])
         elif cold:
@@ -1820,7 +1831,7 @@ class App:
     def foot_diary(self, canvas: Canvas) -> int:
         """Programs that came and went, newest first."""
         found = self.diary.rows()
-        show = max(3, min(10, self.rows - 10)) if found else 1
+        show = max(3, min(10, self.rows - 10, len(found))) if found else 1       # No more of the aquarium is covered than needed
         self.cursor = max(0, min(self.cursor, len(found) - 1))
         first = max(0, min(self.cursor - show + 1, len(found) - show))
         lines: list = [[(tr("Ended programs"), HOT), (tr("  Since you opened the aquarium"), GRAY)]]

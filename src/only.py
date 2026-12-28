@@ -7,6 +7,7 @@ from collections import deque
 from dataclasses import dataclass
 from functools import lru_cache
 
+from .draw import width
 from .lang import WINDOWS, also
 from .procs import HOME, SHELLS, STATES, Proc
 
@@ -26,6 +27,11 @@ class Want:
     exact: bool = False             # Only an exactly equal name
     key: tuple | None = None        # The process, if chosen by picking a fish. Once it ends, wait for the same name to start again
     folder: str = ""                # What runs in this folder or below it
+
+    @property
+    def short(self) -> str:
+        """What to call it on screen. Of a long folder the end tells which one it is, and the start would be all that fits."""
+        return "…/" + os.path.basename(self.folder) if self.folder and width(self.word) > 24 and os.path.basename(self.folder) else self.word
 
     def fits(self, p: Proc, place: str = "") -> bool:
         if self.folder:
@@ -146,7 +152,7 @@ class Run:
 
 class Only:
     def __init__(self, wants: list[Want], now: float) -> None:
-        self.wants, self.name = list(wants), ", ".join(w.word for w in wants)
+        self.wants, self.name = list(wants), ", ".join(w.short for w in wants)
         self.keys: set = set()                      # The processes in this scope now
         self.ever: set = set()                      # Everything that was ever in this scope. Used for looking back
         self.tops: set = set()                      # The ones among them with nobody above
@@ -163,7 +169,7 @@ class Only:
 
     @property
     def title(self) -> str:
-        return ", ".join(w.word for w in self.wants) or self.name        # The picked shell may close before what it started
+        return ", ".join(w.short for w in self.wants) or self.name        # The picked shell may close before what it started
 
     @property
     def over(self) -> bool:

@@ -24,7 +24,7 @@ from src.lang import tr
 from src.only import Want, number
 from src import fish as art
 from src.fish import COATS, sprite
-from src.diary import Diary
+from src.diary import Diary, Entry
 from src.mac import NetMeter
 from src.procs import DemoSource, Proc, RealSource, Sample, descendants
 from src.season import season
@@ -1665,6 +1665,61 @@ class Panels(unittest.TestCase):
         shown = kill("Game", "vim")
         self.assertIn("강제로 꺼요: 1개", shown)
         self.assertEqual((asked[1:], app.message), ([(["vim"], False), (["Game"], True)], "2개를 껐어요"))
+
+    def test_paused_here_is_not_ctrl_z(self):
+        """And a paused server never answers, so opening it isn't offered."""
+        app = self.open(120, 30)
+        p = next(p for p in app.everyone() if p.title == "dev-server")
+        app.show(p)
+        self.assertIn("Enter 열기", self.text(app)[-1])
+        app.key("f")
+        app.asked_at -= 1
+        app.key("y")
+        app.receive(app.source.sample())
+        rows = "\n".join(self.text(app)[app.edge:])
+        self.assertIn("잠깐 멈춰 둠", rows)
+        self.assertNotIn("Ctrl+Z", rows)
+        self.assertNotIn("Enter 열기", rows)
+        app.key("enter")
+        self.assertIn("f를 누르면", app.message)
+        app.show(next(p for p in app.everyone() if p.title == "Game"))
+        app.key("enter")
+        self.assertIn("서버가 아니에요", app.message)
+
+    def test_two_projects_with_the_same_command_are_two_rows(self):
+        """Both are npm run dev, and closing one used to close the other as well."""
+        app = self.open(100, 30)
+        shell = next(p for p in app.everyone() if p.name == "zsh")
+        for i, port in enumerate((4100, 4101)):
+            npm = replace(shell, pid=8000 + 10 * i, ppid=shell.pid, start=time.time() - 900, name="npm run dev", app="node", task="", path="/bin/node", orphan=False, stat="S")
+            app.source.procs += [npm, replace(npm, pid=npm.pid + 1, ppid=npm.pid, name="node", ports=(port,))]
+        app.receive(app.source.sample())
+        app.key("x")
+        names = [name for name, _, _ in app.catch()]
+        self.assertTrue({"npm run dev :4100", "npm run dev :4101"} <= set(names), names)
+        self.assertFalse([name for name in names if name.startswith(("Terminal :", "zsh :"))], names)
+        app.key("esc")
+        app.show(next(p for p in app.everyone() if p.pid == 8010))
+        self.assertIn("포트 4101", self.text(app)[app.edge + 1])
+        app.key("enter")
+        self.assertIn("localhost:4101", app.message)
+        app.key("x")
+        self.assertTrue(any("npm run dev" in row and "4101" in row for row in self.text(app)))
+
+    def test_a_long_folder_is_called_by_its_end(self):
+        from src.only import Only, Want
+        long = Want("~/work/clients/somebody/website", folder="/Users/kim/work/clients/somebody/website")
+        self.assertEqual((Only([long], 0.0).title, Only([long], 0.0).name), ("…/website",) * 2)
+        self.assertEqual([Want("~/shop", folder="/Users/kim/shop").short, Want("a-very-long-name-of-a-program").short], ["~/shop", "a-very-long-name-of-a-program"])
+
+    def test_a_short_list_covers_little(self):
+        app = self.open(100, 30, "d")
+        app.diary.entries.clear()
+        for i in range(12):
+            p = replace(app.everyone()[0], pid=70000 + i)
+            app.diary.entries[p.key] = Entry(p, end=time.time(), how="끝남")
+            self.text(app)
+            self.assertEqual(app.rows - app.edge, min(10, max(3, i + 1)) + 4)
 
     def test_a_zombie_did_quit(self):
         """A parent may never collect what was killed. It used to be said that it didn't quit."""
