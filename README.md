@@ -247,7 +247,7 @@ On a Mac both `--line` and `--bar` need the Xcode command line tools the first t
 | What keeps the computer awake | ✓ | ✓ | – (no reliable data from the OS) |
 | Power | ✓ | – (no per-process data from the OS) | – (no per-process data from the OS) |
 | AI status line | ✓ | ✓ | ✓ |
-| Menu bar or tray | ✓ | △ (verified on virtual desktops only) | △ (verified in Wine only) |
+| Menu bar or tray | ✓ | △ (verified on virtual desktops only) | ✓ |
 
 ✓ supported · △ implemented, verification pending · – not supported
 
@@ -255,7 +255,7 @@ On a Mac both `--line` and `--bar` need the Xcode command line tools the first t
 
 - **macOS**: used every day.
 - **Linux**: the tests pass on Ubuntu. The real screen was seen on an Xfce desktop, in GNOME Terminal, Konsole and Xfce Terminal, and in Debian and Alpine containers. The tray was tried on GNOME, KDE Plasma and Xfce. All of these desktops ran on a virtual screen, not on a PC.
-- **Windows**: tried on a Windows 11 PC, in Windows Terminal and in the old console window. The tests pass on Windows Server 2025 too. The tray was only tried in Wine so far.
+- **Windows**: tried on a Windows 11 PC, in Windows Terminal and in the old console window, and so was the tray. The tests pass on Windows Server 2025 too.
 
 On Linux, network use counts TCP only, so video calls, games and some browser traffic (HTTP/3) are missing. To count those too, run `bowltop --udp`. It builds a small helper (needs `gcc`) and shows one `sudo setcap` line for you to run. Only the helper gets that permission, not bowltop. `bowltop --udp off` removes it.
 

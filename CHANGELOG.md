@@ -16,6 +16,8 @@
 - `npm run dev` is called that, not only `run`. The same goes for pnpm, yarn and bun
 - When a server is closed and something starts it again, you are told so
 - When a server is closed but its workers still hold the port, you are told who they are. That goes for a server under `npm` too, which has no port of its own
+- Killing `npm run dev` closes what it started too, if that is still there a moment later. On Windows only npm itself used to end, and the server kept the port
+- On Windows, Korean is no longer garbled in a pipe, as in `bowl 3000 | more`
 - When nothing is found on a port, as in `bowl 3000`, you are told whether the port is free or taken by something that can't be seen, such as another user's program
 - A mistyped option gets a line or two that name it and suggest the right one, not the list of all options
 - Searching for a port no longer lists programs that only have the number in their command
