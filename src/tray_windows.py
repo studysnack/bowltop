@@ -106,7 +106,7 @@ class Shown:
         if look == self.seen:
             return
         old, self.icon = self.icon, icon(self.tray.tank.picture(self.wide), self.wide)
-        if not self.put(CHANGE if self.seen else ADD) and not self.put(ADD):       # The taskbar isn't there yet. Tried again at the next turn
+        if not self.put(CHANGE) and not self.put(ADD):           # Changing comes first, because adding fails when the icon is there. If both fail there is no taskbar yet, and the next turn tries again
             look = None
         self.seen = look
         if old:
@@ -157,7 +157,8 @@ class Shown:
                     self.menu()
                 return 0
             if message == self.back:                             # Explorer has started again, without our icon
-                self.put(ADD)
+                self.seen = None
+                self.paint()
                 return 0
             if message == ENDING:
                 return 1

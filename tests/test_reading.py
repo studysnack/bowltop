@@ -78,6 +78,14 @@ class Reading(unittest.TestCase):
             source.commands[p.key, p.path] = args
             self.assertEqual(source._describe(p, 0, (0, 0), 0, 0).task.partition(" ")[0], want)
 
+    def test_our_own_tray_is_no_orphan(self):
+        source = RealSource()
+        for args, lost in (("python3 /usr/share/bowltop/bowltop.py --bar stay", False), (r'"C:\Python\python.exe" "C:\my files\bowltop.py" --bar stay', False), (r"C:\Scripts\bowl.exe --bar stay", False),
+                           ("python3 bowltop.py --demo", True), ("python3 train.py --bar stay", True)):
+            p = Proc(10, 1, source.uid, 1, 0.0, "S", 5.0, "/usr/bin/python3", "python3", "python3", orphan=True)
+            source.commands = {(p.key, p.path): args}
+            self.assertEqual(source._describe(p, 0, (0, 0), 0, 0).orphan, lost, args)
+
     def test_ports(self):
         out = "p10\nf3\nn*:3000\nf4\nn[::1]:3000\nn127.0.0.1:80\np11\nf1\nn/tmp/x\n"
         self.assertEqual(parse_ports(out), {10: (80, 3000)})

@@ -7,6 +7,7 @@ from unittest import mock
 
 from tests.common import HERE, proc, WINDOWS, WINE
 from src import VERSION, tray, tray_linux
+from src.draw import width
 from src.lang import tr
 from src.procs import DemoSource
 from src.tray import Tank, Tray, forgotten, groups
@@ -83,6 +84,20 @@ class Menu(unittest.TestCase):
         self.tray.measure()
         self.assertLess(max(len(row.text) for row in flat(self.tray.rows())), 60)
         self.assertLess(len(self.tray.tip()), 80)
+
+    def test_a_deep_folder_does_not_either(self):
+        for place, want in (("~/shop", "~/shop"), ("~/" + "deep/" * 30 + "shop/web", "/deep/shop/web"), ("C:/" + "가" * 80, "…")):
+            short = tray.brief(place)
+            self.assertLessEqual(width(short), 40)
+            self.assertTrue(short.endswith(want), short)
+
+    def test_the_big_fish_stays_under_water(self):
+        for level in range(0, 101, 5):
+            for wide in (16, 20, 24, 32, 48):
+                tank, n = Tank(), wide // max(1, wide // 16)
+                tank.stock(level / 100, "a", 300, False)
+                self.assertTrue(not tank.look(n)[1] or tank.top(n) + 1 <= n - 8, (level, wide))
+        self.assertTrue(tank.look(16)[1])
 
     def test_what_holds_the_port_may_be_a_child(self):
         npm = replace(proc(10, "npm"), orphan=True, uid=501)
@@ -266,6 +281,15 @@ class Taskbar(unittest.TestCase):
         made = part.icon(held.tank.picture(shown.wide), shown.wide)
         self.assertTrue(made and part.user.DestroyIcon(made))
         keys = []
+        done, put = [], shown.put
+        shown.put = lambda how: done.append((how, put(how))) or done[-1][1]
+        shown.seen = None                                        # As after a while without a taskbar. The icon is there, so adding it fails
+        shown.paint()
+        if (part.CHANGE, True) in done:                          # Some test computers have no taskbar at all
+            self.assertIsNotNone(shown.seen)
+            done.clear()
+            shown.told(shown.window, shown.back, 0, 0)           # Explorer has started again
+            self.assertTrue(done and shown.seen)
         menu = shown.branch(held.rows(), keys)
         self.assertTrue(menu and part.user.DestroyMenu(menu))
         self.assertIn(("bye",), keys)

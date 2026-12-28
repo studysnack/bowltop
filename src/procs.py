@@ -211,6 +211,7 @@ def names(comm: str) -> tuple[str, str]:
     return name, (bundle.group(1) if bundle else name.split(".")[0] if tag else name)
 
 
+TRAY = re.compile(r"\bbow(?:l|ltop)(?:\.py|\.exe)?[\"']?\s+--bar stay\s*$")      # Our own aquarium in the tray. It is meant to go on alone
 NPM = re.compile(r"(npm|npx|pnpm|yarn)(?:-cli)?(?:\.c?js)?")
 
 
@@ -528,7 +529,7 @@ class RealSource:
         task = "" if p.bundled else "cursor-agent" if CURSOR.search(args) else task_of(p.name, self.words(args))
         if (task or p.name) in AGENTS and p.tty and p.uid == self.uid:
             task = self._agent(p, task or p.name)
-        return replace(p, args=args, task=task, app=task or p.app, rss=rss, disk=disk, watts=watts, used=used, gpu=self.gpu.get(p.pid, 0.0), ports=self.ports.get(p.pid, ()), holds=self.holds.get(p.pid, ()),
+        return replace(p, args=args, task=task, app=task or p.app, orphan=p.orphan and not TRAY.search(args), rss=rss, disk=disk, watts=watts, used=used, gpu=self.gpu.get(p.pid, 0.0), ports=self.ports.get(p.pid, ()), holds=self.holds.get(p.pid, ()),
                        net=self.rates.get(p.pid, (0.0, 0.0)))
 
     def _agent(self, p: Proc, name: str) -> str:

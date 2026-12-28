@@ -14,6 +14,7 @@ import time
 from dataclasses import dataclass, field
 
 from . import VERSION
+from .draw import fit, width
 from .lang import LANG, WINDOWS, tr
 from .only import tidy
 from .procs import Proc, clean, descendants
@@ -65,9 +66,13 @@ class Tank:
         if not 0 <= self.x <= 1:
             self.x, self.left = max(0.0, min(1.0, self.x)), self.x > 1
 
+    def top(self, n: int) -> int:
+        """The row where the water starts."""
+        return max(3, min(n - 6, n - 2 - round((n - 4) * min(1.0, self.level))))
+
     def look(self, n: int) -> tuple:
         """If this is the same, so is the picture."""
-        fish = int(self.cpu >= 40)
+        fish = int(self.cpu >= 40 and self.top(n) <= n - 9)      # In shallow water the big one would stick out
         return n, fish, round(self.x * max(1, n - 4 - (10 if fish else 5))), self.left, int(self.beat * 2) % 2, round(self.level * n), int(self.time / 3) % 4, heat(self.cpu), self.light, bool(self.name)
 
     def picture(self, wide: int) -> bytes:
@@ -77,7 +82,7 @@ class Tank:
         _, fish, x, left, wag, level, wave, ink, light, someone = self.look(n)
         dots: dict[tuple, tuple] = {}
         glass, water, deep = (0x8C, 0x94, 0x9E, 255), (0x5B, 0x93, 0xB8, 255), (0x5B, 0x93, 0xB8, 96)       # Seen on light and dark panels alike
-        top = max(3, min(n - 6, n - 2 - round((n - 4) * min(1.0, self.level))))
+        top = self.top(n)
         for i in range(1, n - 1):
             y = top + ((i // 3 + wave) % 4 == 0)
             dots[i, y] = water
@@ -135,6 +140,16 @@ class Group:
 def named(server: Proc) -> str:
     """As in "node :3000". Kept short, because a menu grows as wide as its longest row."""
     return f"{server.title if len(server.title) <= 28 else server.title[:27] + '…'} :{server.ports[0]}"
+
+
+def brief(place: str, room: int = 40) -> str:
+    """The end of a long folder, which tells more than its start."""
+    if width(place) <= room:
+        return place
+    parts = place.split("/")
+    while len(parts) > 1 and width("/".join(parts)) > room - 2:
+        parts.pop(0)
+    return "…/" + fit("/".join(parts), room - 2)
 
 
 def groups(procs: list[Proc]) -> list[Group]:
@@ -235,7 +250,7 @@ class Tray:
             out += [Row(), Row(tr("Left behind"))]
             for root, server in self.left[:6]:
                 place, now = self.places.get(server.key, ""), time.time()
-                facts = [Row(place)] * bool(place not in ("", "/")) + [Row(tr("Running for {time}", time=ago(now - root.start)))]
+                facts = [Row(brief(place))] * bool(place not in ("", "/")) + [Row(tr("Running for {time}", time=ago(now - root.start)))]
                 facts += [Row(tr("Asked to quit, but it's still running"))] * (root.key in self.asked)
                 out.append(Row(named(server), kids=[*facts, Row(), *[Row(tr("Open in the browser"), ("browse", server.ports[0]))] * (not server.database)] + self.closing([root])))
         out.append(Row())
