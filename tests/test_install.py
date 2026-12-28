@@ -40,7 +40,7 @@ class MenuBar(unittest.TestCase):
             job = subprocess.Popen([sys.executable, "-W", "ignore", str(busy)])
             shop = Path(folder) / "shop.py"                    # A server whose starter is gone
             shop.write_text("import random, socket, time\ns = socket.socket()\nwhile s.connect_ex(('127.0.0.1', port := random.randrange(20000, 40000))) == 0:\n    s = socket.socket()\ns = socket.socket()\ns.bind(('127.0.0.1', port))\ns.listen()\ntime.sleep(60)\n")
-            pid = int(subprocess.run(["bash", "-c", 'set -m; "$0" "$1" >/dev/null 2>&1 & echo $!', sys.executable, str(shop)], capture_output=True, text=True).stdout)
+            pid = int(subprocess.run(["bash", "-c", 'set -m; "$0" "$1" >/dev/null 2>&1 & echo $!', sys.executable, str(shop)], capture_output=True, text=True, cwd=folder).stdout)
             try:
                 once = subprocess.run([str(made), "--once"], capture_output=True, text=True, timeout=30).stdout
                 menu = subprocess.run([str(made), "--menu"], capture_output=True, text=True, timeout=30, env={**os.environ, "BOWLTOP_WORDS": str(CODE / "locales" / "ko.json")}).stdout
@@ -51,6 +51,7 @@ class MenuBar(unittest.TestCase):
             self.assertIn("very_busy_job.py", once)
             server = next(x for x in menu.splitlines() if x.startswith("shop.py :"))
             self.assertRegex(server, r"초째 켜져 있어요 .*브라우저로 열기 / 끄기 \(저장 안 한 내용은 사라질 수 있어요 / 끄지 않기 / 끄기\)")
+            self.assertRegex(server, r" > (?=.{,40} / )…/\S*" + re.escape(Path(folder).name) + " / ")       # A long folder doesn't make the menu wide
             line = next(x for x in menu.splitlines() if x.startswith("very_busy_job.py"))
             self.assertIn("느리게 돌리기", line)
             self.assertNotIn("끝내기", line)                  # One without a window isn't offered Quit

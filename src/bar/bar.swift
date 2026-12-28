@@ -507,6 +507,15 @@ final class Bar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    /// The end of a long folder, which tells more than its start. The same as brief in tray.py.
+    func brief(_ place: String, _ room: Int = 40) -> String {
+        if place.count <= room { return place }
+        var parts = place.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
+        while parts.count > 1, parts.joined(separator: "/").count > room - 2 { parts.removeFirst() }
+        let rest = parts.joined(separator: "/")
+        return "…/" + (rest.count > room - 2 ? rest.prefix(room - 3) + "…" : rest)
+    }
+
     /// Asks once more before killing, and the first answer is not to.
     func choices(_ one: Left) -> NSMenu {
         let force = asked.contains(one.key)
@@ -521,7 +530,7 @@ final class Bar: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return m
         }
         var rows: [(String, Selector?)] = []                  // One by one. As a single expression, some versions of Swift give up on it
-        if !one.folder.isEmpty { rows.append((one.folder, nil)) }
+        if !one.folder.isEmpty { rows.append((brief(one.folder), nil)) }
         rows.append((String(format: tr("Running for %@"), ago(one.born)), nil))
         if force { rows.append((tr("Asked to quit, but it's still running"), nil)) }
         rows.append(("", nil))
