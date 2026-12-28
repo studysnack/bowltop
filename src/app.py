@@ -161,6 +161,7 @@ class App:
         self.berths: dict = {}              # The port each process is listed under in the net
         self.haul: tuple | None = None      # (what was caught with the net, when)
         self.closing: dict = {}             # What was asked to quit one at a time: (the tip to go with the news that it did, its ports, when)
+        self.under: dict = {}               # What was asked to quit and may leave others running: (those, by force or not, when it was seen gone)
         self.freed: tuple | None = None     # (ports that should be free now, since when, when it was asked)
         self.sampled_at = 0.0               # When the last sample came
         self.shared = False                 # Another program may write into this terminal
@@ -256,7 +257,7 @@ class App:
 
     def abandoned(self, procs: list[Proc]) -> None:
         """Says so when a server loses what started it while we watch, as when its terminal is closed. It goes on holding its port, and that is easy to forget."""
-        before, going = {p.key: p for p in self.everyone()}, self.haul[0] if self.haul else ()
+        before, going = {p.key: p for p in self.everyone()}, {*(self.haul[0] if self.haul else ()), *(q.key for left, _, _ in self.under.values() for q in left)}
         for p in procs:
             if p.orphan and not p.database and p.uid == self.source.uid and p.key in before and not before[p.key].orphan and self.near(p.key):
                 server = next((q for q in [p, *descendants(procs, p.pid)] if q.server and q.key not in going), None)
@@ -270,6 +271,28 @@ class App:
             self.slowed.update({p.key: p for p in left.values() if p.ppid not in left})
         self.slowed = {k: p for k, p in self.slowed.items() if k in here}
         self.brood = {k: [p.key for p in descendants(procs, p.pid) if p.uid == self.source.uid and not p.system] for k, p in self.slowed.items()}
+
+    def beneath(self, p: Proc) -> list[Proc]:
+        """What has to go too when this is closed, because it was what the user meant: everything npm run dev started, or the server under something left behind."""
+        family = [q for q in self.family(p.key) if not q.database]
+        return family if p.starter else [q for q in family if q.server][:1] if p.orphan and not p.server else []
+
+    def follow(self, here: dict) -> None:
+        """npm and shells may end without telling those under them. On Windows they never do. After a moment to leave, those are asked as well."""
+        now = time.monotonic()
+        for key, (left, force, gone) in list(self.under.items()):
+            if not any(q.key in here for q in left):
+                del self.under[key]
+            elif key not in here and gone is None:
+                self.under[key] = left, force, now
+            elif key not in here and now - gone > 1.5:
+                del self.under[key]
+                told = self.source.kill_all([q for q in left if q.key in here], force)
+                for k, problem in told.items():
+                    if not problem and (c := self.world.creatures.get(k)) and c.alive:
+                        self.world._set(c, "hooked")
+                if self.freed:
+                    self.freed = self.freed[0], now, self.freed[2]       # They get a moment too
 
     def still_held(self, procs) -> None:
         """Workers of a server often outlive it and keep its port, and some servers are started again by themselves. They get a moment to leave, then we say who is there."""
@@ -319,6 +342,7 @@ class App:
                 self.say(tr("{title}: finished after {ago}", title=e.proc.title, ago=ago(e.lived)), 12)
         self.remember()
         here = {p.key: p for p in sample.procs if not p.zombie}
+        self.follow(here)
         self.still_held(here.values())
         for key in self.closing.keys() - here.keys():
             (tip, ports, asked), e = self.closing.pop(key), self.diary.entries.get(key)
@@ -543,6 +567,7 @@ class App:
             left = {p.key: p for p in self.everyone() if p.key in keys and not p.zombie}
             self.haul = None
             self.escaped |= left.keys()
+            self.under = {k: v for k, v in self.under.items() if k not in left}       # If it goes much later, that is no news about our asking
             self.world.caught += len(keys) - len(left)
             one = next((p.title + self.berth(p) for p in self.caged if p.key in keys), "") if len(keys) == 1 and not left else ""
             self.say(tr("{title}: killed", title=one) if one else tr("Killed {count}", count=len(keys) - len(left)) + (tr(". {count} didn't quit, like {fit}", fit=fit(next(iter(left.values())).title, 16), count=len(left)) if left else ""), 8)
@@ -550,7 +575,8 @@ class App:
             if c.state == "hooked" and c.since > 6:
                 self.world._set(c, "swim")
                 self.escaped.add(c.key)
-                self.closing.pop(c.key, None)                    # If it goes much later, that is no news about our asking
+                self.closing.pop(c.key, None)                    # The same here
+                self.under.pop(c.key, None)
                 self.say(tr("{title}: didn't quit. Press x again to force it", title=c.proc.title), 8)
 
     def due(self, now: float, news: bool) -> bool:
@@ -1142,6 +1168,7 @@ class App:
             keys = {k for k, problem in result.items() if not problem}
             if not keys:
                 return self.say(next((v for v in result.values() if v), tr("There's nothing to kill")))
+            self.under.update({p.key: (left, False, None) for p in self.caged if p.key in keys and (left := self.beneath(p))})
             self.world.cast_net(keys)
             self.haul = (keys, time.monotonic(), {port for p in self.caged if p.key in keys for port in self.moorings(p)})
             self.say(tr("Killing {count}…", count=len(keys)), 6)
@@ -1158,9 +1185,11 @@ class App:
             return
         if self.action == "slow":
             return self.ease(c, True)
-        problem = self.source.kill(proc, self.force)
+        left, problem = self.beneath(proc), self.source.kill(proc, self.force)
         if problem:
             return self.say(problem)
+        if left:
+            self.under[proc.key] = left, self.force, None
         self.world._set(c, "hooked")
         tip = "" if self.tipped or not self.recipes.get(proc.key, (None, ""))[1] else tr(" To start it again, copy its command from d")        # Said only once
         self.tipped = self.tipped or bool(tip)

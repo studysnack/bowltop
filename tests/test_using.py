@@ -219,10 +219,53 @@ class Fishing(unittest.TestCase):
                 app.target, app.action, app.force = npm, "kill", False
                 app.cast()
                 app.receive(sample(replace(node, ppid=1, orphan=True)))
-                app.freed = (app.freed[0], app.freed[1] - 2, app.freed[2])
-                app.receive(sample(replace(node, ppid=1, orphan=True)))
+                for _ in range(2):                               # First it is asked too, and only if that doesn't help we say so
+                    self.assertNotIn("3000", app.message)
+                    app.freed = (app.freed[0], app.freed[1] - 2, app.freed[2])
+                    app.under = {k: (left, force, gone - 2) for k, (left, force, gone) in app.under.items()}
+                    app.receive(sample(replace(node, ppid=1, orphan=True)))
                 self.assertIn("3000", app.message)
                 self.assertIn("node", app.message)
+
+    def test_what_npm_started_goes_too(self):
+        """On Windows nothing tells them that npm was closed."""
+        for how in ("kill", "net"):
+            for task, base, meant in (("npm run dev", "node", [501, 502]), ("npm run dev", "mongod", [501]), ("", "node", [])):
+                app = App(DemoSource(), 110, 32, seed=3)
+                uid, asked = app.source.uid, []
+                npm = replace(proc(500, "node", ppid=400), uid=uid, task=task)
+                kids = [replace(proc(501, "cmd", ppid=500), uid=uid), replace(proc(502, base, ppid=501), uid=uid, ports=(3000,))]
+                sample = lambda *more: replace(DemoSource().sample(), procs=list(more))
+                app.source.sample = lambda now=app.source.sample(): now
+                app.source.kill = lambda p, force=False: None
+                app.source.kill_all = lambda procs, force=False: asked.append([p.pid for p in procs]) or {p.key: None for p in procs}
+                app.receive(sample(npm, *kids))
+                app.target, app.caged, app.action, app.force = npm, [npm], how, False
+                app.cast()
+                asked.clear()
+                app.receive(sample(npm, *kids))
+                left = [replace(kids[0], ppid=0, orphan=True), kids[1]]
+                app.receive(sample(*left))
+                self.assertEqual(asked, [])                      # They may be on their way out
+                app.under = {k: (ps, force, gone - 2) for k, (ps, force, gone) in app.under.items()}
+                app.receive(sample(*left))
+                self.assertEqual(asked, [meant] if meant else [], (how, task, base))
+                self.assertEqual(app.under, {})
+
+    def test_one_that_stayed_takes_nobody_along_later(self):
+        app = App(DemoSource(), 110, 32, seed=3)
+        npm, node = replace(proc(500, "node", ppid=400), uid=app.source.uid, task="npm run dev"), replace(proc(501, "node", ppid=500), uid=app.source.uid, ports=(3000,))
+        sample = replace(app.source.sample(), procs=[npm, node])
+        app.source.sample = lambda: sample
+        app.source.kill = lambda p, force=False: None
+        app.receive(sample)
+        app.target, app.action, app.force = npm, "kill", False
+        app.cast()
+        self.assertTrue(app.under)
+        app.world.creatures[npm.key].since = 7
+        app.tick(0.1)
+        self.assertIn(npm.key, app.escaped)
+        self.assertEqual(app.under, {})
 
     def test_a_port_number_is_not_looked_for_in_commands(self):
         app = App(DemoSource(), 110, 32, seed=3)

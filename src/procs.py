@@ -152,6 +152,11 @@ class Proc:
         return self.task.partition(" ")[0] in AGENTS
 
     @property
+    def starter(self) -> bool:
+        """Only starts what a project says, as npm run dev does."""
+        return self.task.partition(" ")[0] in ("npm", "npx", "pnpm", "yarn") or self.task.startswith("bun run ")
+
+    @property
     def database(self) -> bool:
         """Holds data for other programs, so it shouldn't be killed lightly."""
         return self.name.lower() in DATABASES
