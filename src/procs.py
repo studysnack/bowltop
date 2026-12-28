@@ -153,8 +153,8 @@ class Proc:
 
     @property
     def starter(self) -> bool:
-        """Only starts what a project says, as npm run dev does."""
-        return self.task.partition(" ")[0] in ("npm", "npx", "pnpm", "yarn") or self.task.startswith("bun run ")
+        """Only starts what a project says, as npm run dev does. On a Mac npm makes that its very name, so there is no task."""
+        return self.title.partition(" ")[0] in ("npm", "npx", "pnpm", "yarn") or self.title.startswith("bun run ")
 
     @property
     def database(self) -> bool:

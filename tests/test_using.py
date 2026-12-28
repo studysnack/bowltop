@@ -256,6 +256,10 @@ class Fishing(unittest.TestCase):
                 self.assertEqual(asked, [meant] if meant else [], (how, task, base))
                 self.assertEqual(app.under, {})
 
+    def test_what_starts_others(self):
+        for name, task, want in (("node", "npm run dev", True), ("npm run dev", "", True), ("bun", "bun run dev", True), ("node", "server.js", False), ("bun", "server.ts", False), ("zsh", "", False)):
+            self.assertEqual(replace(proc(5, name), task=task).starter, want, (name, task))
+
     def test_one_that_stayed_takes_nobody_along_later(self):
         app = App(DemoSource(), 110, 32, seed=3)
         npm, node = replace(proc(500, "node", ppid=400), uid=app.source.uid, task="npm run dev"), replace(proc(501, "node", ppid=500), uid=app.source.uid, ports=(3000,))
