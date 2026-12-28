@@ -8,6 +8,9 @@
 - Emoji and rare letters in names or in what you type no longer shift the rest of the row
 - Korean copied from the Finder is found when pasted, and a paste cut off halfway no longer blocks the keys
 - When you pick from the list of `x`, what is about to be killed stays in sight, in white. The question used to cover it. With several picked, it says which one is working right now
+- What didn't quit when killed from the list of `x` is marked there, and is force killed when picked again. It used to be asked politely every time
+- A program that was killed but never collected by its parent is no longer said to have not quit
+- What ends by itself while you are asked about several leaves the question
 - In small windows the list of `x` keeps names whole where there is room, and messages take two rows rather than losing their end
 - `2d 0h` is now `2d`, and a mistyped option is explained in Korean too
 

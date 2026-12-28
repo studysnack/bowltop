@@ -1637,6 +1637,62 @@ class Panels(unittest.TestCase):
             app.draw()
         self.assertEqual(draw.call_args[0][4], {p.key for p in app.caged})
 
+    def test_what_does_not_quit_can_be_forced_from_the_list(self):
+        """It used to be asked politely every time, unless its fish was picked in the aquarium."""
+        app = self.open(100, 30)
+        asked = []
+        app.source.kill_all = lambda procs, force=False: asked.append((sorted(p.title for p in procs), force)) or {p.key: app.source.kill(p, force) for p in procs}
+
+        def kill(*names):
+            app.key("x")
+            for name in names:
+                app.point = next(g[:2] for g in app.catch() if g[0].startswith(name))
+                app.catch()
+                app.key(" ")
+            app.key("enter")
+            shown = self.text(app)
+            app.asked_at -= 1
+            app.key("y")
+            app.haul = app.haul[0], app.haul[1] - 10, app.haul[2]
+            app.receive(app.source.sample())
+            app.tick(0.1)
+            return "\n".join(shown)
+        self.assertNotIn("강제", kill("Game"))
+        self.assertEqual((asked, app.message), ([(["Game"], False)], "Game: 안 꺼졌어요. x에서 다시 고르면 강제로 꺼요"))
+        app.key("x")
+        self.assertTrue(any("Game" in row and "안 꺼짐" in row for row in self.text(app)))
+        app.key("esc")
+        shown = kill("Game", "vim")
+        self.assertIn("강제로 꺼요: 1개", shown)
+        self.assertEqual((asked[1:], app.message), ([(["vim"], False), (["Game"], True)], "2개를 껐어요"))
+
+    def test_a_zombie_did_quit(self):
+        """A parent may never collect what was killed. It used to be said that it didn't quit."""
+        app = self.open(100, 30)
+        p = next(p for p in app.everyone() if p.title == "vim")
+        app.show(p)
+        app.source.kill = lambda proc, force: None
+        app.key("x")
+        app.asked_at -= 1
+        app.key("y")
+        app.source.procs = [replace(q, stat="Z", slow=True) if q.key == p.key else q for q in app.source.procs]
+        app.receive(app.source.sample())
+        self.assertIn("껐어요", app.message)
+        for _ in range(80):
+            app.tick(0.1)
+        self.assertIn("껐어요", app.message)
+        self.assertNotIn(p.key, app.escaped)
+        self.assertNotIn("늦춰", "".join(self.text(app)))
+
+    def test_what_ended_meanwhile_is_no_longer_asked_about(self):
+        app = self.open(100, 30, "x space down space enter")
+        gone = app.caged[0]
+        for left in (app.caged[1:], []):
+            app.source.procs = [p for p in app.source.procs if p.key != gone.key and (left or p.key not in {q.key for q in app.caged})]
+            app.receive(app.source.sample())
+            self.assertEqual([p.key for p in app.caged], [p.key for p in left])
+        self.assertEqual((app.mode, app.message), ("watch", "이미 사라졌어요"))
+
     def test_says_which_of_several_is_working(self):
         self.assertIn("  지금 일하고 있어요", self.text(self.open(100, 30, "x enter")))
         self.assertIn("  dev-server: 지금 일하고 있어요", self.text(self.open(100, 30, "x space down space enter")))

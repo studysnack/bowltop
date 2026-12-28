@@ -416,6 +416,11 @@ class App:
             self.found()
         if self.mode == "confirm" and self.target and self.target.key not in {p.key for p in sample.procs}:
             self.mode = "watch"
+        if self.mode == "confirm" and self.action == "net":      # What ended while we were asking is no longer in question
+            self.caged = [p for p in self.caged if p.key in here]
+            if not self.caged:
+                self.mode = "watch"
+                self.say(tr("It's already gone"))
 
     def listed(self) -> list:
         """What each row of the open list stands for. The net keeps its own order, so it isn't here."""
@@ -598,10 +603,16 @@ class App:
             self.under = {k: v for k, v in self.under.items() if k not in left}       # If it goes much later, that is no news about our asking
             self.world.caught += len(keys) - len(left)
             one = next((p.title + self.berth(p) for p in self.caged if p.key in keys), "") if len(keys) == 1 and not left else ""
-            self.say(tr("{title}: killed", title=one) if one else tr("Killed {count}", count=len(keys) - len(left)) + (tr(". {count} didn't quit, like {fit}", fit=fit(next(iter(left.values())).title, 16), count=len(left)) if left else ""), 8)
+            news = [tr("{title}: killed", title=one) if one else tr("Killed {count}", count=len(keys) - len(left))] * (len(keys) > len(left))
+            if left:
+                name = fit(next(iter(left.values())).title, 16)
+                news += [tr("{count} didn't quit, like {fit}", fit=name, count=len(left)) if len(left) > 1 else tr("{fit} didn't quit", fit=name), tr("Pick it in x again to force it")]
+            self.say(". ".join(news), 8)
         for c in self.world.creatures.values():
             if c.state == "hooked" and c.since > 6:
                 self.world._set(c, "swim")
+                if c.proc.zombie:                                # It did quit. Only its parent hasn't collected it
+                    continue
                 self.escaped.add(c.key)
                 self.closing.pop(c.key, None)                    # The same here
                 self.under.pop(c.key, None)
@@ -1198,11 +1209,12 @@ class App:
     def cast(self) -> None:
         self.mode, proc = "watch", self.target
         if self.action == "net":
-            result = self.source.kill_all(self.caged)
+            stubborn = [p for p in self.caged if p.key in self.escaped]
+            result = {k: v for some, force in (([p for p in self.caged if p not in stubborn], False), (stubborn, True)) if some for k, v in self.source.kill_all(some, force).items()}
             keys = {k for k, problem in result.items() if not problem}
             if not keys:
                 return self.say(next((v for v in result.values() if v), tr("There's nothing to kill")))
-            self.under.update({p.key: (left, False, None) for p in self.caged if p.key in keys and (left := self.beneath(p))})
+            self.under.update({p.key: (left, p in stubborn, None) for p in self.caged if p.key in keys and (left := self.beneath(p))})
             self.world.cast_net(keys)
             self.haul = (keys, time.monotonic(), {port for p in self.caged if p.key in keys for port in self.moorings(p)})
             self.say(tr("Killing {count}…", count=len(keys)), 6)
@@ -1513,7 +1525,7 @@ class App:
             up, safe = self.around(c.key)
             if up and up.app != p.app:
                 facts.insert(-2, tr("parent {fit}", fit=fit(up.title, 16)))
-            if p.slow and c.look[0] != "jelly":
+            if p.slow and c.look[0] != "jelly" and not p.zombie:
                 facts.insert(0, tr("slowed by you") if p.key in self.slowed else (tr("slowed by macOS") if MAC else tr("low priority")))
             if p.key in self.world.bells:
                 facts.insert(0, tr("notify me", "AI") if p.agent else tr("notify me"))
@@ -1648,6 +1660,8 @@ class App:
             text = fit(name, wide - width(many)) + many
             busy, (heavy, cpu) = self.work(ps), self.weigh(ps)
             facts, age = why or (f"CPU {cpu:.0f}%" if cpu >= 1 else tr("idle")), tr("{time}", "so far", time=ago(now - min(p.start for p in ps)))
+            if any(p.key in self.escaped for p in ps):
+                why = facts = tr("didn't quit")
             doing = " · " + (tr("working") if busy == name else tr("running {fit}", fit=fit(busy, 16))) if busy and why else ""
             left = self.cols - wide - 19
             if width(self.facts(facts, age) + doing) <= left:    # When narrow, being at work matters most, and age least
@@ -1752,9 +1766,12 @@ class App:
             counts[name] = counts.get(name, 0) + 1
         what = ", ".join(name + (tr(" ×{n}", n=n) if n > 1 else "") for name, n in counts.items())
         busy, (sure, kids) = self.work(chosen), self.company(chosen)
-        lines = [[(tr("Kill these {count} processes?", count=len(chosen)) if len(chosen) > 1 else tr("Kill this program?"), HOT)], [], [("  " + fit(what, self.cols - 16), BOLD), ("  " + size(self.weigh(chosen)[0]), GRAY)], [],
+        stubborn = sum(p.key in self.escaped for p in chosen)
+        lines = [[(tr("Kill these {count} processes?", count=len(chosen)) if len(chosen) > 1 else tr("Force kill this program?") if stubborn else tr("Kill this program?"), HOT)], [], [("  " + fit(what, self.cols - 16), BOLD), ("  " + size(self.weigh(chosen)[0]), GRAY)], [],
                  [(tr("It's only practice, so nothing real happens"), GRAY) if self.demo else
                   (tr("They really will be killed. Unsaved work may be lost") if self.cols >= 66 else tr("They really will be killed"), INK)]]
+        if stubborn and len(chosen) > 1:
+            lines.append([(tr("Didn't quit last time, so force killed now: {count}", count=stubborn), LAMP)])
         if busy:
             lines.append([((tr("It's working right now") if len(counts) == 1 else tr("{fit} is working right now", fit=fit(busy, 20))) if busy in {p.title for p in chosen} else tr("It's busy running {fit}", fit=fit(busy, 20)), LAMP)])
         if self.warning(chosen):
