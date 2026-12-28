@@ -1614,6 +1614,51 @@ class Fishing(unittest.TestCase):
         self.assertIsNone(self.find(src, pid))
 
 
+class Panels(unittest.TestCase):
+    """What the bottom panels say, and what stays in sight above them."""
+
+    def open(self, cols, rows, keys=""):
+        app = App(DemoSource(), cols, rows, demo=True, seed=3)
+        app.receive(app.source.sample())
+        for _ in range(60):
+            app.tick(0.1)
+        for key in keys.split():
+            app.key({"space": " "}.get(key, key))
+        return app
+
+    def text(self, app):
+        return ["".join(c for c, _ in row).rstrip() for row in app.draw().cells]
+
+    def test_what_is_about_to_be_killed_stays_in_sight(self):
+        app = self.open(80, 24, "x enter")
+        self.assertEqual((app.mode, app.action), ("confirm", "net"))
+        self.assertTrue(any(":3000" in row for row in self.text(app)[:app.edge]))
+        with mock.patch.object(app.world, "draw") as draw:
+            app.draw()
+        self.assertEqual(draw.call_args[0][4], {p.key for p in app.caged})
+
+    def test_says_which_of_several_is_working(self):
+        self.assertIn("  지금 일하고 있어요", self.text(self.open(100, 30, "x enter")))
+        self.assertIn("  dev-server: 지금 일하고 있어요", self.text(self.open(100, 30, "x space down space enter")))
+
+    def test_narrow_windows_keep_names_and_the_ends_of_messages(self):
+        self.assertTrue(any("dev-server :3000" in row for row in self.text(self.open(60, 18, "x"))[7:]))
+        app = self.open(60, 18, "tab s")
+        rows = self.text(app)
+        self.assertEqual("  " + app.message, "  " + " ".join(row.strip() for row in rows[-3:-1]))
+        self.assertIn("도움말" if not app.selected else "더 보기", rows[-1])
+        self.assertFalse([row for row in self.text(self.open(60, 18, "o")) if "이것만 " in row and "…" in row])
+
+    def test_a_tiny_window_says_only_what_matters(self):
+        rows = self.text(self.open(44, 14, "x"))
+        self.assertTrue(any(":3000" in row and row.endswith("일하는 중") for row in rows), rows)
+        self.assertFalse([row for row in rows[7:-2] if row.endswith("…")], rows)
+
+    def test_no_zero_after_the_hours(self):
+        from src.world import ago
+        self.assertEqual([ago(s) for s in (3600, 3660, 86400, 86400 + 3599, 90000, 2 * 86400 + 59 * 60)], ["1시간", "1시간 1분", "1일", "1일", "1일 1시간", "2일"])
+
+
 class Keys(unittest.TestCase):
     def test_click_without_a_place(self):
         self.assertEqual(parse_keys("\x1b[<0;;Mq")[0], ["q"])

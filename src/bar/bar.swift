@@ -306,7 +306,8 @@ func ago(_ born: UInt64) -> String {
     let s = max(0, Int(Date().timeIntervalSince1970) - Int(born / 1_000_000))
     if s < 60 { return String(format: tr("%ds"), s) }
     if s < 3600 { return String(format: tr("%dm"), s / 60) }
-    return s < 86400 ? String(format: tr("%dh %dm"), s / 3600, s % 3600 / 60) : String(format: tr("%dd %dh"), s / 86400, s % 86400 / 3600)
+    if s < 86400 { return s % 3600 < 60 ? String(format: tr("%dh"), s / 3600) : String(format: tr("%dh %dm"), s / 3600, s % 3600 / 60) }
+    return s % 86400 < 3600 ? String(format: tr("%dd"), s / 86400) : String(format: tr("%dd %dh"), s / 86400, s % 86400 / 3600)
 }
 
 func memory(_ mb: Double) -> String { mb >= 1000 ? String(format: "%.1fGB", mb / 1024) : String(format: "%.0fMB", mb) }

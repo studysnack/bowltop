@@ -7,6 +7,9 @@
 - `Ctrl+S` no longer holds the screen still, `Ctrl+Y` no longer ends it with an error on a Mac, and `Ctrl+\` gives the terminal back when it quits
 - Emoji and rare letters in names or in what you type no longer shift the rest of the row
 - Korean copied from the Finder is found when pasted, and a paste cut off halfway no longer blocks the keys
+- When you pick from the list of `x`, what is about to be killed stays in sight, in white. The question used to cover it. With several picked, it says which one is working right now
+- In small windows the list of `x` keeps names whole where there is room, and messages take two rows rather than losing their end
+- `2d 0h` is now `2d`, and a mistyped option is explained in Korean too
 
 ## 0.1.7
 

@@ -698,7 +698,7 @@ class App:
                     self.cast()
                 else:
                     self.mode = "watch"
-            elif event in ("up", "down", "j", "k", "tab"):
+            elif event in ("up", "down", "j", "k", "tab", "backtab"):
                 self.answer = 1 - self.answer
             elif event in ("n", "N", "esc", "q", "x"):
                 self.mode = "watch"
@@ -1365,6 +1365,8 @@ class App:
         if self.mode == "net":                                   # Moving between rows lights up the matching fish
             groups = self.catch()
             lit = {p.key for p in groups[self.cursor][2]} if groups else set()
+        if self.mode == "confirm" and self.action == "net":      # What is about to be killed
+            lit = {p.key for p in self.caged}
         if self.mode == "search":
             found = self.matches()
             lit = {found[min(self.cursor, len(found) - 1)].key} if found else set()
@@ -1547,7 +1549,8 @@ class App:
                             ("b", tr("don't notify") if p.key in self.world.bells else tr("notify me", "AI") if p.agent else tr("notify me"))]
             keys.insert(-2, ("o", ALL if self.topmost(c) else tr("show only this")))
         else:
-            prompt = [("❯ ", GRAY), (tr("Pick a fish with the arrow keys or the mouse"), FAINT)]
+            how = tr("Pick a fish with the arrow keys or the mouse")
+            prompt = [("❯ ", GRAY), (how if width(how) <= self.cols - 6 else tr("Pick a fish with the arrow keys"), FAINT)]
             if self.only and self.only.waiting:
                 prompt[1:] = [(fit(", ".join(w.word for w in self.only.waiting), self.cols // 2), LAMP if self.only.bell else INK), (tr("  waiting for it to start"), GRAY)]
             elif self.only and self.only.run and self.only.run.whole:
@@ -1570,10 +1573,10 @@ class App:
         if told and graph and width(told[0][0]) > room + 2:      # The graph makes way while a long message is up
             graph = 0
         rows = ([prompt, told or command, hint] if c else [told or prompt, command, hint]) if self.roomy else [told or prompt, hint]       # The buttons below stay even while a message is up
-        if told and self.roomy:                                  # What to do comes last in a message, so a long one takes both rows rather than losing its end
+        if told:                                                 # What to do comes last in a message, so a long one takes two rows rather than losing its end
             first, rest = fold(told[0][0], self.cols - 4)
             if rest:
-                rows[:2] = [[(first, told[0][1])], [("  " + rest, told[0][1])]]
+                rows[:1 + self.roomy] = [[(first, told[0][1])], [("  " + rest, told[0][1])]]
         y = self.foot(canvas, rows)
         if graph:
             self.graph(canvas, c, self.cols - 2 - graph, y + 1, graph)
@@ -1633,7 +1636,10 @@ class App:
         odd = sum(1 for g in groups if g[1])
         lines: list = [[(tr("Kill"), HOT), (tr("  Which ones?"), GRAY), (f"  {self.cursor + 1}/{len(groups)}" if len(groups) > show else "", FAINT),
                         (tr("  {odd} likely ones are at the top", odd=odd) if odd and self.cols >= 66 else "", FAINT)]]
-        wide = max(12, min(30, self.cols - 46))
+        now, wide = time.time(), max(12, min(30, self.cols - 46))
+        if wide < 30:                                            # Names get what the rest leaves over
+            most = max((width(self.facts(why or "CPU 100%", ago(now - min(p.start for p in ps)))) + 2 for _, why, ps in groups), default=0)
+            wide = max(wide, min(30, self.cols - 19 - most, max((width(name) + (width(tr(" ×{count}", count=len(ps))) if len(ps) > 1 else 0) for name, _, ps in groups), default=0)))
         for i, (name, why, ps) in enumerate(groups[first:first + show], first):
             on, full = i == self.cursor, (name, why) in self.basket
             head, _, port = name.rpartition(" :")                # A long name is shortened, never its port
@@ -1641,10 +1647,13 @@ class App:
             many = port + (tr(" ×{count}", count=len(ps)) if len(ps) > 1 else "")
             text = fit(name, wide - width(many)) + many
             busy, (heavy, cpu) = self.work(ps), self.weigh(ps)
-            facts, age = why or (f"CPU {cpu:.0f}%" if cpu >= 1 else tr("idle")), tr("{time}", "so far", time=ago(time.time() - min(p.start for p in ps)))
+            facts, age = why or (f"CPU {cpu:.0f}%" if cpu >= 1 else tr("idle")), tr("{time}", "so far", time=ago(now - min(p.start for p in ps)))
             doing = " · " + (tr("working") if busy == name else tr("running {fit}", fit=fit(busy, 16))) if busy and why else ""
-            if not doing or width(self.facts(facts, age) + doing) <= self.cols - wide - 19:      # When narrow, being at work matters more than age
+            left = self.cols - wide - 19
+            if width(self.facts(facts, age) + doing) <= left:    # When narrow, being at work matters most, and age least
                 facts = self.facts(facts, age)
+            elif doing and width(facts + doing) > left:
+                facts, doing = "", doing[3:]
             lines.append([self.pointer(on, i), ("● " if full else "○ ", ACCENT if full else FAINT),
                           (text + " " * (wide - width(text) + 2), ACCENT if on else INK),
                           (f"{size(heavy):>7}  ", GRAY),
@@ -1747,7 +1756,7 @@ class App:
                  [(tr("It's only practice, so nothing real happens"), GRAY) if self.demo else
                   (tr("They really will be killed. Unsaved work may be lost") if self.cols >= 66 else tr("They really will be killed"), INK)]]
         if busy:
-            lines.append([(tr("It's working right now") if busy in {p.title for p in chosen} else tr("It's busy running {fit}", fit=fit(busy, 20)), LAMP)])
+            lines.append([((tr("It's working right now") if len(counts) == 1 else tr("{fit} is working right now", fit=fit(busy, 20))) if busy in {p.title for p in chosen} else tr("It's busy running {fit}", fit=fit(busy, 20)), LAMP)])
         if self.warning(chosen):
             lines += self.folded(self.warning(chosen), LAMP)
         if sure:
@@ -1909,7 +1918,10 @@ class App:
         found = self.offers(self.query)
         self.cursor = max(0, min(self.cursor, len(found) - 1))
         first = max(0, min(self.cursor - show + 1, len(found) - show))
-        lines: list = [[(tr("Only "), HOT), (self.entry(tr("Only ")), INK), ("▏", ACCENT)] + ([] if self.query else [(tr("name, folder, port, PID. Not running yet is fine. Commas for several"), FAINT)])]
+        told = tr("name, folder, port, PID. Not running yet is fine. Commas for several")
+        while width(told) > self.cols - 5 - width(tr("Only ")) and ". " in told:                # Whole sentences only
+            told = told.rpartition(". ")[0]
+        lines: list = [[(tr("Only "), HOT), (self.entry(tr("Only ")), INK), ("▏", ACCENT)] + ([] if self.query else [(told, FAINT)])]
         room = min(64, self.cols - 6)
         typed = bool(self.query.rpartition(",")[2].strip())
         for i, o in enumerate(found[first:first + show], first):
@@ -2116,6 +2128,8 @@ class Options(argparse.ArgumentParser):
         """Only what is wrong. All the options before it would push it off a small window."""
         wrong = re.search(r": (--[\w-]+)", message) if message.startswith("unrecognized") else None
         close = difflib.get_close_matches(wrong[1], [name for name in self._option_string_actions if name != "--claude"], 1) if wrong else []
+        if message.startswith("unrecognized arguments: "):
+            message = tr("unknown option: {what}", what=message.partition(": ")[2])
         self.exit(2, f"bowltop: {message}\n" + (tr("Did you mean {option}?", option=close[0]) + "\n" if close else "") + tr("To see the options: bowltop --help") + "\n")
 
 

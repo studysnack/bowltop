@@ -178,8 +178,8 @@ def ago(seconds: float) -> str:
     if s < 3600:
         return tr("{minutes}m", minutes=s // 60)
     if s < 86400:
-        return tr("{hours}h {minutes}m", hours=s // 3600, minutes=s % 3600 // 60)
-    return tr("{days}d {hours}h", days=s // 86400, hours=s % 86400 // 3600)
+        return tr("{hours}h {minutes}m", hours=s // 3600, minutes=s % 3600 // 60) if s % 3600 >= 60 else tr("{hours}h", hours=s // 3600)
+    return tr("{days}d {hours}h", days=s // 86400, hours=s % 86400 // 3600) if s % 86400 >= 3600 else tr("{days}d", days=s // 86400)
 
 
 def size(mb: float) -> str:
