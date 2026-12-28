@@ -1626,6 +1626,29 @@ class Keys(unittest.TestCase):
         self.assertEqual(typed(records).decode("utf-16-le"), "\x1b[A가xx")
         self.assertEqual(parse_keys(typed(records).decode("utf-16-le"))[0], ["up", "가", "x", "x"])
 
+    def test_what_a_terminal_may_send_never_counts_as_keys(self):
+        for sent in ("\x1b[?1;2c", "\x1b[>0;1c", "\x1b[M !!", "\x1b[[A", "\x1bP1$rx\x1b\\", "\x1b_Gx\x1b\\", "\x1b]52;c;x\x07", "\x1b[120;2:3u", "\x1b[1 q", "\x1b[201~", "\ufffd"):
+            self.assertEqual(parse_keys(sent + "z"), (["z"], ""), repr(sent))
+        for half in ("\x1b[?1", "\x1b[M !", "\x1b[[", "\x1b[1 "):
+            self.assertEqual(parse_keys(half), ([], half))
+
+    def test_korean_letters_are_the_keys_they_were_typed_with(self):
+        from src.app import plain, strokes
+        self.assertEqual([strokes(c) for c in "토쇼뷁가힣ㅁㄳㅘ\u1110\u1169\u11bb"], ["xh", "ty", "qnpfr", "rk", "glg", "a", "rt", "hk", "x", "h", "t"])
+        self.assertEqual([plain(c) for c in ("ㅌ", "Ｘ", "X", "\u3000", "토", "up")], ["x", "x", "x", " ", "토", "up"])
+        for letters, mode in (("ㅌ", "net"), ("애", "only"), ("객", "only"), ("ㅈ", "why")):
+            app = App(DemoSource(), 100, 30, demo=True, seed=1)
+            app.receive(app.source.sample())
+            app.key(letters)
+            self.assertEqual((app.mode, app.query), (mode, ""), letters)
+        app.key("esc")
+        for c in "/토":                                          # Where one types, it is text
+            app.key(c)
+        self.assertEqual(app.query, "토")
+        app.key("esc")
+        app.key(("paste", "\u1112\u1161\u11ab"))               # Taken apart, as the Finder gives it
+        self.assertEqual(app.query, "한")
+
     def test_parse(self):
         self.assertEqual(parse_keys("\x1b[A\x1bOBq\t"), (["up", "down", "q", "tab"], ""))
         self.assertEqual(parse_keys("\x1b[<0;5;7M\x1b[<0;5;7m"), ([("click", 4, 6)], ""))

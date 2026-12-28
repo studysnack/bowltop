@@ -132,6 +132,8 @@ def pale(style: str) -> str:
 def char_width(c: str) -> int:
     if 0x1CC00 <= ord(c) <= 0x1CEBF or 0x1FB00 <= ord(c) <= 0x1FBFF:      # Solid dots. Older Pythons wrongly take them for two cells wide
         return 1
+    if "\u1160" <= c <= "\u11ff" or "\ud7b0" <= c <= "\ud7ff" or "\U0001f3fb" <= c <= "\U0001f3ff":      # Korean vowels and last consonants taken apart, and skin tones. They join the one before
+        return 0
     if unicodedata.combining(c) or unicodedata.category(c) in ("Cf", "Mn", "Me"):
         return 0
     return 2 if unicodedata.east_asian_width(c) in "WF" else 1
@@ -148,6 +150,14 @@ def narrow(c: str, wide: frozenset, sea: bool = False) -> str:
     if c in wide:                                     # In the water · is a speck, elsewhere it parts two things
         return "." if sea and c == "·" else "♫" if c == "♪" and "♫" not in wide else STAND_IN[c]
     return "?" if wide and c not in STAND_IN and len(c) == 1 and not "\u2580" <= c <= "\u259f" and unicodedata.east_asian_width(c) == "A" else c
+
+
+@lru_cache(maxsize=8192)
+def steady(c: str) -> bool:
+    """Whether every terminal moves its cursor as far as we think after this character. For emoji, rare letters and new ones they disagree."""
+    n = ord(c) if c else 0
+    return (n < 0x7F or drawn(c) or c in STAND_IN or 0x3041 <= n <= 0x30FF and char_width(c) == 2 or 0x3131 <= n <= 0x318E       # Kana, single Korean letters,
+            or 0x4E00 <= n <= 0x9FFF or 0xAC00 <= n <= 0xD7A3)                                     # Chinese characters, Korean
 
 
 @lru_cache(maxsize=4096)
@@ -185,11 +195,22 @@ class Canvas:
         self.cols, self.rows = cols, rows
         self.cells: list[list[tuple[str, str]]] = [[BLANK] * cols for _ in range(rows)]
         self.sea = range(0)                           # The rows the aquarium fills
+        self.caret: tuple | None = None               # Where one types, if anywhere
 
     def clear(self, y: int) -> None:
         """Empty a whole row. Much cheaper than writing spaces one by one."""
         if 0 <= y < self.rows:
             self.cells[y] = [BLANK] * self.cols
+
+    def rest(self) -> tuple[int, int]:
+        """Where to leave the hidden cursor. An input method shows the letter being put together there, and may push aside what is to the right, so it has to be an empty place."""
+        if self.caret:
+            return self.caret
+        for y in reversed(range(self.rows)):
+            end = next((x + 1 for x in reversed(range(self.cols)) if self.cells[y][x] != BLANK), 0)
+            if y not in self.sea and self.cols - end > 3:
+                return end + 1, y
+        return max(0, self.cols - 3), max(0, self.rows - 1)
 
     def write(self, x: int, y: int, text: str, style: str = "") -> None:
         """The second cell of a wide character is an empty string. Half-covered characters are erased."""
@@ -233,6 +254,7 @@ class Painter:
         self.last: list[list] = []
         self.light = light                            # The terminal's background is light
         self.wide: frozenset = frozenset()            # Characters this console draws too wide
+        self.at: tuple | None = None                  # Where the cursor was left
 
     def tint(self, light: bool) -> None:
         """The terminal told us its background. If that changes the colors, everything is painted again."""
@@ -254,7 +276,13 @@ class Painter:
             if new == old:
                 continue
             at = -1                                   # The cell the cursor is on
-            for x in [i for i, (a, b) in enumerate(zip(new, old)) if a != b]:
+            changed = [i for i, (a, b) in enumerate(zip(new, old)) if a != b]
+            after = set()                             # If the terminal draws one wider than we think, what comes next has to go over it
+            for x in changed:
+                while x < canvas.cols and not steady(new[x][0]):
+                    x += char_width(new[x][0])
+                    after.add(x)
+            for x in sorted(after.union(changed) - {canvas.cols}) if after else changed:
                 c, want = new[x]
                 if c == "":
                     continue
@@ -264,9 +292,13 @@ class Painter:
                 if want != style:
                     out.append(f"\x1b[0;{want}m" if want else "\x1b[0m")
                     style = want
+                if not steady(c) and char_width(c) == 2:       # It may turn out narrower too, so empty both cells first
+                    out.append(f"  \x1b[{y + 1};{x + 1}H")
                 out.append(narrow(c, self.wide, y in canvas.sea) if self.wide else c)
-                at = x + char_width(c)
+                at = x + char_width(c) if steady(c) else -1      # Never trust where the cursor is after one of those
             self.last[y] = new
-        if not out:
+        rest = canvas.rest()
+        if not out and rest == self.at:
             return ""
-        return "\x1b[?2026h" + "".join(out) + "\x1b[0m\x1b[?2026l"
+        self.at = rest
+        return "\x1b[?2026h" + "".join(out) + f"\x1b[0m\x1b[{rest[1] + 1};{rest[0] + 1}H\x1b[?2026l"

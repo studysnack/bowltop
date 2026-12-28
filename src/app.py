@@ -9,6 +9,7 @@ import re
 import sys
 import threading
 import time
+import unicodedata
 from collections import Counter
 from pathlib import Path
 
@@ -28,7 +29,9 @@ from .why import BAD, NOTE, Reason, chore, reasons
 from .world import SIGNS, TOIL, Creature, World, ago, always, digging, lasting, size, speed, traffic
 
 INK, BOLD, HOT = "", "1", "1;" + ACCENT
-JAMO = dict(zip("ㅂㅌㅛㅜㅗㅓㅏㅣㄹㅔㅇㄴㅎㅠㅡㅊㅍㅈㄱㅐㅅ", "qxynhjklfpdsgbmcvwrot"))        # So keys work with the Korean keyboard on
+# The keys of each Korean letter, so keys work with the Korean keyboard on. In the order Unicode has them: first consonants, vowels, last consonants
+LEADS, VOWELS, TAILS = "r r s e e f a q q t t d w w c z x v g".split(), "k o i o j p u p h hk ho hl y n nj np nl b m ml l".split(), ["", *"r r rt s sw sg e f fr fa fq ft fx fv fg a q qt t t d w c z x v g".split()]
+JAMO = {chr(start + i): keys for start, row in ((0x3131, [*"r r rt s sw sg e e f fr fa fq ft fx fv fg a q q qt t t d w w c z x v g".split(), *VOWELS]), (0x1100, LEADS), (0x1161, VOWELS), (0x11A7, TAILS)) for i, keys in enumerate(row)}
 PRESS = {"Tab": "tab", "Enter": "enter", "Esc": "esc", tr("Space"): " "}        # Key names as written in the hints. Single characters stay as they are
 MIN_COLS, MIN_ROWS = 40, 12        # Any smaller than this, and the text goes away and only fish are shown
 TYPED = 60           # The longest text to look for
@@ -60,9 +63,21 @@ def typed(text: str) -> str:
     return text.strip().casefold()
 
 
+def strokes(event) -> str:
+    """The keys pressed for a Korean letter, which arrives as one once it is put together. Empty for anything else."""
+    if not isinstance(event, str) or len(event) != 1:
+        return ""
+    n = ord(event) - 0xAC00
+    return LEADS[n // 588] + VOWELS[n // 28 % 21] + TAILS[n % 28] if 0 <= n < 11172 else JAMO.get(event, "")
+
+
 def plain(event):
-    """The character to read as a command key. The same key even with the Korean keyboard or Caps Lock on."""
-    return JAMO.get(event, event.lower() if isinstance(event, str) and len(event) == 1 else event)
+    """The character to read as a command key. The same key even with the Korean keyboard, full-width letters or Caps Lock on."""
+    if not isinstance(event, str) or len(event) != 1:
+        return event
+    if keys := strokes(event):
+        return keys if len(keys) == 1 else event
+    return chr(ord(event) - 0xFEE0).lower() if "\uff01" <= event <= "\uff5e" else " " if event == "\u3000" else event.lower()
 
 
 def took(seconds: float) -> str:
@@ -74,7 +89,10 @@ def took(seconds: float) -> str:
 PAGES = {"5": "pageup", "6": "pagedown"}
 KEYS = {"A": "up", "B": "down", "C": "right", "D": "left", "Z": "backtab", "I": "here", "O": "away"}
 ALTS = {"b": "left", "f": "right", "\x7f": "word", "\b": "word"}      # Option with an arrow or Backspace, as the Mac's Terminal sends them. Read as Esc, they would close the panel
-SEQUENCE = re.compile(r"\x1b(?:\[(<?[\d;]*)([A-Za-z~])|O([A-Z]))")
+# Anything a terminal may send, known here or not. What isn't swallowed whole would count as keys. After [[ is a function key of the Linux console, and after [M a click in the old form
+SEQUENCE = re.compile(r"\x1b(?:\[\[[A-E]|\[M[\s\S]{3}|\[([<-?]?[\d;:]*)[ -/]*([@-LN-Z\\-~]|(?<=[\d;])M)|O([A-Za-z]))")
+HALF = re.compile(r"\x1b(?:\[(?:[<-?]?[\d;:]*[ -/]*|\[|M[\s\S]{0,2})|O)?")
+STRING = re.compile(r"\x1b[\]PX^_][^\x07\x1b]*(?:\x07|\x1b\\)")            # An answer nobody asked for
 ASK = "\x1b]11;?\a"                                          # What color is the background?
 TOLD = re.compile(r"\x1b\](?:11;rgba?:([\da-fA-F]+)/([\da-fA-F]+)/([\da-fA-F]+)[/\da-fA-F]*|1\d*;[^\x07\x1b]*)(?:\x07|\x1b\\)")
 TELLING = re.compile(r"\x1b\](1(1(;([rgba]{0,4}(:[\da-fA-F/]{0,30}\x1b?)?)?)?)?)?")           # The answer, cut off halfway. Its letters must never count as keys
@@ -99,8 +117,10 @@ def parse_keys(data: str, final: bool = False) -> tuple[list, str]:
                 continue
             if len(data) > 1 and TELLING.fullmatch(data):
                 return events, "" if final else data
-            m = SEQUENCE.match(data)
-            if m:
+            if m := STRING.match(data):
+                data = data[m.end():]
+                continue
+            if m := SEQUENCE.match(data):
                 data = data[m.end():]
                 args, last, ss3 = m.groups()
                 if args and args.startswith("<"):
@@ -114,7 +134,7 @@ def parse_keys(data: str, final: bool = False) -> tuple[list, str]:
                 elif (last or ss3) in KEYS:
                     events.append(KEYS[last or ss3])
                 continue
-            if len(data) == 1 or re.fullmatch(r"\x1b(\[<?[\d;]*|O)", data):
+            if HALF.fullmatch(data):
                 if not final:
                     return events, data
                 events.append("esc")
@@ -127,6 +147,8 @@ def parse_keys(data: str, final: bool = False) -> tuple[list, str]:
             data = data[1:]
             continue
         c, data = data[0], data[1:]
+        if c == "\ufffd":                                       # Broken bytes, not a key
+            continue
         events.append({"\t": "tab", "\r": "enter", "\n": "enter", "\x7f": "back", "\b": "back", "\x17": "word", "\x15": "wipe"}.get(c, c))
     return events, ""
 
@@ -614,6 +636,12 @@ class App:
             for _ in range(7 if event.startswith("page") else 0):
                 self.key("up" if event == "pageup" else "down")
             event = event[5:] if event.startswith("wheel") else event[4:]
+        if len(keys := strokes(event)) > 1 and not self.bare and self.mode not in ("search", "only"):
+            for key in keys:
+                self.key(key)
+                if self.quit or self.mode in ("search", "only"):  # The rest was never meant as text
+                    break
+            return
         self.sought = ""
         zones, self.zones = self.zones, []                       # Used only once, so an old spot isn't clicked after the screen has changed
         if isinstance(event, tuple):
@@ -752,12 +780,12 @@ class App:
             return
         if self.mode == "watch":
             self.mode, self.query = "search", ""
-        self.query, self.cursor = (self.query + text)[:TYPED], 0
+        self.query, self.cursor = unicodedata.normalize("NFC", self.query + text)[:TYPED], 0       # Names copied from the Mac's Finder come with Korean taken apart
 
     def typing(self, event: str) -> None:
         """The keys that change what is typed, the same in every panel with a text field."""
         query = (self.query[:-1] if event == "back" else re.sub(r"[^\s,/]*[\s,/]*$", "", self.query, count=1) if event == "word" else "" if event == "wipe"
-                 else self.query + event if len(event) == 1 and event.isprintable() and len(self.query) < TYPED else None)
+                 else unicodedata.normalize("NFC", self.query + event) if len(event) == 1 and event.isprintable() and len(self.query) < TYPED else None)
         if query is not None:
             self.query, self.cursor = query, 0
 
@@ -1366,6 +1394,8 @@ class App:
         for text, style, *do in parts:
             text = fit(text, self.cols - 2 - x)
             canvas.write(x, y, text, style)
+            if text == "▏":                                      # Where one types
+                canvas.caret = x, y
             if do and text:
                 self.zones.append((y, 0, self.cols, do[0]) if do[0][0] == "row" else (y, x, x + width(text), do[0]))
             x += width(text)
@@ -1923,7 +1953,7 @@ def run(app: App, sampler: Sampler, fps: float, mouse: bool = True, theme: str =
     sampler.start()
     with (Console if WINDOWS else Terminal)(mouse) as term:
         waiting, last, news, lost = "", time.monotonic(), True, []        # lost: addresses no browser opened
-        whole = last                                             # When everything was last sent
+        whole = heard = last                                     # When everything was last sent, and when a key last came
         painter.wide, app.spelled = term.wide, "↑" in term.wide
         if app.spelled:                                          # v3.4MB/s would read as a version
             SIGNS[:] = tr("in "), tr("out ")
@@ -1940,6 +1970,8 @@ def run(app: App, sampler: Sampler, fps: float, mouse: bool = True, theme: str =
                     painter.tint(event == "light")
                     continue
                 if event in ("here", "\x0c"):                    # Another program may have written over the aquarium. Ctrl+L, as in other terminal programs
+                    painter.again()
+                if isinstance(event, str) and len(event) == 1 and not event.isascii():       # Put together by an input method, which drew on the screen by itself
                     painter.again()
                 if event == "\x0c" and not app.saver:            # Any key ends the screen saver, this one too
                     continue
@@ -1999,11 +2031,13 @@ def run(app: App, sampler: Sampler, fps: float, mouse: bool = True, theme: str =
                     if data is None:
                         app.cut = True
                         return                                   # The terminal has closed
+                    heard = time.monotonic()
                     events, waiting = parse_keys(waiting + data)
                     news = news or bool(events)
                     take(events)
                 elif waiting:
-                    events, waiting = parse_keys(waiting, final=not waiting.startswith(("\x1b[200~", "\x1b]1")) and time.monotonic() > term.due)      # A lone Esc may be where the answer was cut
+                    now = time.monotonic()                       # A lone Esc may be where the answer was cut. A paste whose end never comes must not swallow every key from then on
+                    events, waiting = parse_keys(waiting, final=now > term.due and not waiting.startswith(("\x1b[200~", "\x1b]1")) or now - heard > 3)
                     news = news or bool(events)
                     take(events)
 

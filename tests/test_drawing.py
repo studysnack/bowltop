@@ -49,6 +49,43 @@ class Drawing(unittest.TestCase):
             for y in range(26):
                 self.assertEqual(screen.cells[y], [c[0] for c in canvas.cells[y]], f"{i}번째 그림의 {y}줄")
 
+    def test_cursor_rests_where_nothing_is(self):
+        """An input method shows the letter being put together at the cursor, though it is hidden. It used to be left on whichever fish was drawn last."""
+        for size in ((120, 30), (80, 24), (44, 12)):
+            for keys in ("", "\t", "?", "x", "w", "d", "/", "/가나다", "o", "o가"):
+                app = App(DemoSource(), *size, demo=True, seed=1)
+                app.receive(app.source.sample())
+                for key in keys:
+                    app.key("tab" if key == "\t" else key)
+                painter, places = Painter(), set()
+                for _ in range(10):
+                    app.tick(0.1)
+                    canvas = app.draw()
+                    if sent := painter.frame(canvas):
+                        y, x = (int(n) - 1 for n in re.findall(r"\x1b\[(\d+);(\d+)H", sent)[-1])
+                        places.add((x, y))
+                        self.assertTrue(sent.endswith(f"\x1b[{y + 1};{x + 1}H\x1b[?2026l"))
+                self.assertEqual(len(places), 1, (size, keys))
+                self.assertNotIn(y, canvas.sea if y < app.edge else (), (size, keys))
+                self.assertIn(canvas.cells[y][x][0], "▏" if keys[:1] in ("/", "o") and keys else " ", (size, keys))
+
+    def test_letters_of_doubtful_width_never_shift_the_rest(self):
+        """Terminals disagree on how wide some letters are. Whatever theirs is, what comes after has to stay in place."""
+        for odd in ("👨\u200d👩\u200d👧", "👍🏽", "🇰🇷", "❤\ufe0f", "é", "e\u0301", "ก็", "\U0001fae9", "\u1112\u1161\u11ab", "ﷺ"):
+            canvas, painter = Canvas(30, 2), Painter()
+            canvas.write(0, 0, odd + "abc")
+            for off in (-1, 0, 1):
+                painter.again()
+                cells, x, y = [[" "] * 30 for _ in range(2)], 0, 0
+                for m in re.finditer(r"\x1b\[(\??[\d;]*)([A-Za-z])|(.)", painter.frame(canvas), re.S):
+                    if m[2] == "H":
+                        y, x = (int(n) - 1 for n in m[1].split(";"))
+                    elif m[3]:
+                        cells[y][x] = m[3]
+                        x += char_width(m[3]) + off * (not m[3].isascii())
+                at = next(i for i, (c, _) in enumerate(canvas.cells[0]) if c == "a")
+                self.assertEqual("".join(cells[0][at:at + 3]), "abc", (odd, off))
+
     def test_every_size(self):
         for cols, rows in ((1, 1), (10, 3), (39, 11), (40, 12), (60, 18), (80, 24), (120, 32), (240, 70), (300, 14), (42, 90)):
             app = App(DemoSource(), 80, 24, demo=True, seed=2)

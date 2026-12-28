@@ -24,8 +24,8 @@ args = ap.parse_args()
 rng = random.Random(args.seed)
 KEYS = {"up": b"\x1b[A", "down": b"\x1b[B", "right": b"\x1b[C", "left": b"\x1b[D", "enter": b"\r", "esc": b"\x1b", "tab": b"\t", "backtab": b"\x1b[Z",
         "back": b"\x7f", "home": b"\x1b[H", "end": b"\x1b[F", "pgup": b"\x1b[5~", "del": b"\x1b[3~", "space": b" ", "mouse": None, "wheel": None,
-        "paste": "\x1b[200~안\x1b[201~".encode(), "half": b"\xec\x95"}
-KEYS.update({c: c.encode() for c in "abcdefghijklmnoprstuvwxyz/?0123456789[]-=+,.ABCDEFGHIJKLMNOPRSTUVWXYZㅁㄴㅇㄹㅎㅑㅏㅣ가한"})       # Leave out q
+        "paste": "\x1b[200~안\x1b[201~".encode(), "half": b"\xec\x95", "hold": b"\x13", "discard": b"\x0f", "suspend": b"\x19", "answer": b"\x1b[?1;2c", "old click": b"\x1b[M !!", "string": b"\x1bPx\x1b\\"}
+KEYS.update({c: c.encode() for c in "abcdefghijklmnoprstuvwxyz/?0123456789[]-=+,.ABCDEFGHIJKLMNOPRSTUVWXYZㅁㄴㅇㄹㅎㅑㅏㅣ가한토쇼애👍\u200d🏽ｘก็"})       # Leave out q
 OFTEN = ["up", "down", "left", "right", "enter", "tab", "esc", "mouse", "wheel"]
 SIZES = [(100, 30), (80, 24), (60, 16), (150, 50), (40, 12), (30, 8), (20, 5), (220, 60), (5, 2), (110, 34)]
 

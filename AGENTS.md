@@ -42,6 +42,10 @@ Terminals differ in which dots they can draw. When fixing something on screen, f
 - Never write the number 4 for the dots in a cell's height; use `dots.TALL`. If `lru_cache` keeps a picture that depends on the kind of dot, add `@dots.redraw` too.
 - Some signs (`↓`, `↑`, `●`) come from the Korean or Japanese font on Linux and are drawn over the next cell, though they count as one. Leave a space after them.
 - GNU screen holds `Esc` back until the next key while the mouse is on, so the mouse stays off in there (`STY`). In tmux everything works.
+- An input method (Korean, Japanese, Chinese) draws the letter being put together at the cursor, even a hidden one, and the terminal sends nothing until it is done. So every frame ends by leaving the cursor in an empty place, or where one types (`Canvas.rest`). A letter that arrives this way has everything sent again.
+- Terminals disagree on how wide emoji and rare letters are. After one of those (`steady` in `draw.py` says which are safe) the cursor is placed again, so nothing behind it shifts.
+- Ctrl+S, Ctrl+Y and the like belong to the terminal itself, so `borrow` in `term.py` turns that off. Ctrl+\ quits and gives the screen back.
+- `parse_keys` has to swallow every control sequence whole, known or not. What is left over would count as keys.
 - One cell holds at most two colors, text and background.
 - Colors are chosen for a dark background. For a light one, `sunlit` in `draw.py` changes them just before sending, so drawing code never asks which it is. The terminal is asked for its background (`ASK`), and the answer arrives among the keys: `parse_keys` must swallow all of it, because it holds letters such as `f`. Not asked on Windows. Seen working in a white GNOME Terminal.
 
@@ -132,7 +136,7 @@ Tests are split by subject, one file each in `tests/`. What they share is in `co
 
 ```bash
 python3 -m unittest tests.test_language          # only one subject
-python3 -m unittest                  # 357 tests, a minute or two. Running two at once makes test_real_children fail, because each counts the other's processes
+python3 -m unittest                  # 363 tests, a minute or two. Running two at once makes test_real_children fail, because each counts the other's processes
 /usr/bin/python3 -m unittest         # also on the 3.9 that comes with the Mac
 uv run tools/shot.py out.png 120x30 --quarter --seconds 9 --keys "x down space"    # as seen in the Mac's own Terminal
 uv run tools/sheet.py sheet.png 2 a.png b.gif@0.5                                  # several pictures in one
@@ -206,6 +210,7 @@ The version is written in one place, `VERSION` in `src/__init__.py`, and `CHANGE
 - `--line` on Windows in anything but Claude Code. There, the tank, context, a server and its port were seen on 2026-12-26. So were commands in a shell opened ahead of time and in its PowerShell tool.
 - `--line` in the real Claude Code on Linux. Only the program itself and turning it on and off were tried there.
 - `--line` in the real Antigravity CLI and Copilot CLI, and in Qwen Code on a Mac. Recorded output showed both rows and all colors in Qwen Code 0.31.1 on Linux. Left out on purpose: Cursor's CLI, where a status line of your own hides the one that shows what it may do without asking, and Grok, which has room for one row only.
+- Korean being put together in a real terminal. Only checked that the cursor rests in an empty place after every frame.
 - How `quarter` looks in the Mac's own Terminal. Only checked, under the same conditions, that no braille comes out.
 - How `sixth` looks in iTerm.
 - The opened menu of the menu bar aquarium. Only seen as an image file.

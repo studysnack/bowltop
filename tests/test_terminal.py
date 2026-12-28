@@ -211,6 +211,31 @@ class RealTerminal(unittest.TestCase):
             self.assertEqual(self.finish(pid), 0)
             os.close(fd)
 
+    def test_no_control_key_breaks_the_screen(self):
+        """The terminal keeps some keys for itself: Ctrl+S holds the screen still, and Ctrl+Y on a Mac stops the program."""
+        pid, fd = self.start("--demo")
+        self.until(fd, "\x1b[?1049h")
+        self.read(fd, 0.5)
+        for key in (b"\x0f", b"\x13", b"\x14", b"\x16", b"\x19", b"\x1a", b"\x00", b"\xff\xfe\xec"):
+            os.write(fd, key)
+            self.read(fd, 0.2)
+            os.write(fd, b"\x0c")
+            self.until(fd, "bowltop")
+        os.write(fd, b"\x1c")                                   # Ctrl+\\ asks to quit, but the screen has to be given back
+        self.until(fd, "\x1b[?1049l")
+        self.assertEqual(self.finish(pid), 0)
+        os.close(fd)
+
+    def test_a_paste_without_an_end_lets_go_of_the_keys(self):
+        pid, fd = self.start("--demo")
+        self.until(fd, "\x1b[?1049h")
+        os.write(fd, b"\x1b[200~abc")
+        self.read(fd, 4)
+        os.write(fd, b"q")
+        self.until(fd, "\x1b[?1049l")
+        self.assertEqual(self.finish(pid), 0)
+        os.close(fd)
+
     def test_told_how_to_undo_the_whole_family(self):
         """Slowing takes the children along, so the command printed on leaving has to bring them back too."""
         source = RealSource()

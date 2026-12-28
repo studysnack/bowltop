@@ -56,6 +56,10 @@ class Terminal:
         self.decoder = codecs.getincrementaldecoder("utf-8")("replace")
         self.saved = termios.tcgetattr(self.fd)
         tty.setcbreak(self.fd)
+        ours = termios.tcgetattr(self.fd)
+        ours[0] &= ~(termios.IXON | termios.IXOFF)               # Ctrl+S would hold the screen still
+        ours[3] &= ~termios.IEXTEN                               # On a Mac, Ctrl+Y would end it with an error and Ctrl+O throw away what is drawn
+        termios.tcsetattr(self.fd, termios.TCSANOW, ours)
         self.ours = termios.tcgetattr(self.fd)
 
     def give_back(self) -> None:
@@ -191,7 +195,7 @@ def prepare() -> None:
 
 def guard(stop, last=lambda: None) -> None:
     """On a signal to quit, restore the screen before leaving. last is for Windows, which ends us the moment its window closes."""
-    for name in ("SIGTERM", "SIGHUP", "SIGINT", "SIGBREAK"):     # Started in the background, Ctrl+C is inherited as ignored, so set them all
+    for name in ("SIGTERM", "SIGHUP", "SIGINT", "SIGQUIT", "SIGBREAK"):     # Started in the background, Ctrl+C is inherited as ignored, so set them all
         if hasattr(signal, name):
             signal.signal(getattr(signal, name), stop)
     if hasattr(signal, "SIGTSTP"):

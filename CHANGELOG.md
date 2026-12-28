@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Typing with the Korean keyboard on no longer breaks the screen. The letter being put together used to be drawn over the fish, wherever the hidden cursor was. Now it shows in an empty place at the bottom, or where you type
+- Keys work when Korean letters join up too: `토` counts as `x` and `h`. Letters missing before, such as `ㅁ` for `a`, work as well
+- `Ctrl+S` no longer holds the screen still, `Ctrl+Y` no longer ends it with an error on a Mac, and `Ctrl+\` gives the terminal back when it quits
+- Emoji and rare letters in names or in what you type no longer shift the rest of the row
+- Korean copied from the Finder is found when pasted, and a paste cut off halfway no longer blocks the keys
+
 ## 0.1.7
 
 - `--bar` works on Linux and Windows too. It puts a small aquarium in the tray next to the clock: the water is memory, the fish is the busiest program, and a yellow light means a server was left behind. Its menu lists those servers with their ports and folders, and can open or close them. `--bar off` takes it out. GNOME needs the AppIndicator extension, which Ubuntu comes with
