@@ -71,6 +71,11 @@ def strokes(event) -> str:
     return LEADS[n // 588] + VOWELS[n // 28 % 21] + TAILS[n % 28] if 0 <= n < 11172 else JAMO.get(event, "")
 
 
+def latin(text: str) -> str:
+    """The same keys with the English keyboard on."""
+    return "".join(strokes(c) or c for c in text)
+
+
 def plain(event):
     """The character to read as a command key. The same key even with the Korean keyboard, full-width letters or Caps Lock on."""
     if not isinstance(event, str) or len(event) != 1:
@@ -429,7 +434,7 @@ class App:
     def listed(self) -> list:
         """What each row of the open list stands for. The net keeps its own order, so it isn't here."""
         return ([ps[0].key for _, ps in self.lineage()] if self.mode == "tree" else [p.key for p in self.matches()] if self.mode == "search"
-                else [o.want for o in self.offers(self.query)] if self.mode == "only" else [e.proc.key for e in self.diary.rows()] if self.mode == "diary" else [])
+                else [o.want for o in self.offers(self.named(self.query))] if self.mode == "only" else [e.proc.key for e in self.diary.rows()] if self.mode == "diary" else [])
 
     def pointed(self):
         """The row the user moved to. None at the top, where the best match belongs."""
@@ -572,7 +577,7 @@ class App:
             self.pass_on(event, max(rows[self.cursor][1], key=lambda p: p.cpu) if rows else None)
 
     def key_only(self, event: str) -> None:
-        found = self.offers(self.query)
+        found = self.offers(self.named(self.query))
         if event == "esc":
             self.mode = "watch"
         elif event in ("up", "backtab"):
@@ -582,7 +587,7 @@ class App:
         elif event == "enter":
             self.mode = "watch"
             if found:                                            # Keeps what was typed before the comma and picks only the last one
-                before, o = parse(self.query.rpartition(",")[0]), found[min(self.cursor, len(found) - 1)]
+                before, o = parse(self.named(self.query).rpartition(",")[0]), found[min(self.cursor, len(found) - 1)]
                 self.selected = None
                 self.narrow([*before, *(w for w in (o.want, *o.more) if w not in before)])
                 if len(self.only.tops) == 1:                     # If there is only one, select it, so it can be killed or slowed right away
@@ -1275,11 +1280,23 @@ class App:
 
     def meant(self, q: str) -> list[Proc]:
         """What was asked for on the command line. On Linux the port of a container belongs to root, so nobody seems to have it, but Docker told us."""
-        found = self.search(typed(q))
+        q = self.heard(typed(q))
+        found = self.search(q)
         return exact(q, found, self.everyone()) or [p for p in found if p.virtual and number(q) is not None and self.packed(typed(q))][:1]
 
     def matches(self) -> list[Proc]:
-        return self.search(typed(self.query))
+        return self.search(self.heard(typed(self.query)))
+
+    @per_sample
+    def heard(self, q: str) -> str:
+        """What was meant. If nothing goes by that name, the Korean keyboard may have been left on, and those keys spell one that is there."""
+        return other if (other := latin(q)) != q and not self.search(q) and self.search(other) else q
+
+    @per_sample
+    def named(self, text: str) -> str:
+        """The same for "show only this", where each name between commas counts by itself."""
+        there = lambda name: any(o.procs for o in self.offers(name))
+        return ",".join(latin(part) if latin(part) != part and not there(part) and there(latin(part)) else part for part in text.split(","))
 
     @per_sample
     def topics(self) -> list[tuple[str, list[Proc]]]:
@@ -1402,7 +1419,7 @@ class App:
             found = self.reasons()
             lit = {p.key for _, _, ps in found[min(self.cursor, len(found) - 1)].who for p in ps} if found else set()
         if self.mode == "only":
-            found = self.offers(self.query)
+            found = self.offers(self.named(self.query))
             lit = {p.key for p in found[min(self.cursor, len(found) - 1)].tops} if found else set()
         if self.mode == "tree":
             rows = self.lineage()
@@ -1868,7 +1885,7 @@ class App:
 
     def why(self, p: Proc) -> str:
         """The amount, if found by network, disk, gpu or memory. Only when there is one, so it isn't confused with a name that is the same word."""
-        q = typed(self.query)
+        q = self.heard(typed(self.query))
         if q == "ai":
             if not p.agent:
                 return ""
@@ -1896,12 +1913,15 @@ class App:
         found = self.matches() if typed else self.topics()
         self.cursor = max(0, min(self.cursor, len(found) - 1))
         first = max(0, min(self.cursor - show + 1, len(found) - show))
-        lines: list = [[(tr("Find "), HOT), (self.entry(tr("Find ")), INK), ("▏", ACCENT)] + ([] if self.query else [(tr("Type a name, port or PID, or pick one below"), FAINT)])]
+        written = self.query.strip().casefold()
+        meant = self.heard(written)
+        aside = f"  {meant}" if meant != written else ""         # What the Korean letters were read as
+        lines: list = [[(tr("Find "), HOT), (self.entry(tr("Find ")), INK), ("▏", ACCENT)] + ([(aside, FAINT)] if self.query else [(tr("Type a name, port or PID, or pick one below"), FAINT)])]
         room = min(72, self.cols - 6)
         for i, (word, ps) in enumerate(found[first:first + show] if not typed else [], first):
             on, seen = i == self.cursor, ", ".join(dict.fromkeys(p.title for p in ps))
             lines.append([self.pointer(on, i), (word + " " * (10 - width(word)), ACCENT if on else INK), (tr("{count:>3} fish  ", count=len(ps)) + fit(seen, room - 22), GRAY)])
-        rows, typed_in = [(p, self.why(p)) for p in found[first:first + show]] if typed else [], self.query.strip().casefold()
+        rows, typed_in = [(p, self.why(p)) for p in found[first:first + show]] if typed else [], meant
         most = max((width(why) for _, why in rows), default=0)
         for i, (p, why) in enumerate(rows, first):
             right = " " * ((max(13, most) if most and room >= 60 else most) - width(why)) + why + (f"  CPU {p.cpu:>3.0f}%" if room >= 60 or typed_in == "cpu" else "") + (f"  {size(p.mb):>7}" if room >= 48 or not most else "") + f"  {p.pid:>6}"
@@ -1949,13 +1969,14 @@ class App:
     def foot_only(self, canvas: Canvas) -> int:
         """Choose what to show alone. Something not running yet can be given by name."""
         show = max(3, min(8, self.rows - 9))
-        found = self.offers(self.query)
+        found = self.offers(self.named(self.query))
         self.cursor = max(0, min(self.cursor, len(found) - 1))
         first = max(0, min(self.cursor - show + 1, len(found) - show))
         told = tr("name, folder, port, PID. Not running yet is fine. Commas for several")
         while width(told) > self.cols - 5 - width(tr("Only ")) and ". " in told:                # Whole sentences only
             told = told.rpartition(". ")[0]
-        lines: list = [[(tr("Only "), HOT), (self.entry(tr("Only ")), INK), ("▏", ACCENT)] + ([] if self.query else [(told, FAINT)])]
+        aside = f"  {self.named(self.query)}" if self.named(self.query) != self.query else ""
+        lines: list = [[(tr("Only "), HOT), (self.entry(tr("Only ")), INK), ("▏", ACCENT)] + ([(aside, FAINT)] if self.query else [(told, FAINT)])]
         room = min(64, self.cols - 6)
         typed = bool(self.query.rpartition(",")[2].strip())
         for i, o in enumerate(found[first:first + show], first):

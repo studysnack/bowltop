@@ -1725,6 +1725,29 @@ class Panels(unittest.TestCase):
         self.assertEqual((Only([long], 0.0).title, Only([long], 0.0).name), ("…/website",) * 2)
         self.assertEqual([Want("~/shop", folder="/Users/kim/shop").short, Want("a-very-long-name-of-a-program").short], ["~/shop", "a-very-long-name-of-a-program"])
 
+    def test_finds_what_was_typed_with_the_korean_keyboard_on(self):
+        app = self.open(80, 24, "/")
+        for c in "퍗ㄷ":                                         # v i t e
+            app.key(c)
+        rows = self.text(app)[app.edge:]
+        self.assertIn("퍗ㄷ▏  vite", rows[1])
+        self.assertIn("vite :5173", rows[2])
+        app.key("enter")
+        self.assertEqual(app.world.creatures[app.selected].proc.title, "vite")
+        for query, meant in (("고아", "고아"), ("서버", "서버"), ("vite", "vite"), ("ㅋㅋㅋㅋ", "ㅋㅋㅋㅋ"), ("ㅔㅐㄴㅅㅎㄱㄷㄴ", "postgres")):       # Korean words that find something stay as they are
+            self.assertEqual(app.heard(query), meant)
+        self.assertEqual([p.title for p in app.meant("ㅔㅐㄴㅅㅎㄱㄷㄴ")], ["postgres"])
+        app = self.open(80, 24, "o")
+        for c in "Game,퍗ㄷ":
+            app.key(c)
+        self.assertIn("▏  Game,vite", self.text(app)[app.edge + 1])
+        app.key("enter")
+        self.assertEqual([w.word for w in app.only.wants], ["Game", "vite"])
+        app.key("o")
+        for c in "새것":                                         # Not running yet, so it may really be called that
+            app.key(c)
+        self.assertEqual(app.named(app.query), "새것")
+
     def test_the_aquarium_is_not_in_its_own_list(self):
         diary = Diary(501, 42)
         diary.update([], 1000.0, set())
