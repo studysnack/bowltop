@@ -253,6 +253,7 @@
     "Bringing it back to full speed needs admin rights": "다시 빠르게 하려면 관리자 권한이 필요해요",
     "It really will be killed. Unsaved work may be lost": "프로그램이 진짜로 꺼져요. 저장 안 한 내용은 사라질 수 있어요",
     "Really kills it. Unsaved work is lost": "진짜로 꺼져요. 저장 안 한 건 사라져요",
+    "Child processes that will be killed too: {count}": "딸린 {count}마리도 같이 꺼요",
     "{kids} of its children may go with it": "딸린 {kids}마리도 같이 사라질 수 있어요",
     "Don't pause": "멈추지 않기",
     "Leave it": "그대로 두기",

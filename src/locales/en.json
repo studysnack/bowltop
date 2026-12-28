@@ -253,6 +253,7 @@
     "Bringing it back to full speed needs admin rights": "Bringing it back to full speed needs admin rights",
     "It really will be killed. Unsaved work may be lost": "It really will be killed. Unsaved work may be lost",
     "Really kills it. Unsaved work is lost": "Really kills it. Unsaved work is lost",
+    "Child processes that will be killed too: {count}": "Child processes that will be killed too: {count}",
     "{kids} of its children may go with it": "{kids} of its children may go with it",
     "Don't pause": "Don't pause",
     "Leave it": "Leave it",

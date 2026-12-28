@@ -241,6 +241,10 @@ class Fishing(unittest.TestCase):
                 app.source.kill_all = lambda procs, force=False: asked.append([p.pid for p in procs]) or {p.key: None for p in procs}
                 app.receive(sample(npm, *kids))
                 app.target, app.caged, app.action, app.force = npm, [npm], how, False
+                self.assertEqual(app.company([npm]), (len(meant), 2 - len(meant)))
+                app.mode = "confirm"
+                text = "\n".join("".join(c for c, _ in row) for row in app.draw().cells)
+                self.assertEqual(tr("Child processes that will be killed too: {count}", count=len(meant)) in text.replace("\0", ""), bool(meant), text)
                 app.cast()
                 asked.clear()
                 app.receive(sample(npm, *kids))

@@ -277,6 +277,12 @@ class App:
         family = [q for q in self.family(p.key) if not q.database]
         return family if p.starter else [q for q in family if q.server][:1] if p.orphan and not p.server else []
 
+    def company(self, chosen: list[Proc]) -> tuple[int, int]:
+        """How many go along when these are killed: (those we see to, those that may)."""
+        keys = {p.key for p in chosen}
+        sure = {q.key for p in chosen for q in self.beneath(p)} - keys
+        return len(sure), len({q.key for p in chosen for q in self.family(p.key)} - keys - sure)
+
     def follow(self, here: dict) -> None:
         """npm and shells may end without telling those under them. On Windows they never do. After a moment to leave, those are asked as well."""
         now = time.monotonic()
@@ -1671,7 +1677,7 @@ class App:
         if self.action == "net":
             return self.foot_confirm_net(canvas)
         cold, late = self.action == "freeze", self.action == "slow"
-        kids = not cold and not late and sum(q.ppid == p.pid for q in self.everyone())
+        sure, kids = (0, 0) if cold or late else self.company([p])
         lines = [[(tr("Pause this program?") if cold else tr("Slow it down?") if late else tr("Force kill this program?") if self.force else tr("Kill this program?"), HOT)], [],
                  [("  ", INK), (fit(p.title, self.cols // 2), BOLD), ("  " + self.facts(*[tr("port ") + ", ".join(map(str, p.ports[:3]))] * bool(p.ports), size(p.mb), f"PID {p.pid}"), GRAY)], []]
         if self.demo:
@@ -1685,6 +1691,8 @@ class App:
                          if self.cols >= 66 else [(tr("Really kills it. Unsaved work is lost"), INK)])
         if not late and self.warning([p]):
             lines += self.folded(self.warning([p]), LAMP)
+        if sure:
+            lines.append([(tr("Child processes that will be killed too: {count}", count=sure), GRAY)])
         if kids:
             lines.append([(tr("{kids} of its children may go with it", kids=kids), GRAY)])
         lines.append([])
@@ -1704,8 +1712,7 @@ class App:
             name = p.title + self.berth(p)
             counts[name] = counts.get(name, 0) + 1
         what = ", ".join(name + (tr(" ×{n}", n=n) if n > 1 else "") for name, n in counts.items())
-        busy, keys = self.work(chosen), {p.key for p in chosen}
-        kids = {q.key for p in chosen for q in self.family(p.key)} - keys
+        busy, (sure, kids) = self.work(chosen), self.company(chosen)
         lines = [[(tr("Kill these {count} processes?", count=len(chosen)) if len(chosen) > 1 else tr("Kill this program?"), HOT)], [], [("  " + fit(what, self.cols - 16), BOLD), ("  " + size(self.weigh(chosen)[0]), GRAY)], [],
                  [(tr("It's only practice, so nothing real happens"), GRAY) if self.demo else
                   (tr("They really will be killed. Unsaved work may be lost") if self.cols >= 66 else tr("They really will be killed"), INK)]]
@@ -1713,8 +1720,10 @@ class App:
             lines.append([(tr("It's working right now") if busy in {p.title for p in chosen} else tr("It's busy running {fit}", fit=fit(busy, 20)), LAMP)])
         if self.warning(chosen):
             lines += self.folded(self.warning(chosen), LAMP)
+        if sure:
+            lines.append([(tr("Child processes that will be killed too: {count}", count=sure), GRAY)])
         if kids:
-            lines += self.folded(tr("{count} of their children will go too, or stay as orphans", count=len(kids)), GRAY)
+            lines += self.folded(tr("{count} of their children will go too, or stay as orphans", count=kids), GRAY)
         lines.append([])
         for i, text in enumerate((tr("Don't kill"), tr("Kill"))):
             on = self.answer == i
