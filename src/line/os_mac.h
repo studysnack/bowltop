@@ -45,16 +45,19 @@ static double spent(int pid) {                      // CPU used so far, in secon
     return (double)(info.pti_total_user + info.pti_total_system) * t.numer / t.denom / 1e9;
 }
 
-static int port_of(int pid) {                       // The port it is listening on. 0 if none
+static int port_of(int pid) {
+    int found = 0;
     struct proc_fdinfo fds[1024];
     int n = proc_pidinfo(pid, PROC_PIDLISTFDS, 0, fds, sizeof fds) / (int)sizeof *fds;
     for (int i = 0; i < n; i++) {
         struct socket_fdinfo s;
         if (fds[i].proc_fdtype != PROX_FDTYPE_SOCKET || proc_pidfdinfo(pid, fds[i].proc_fd, PROC_PIDFDSOCKETINFO, &s, sizeof s) < (int)sizeof s) continue;
-        if (s.psi.soi_kind == SOCKINFO_TCP && s.psi.soi_proto.pri_tcp.tcpsi_state == TSI_S_LISTEN)
-            return ntohs((unsigned short)s.psi.soi_proto.pri_tcp.tcpsi_ini.insi_lport);
+        if (s.psi.soi_kind == SOCKINFO_TCP && s.psi.soi_proto.pri_tcp.tcpsi_state == TSI_S_LISTEN) {
+            int port = ntohs((unsigned short)s.psi.soi_proto.pri_tcp.tcpsi_ini.insi_lport);
+            if (port < PASSING && (!found || port < found)) found = port;
+        }
     }
-    return 0;
+    return found;
 }
 
 static void keep(char *out, size_t room) {

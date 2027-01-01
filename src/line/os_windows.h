@@ -143,8 +143,9 @@ static int port_of(int pid) {
             free(buf);
         }
     }
-    for (int i = 0; i < many; i++) if (open_[i].pid == pid) return open_[i].port;
-    return 0;
+    int found = 0;
+    for (int i = 0; i < many; i++) if (open_[i].pid == pid && open_[i].port < PASSING && (!found || open_[i].port < found)) found = open_[i].port;
+    return found;
 }
 
 /// %LOCALAPPDATA%\bowltop, which only the user can open. Goes into that folder, because the name may hold letters that ordinary file functions can't

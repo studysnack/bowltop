@@ -1,9 +1,11 @@
 """What the tests share. It comes first in every one of them, since the language is decided as soon as src is imported."""
 import ctypes
 import os
+import random
 import re
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import unittest
@@ -29,6 +31,18 @@ def finish_off(pid: int) -> None:
         os.kill(pid, signal.SIGKILL)
     except ProcessLookupError:
         pass
+
+
+def free_port() -> int:
+    """A port a server would be given on purpose. Asking for port 0 gives a temporary one, and those are never shown."""
+    while True:
+        port = random.randrange(20000, 32000)
+        try:
+            with socket.socket() as s:
+                s.bind(("127.0.0.1", port))
+            return port
+        except OSError:
+            pass
 
 
 def proc(pid, name="app", mb=50, cpu=0, ppid=1, uid=501, start=1000.0, stat="S", path=None):

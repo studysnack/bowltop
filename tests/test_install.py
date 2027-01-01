@@ -14,7 +14,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from tests.common import CC, CODE, end, HERE, LINE, READY, SHELL, WINDOWS, WINE
+from tests.common import CC, CODE, end, free_port, HERE, LINE, READY, SHELL, WINDOWS, WINE
 from src.draw import width
 from src.procs import RealSource
 
@@ -194,15 +194,17 @@ class StatusLine(unittest.TestCase):
         room = Path(self.folder.name)
         (room / "shell-snapshots").mkdir()
         (room / "shell-snapshots" / "x.sh").write_text("")
-        (room / "아주바쁜시험.py").write_text("while True: pass\n")
-        (room / "서버.py").write_text("import http.server\nh = http.server.HTTPServer(('127.0.0.1', 0), None)\nprint(h.server_port, flush=True)\nh.serve_forever()\n")
+        # One with only a temporary port is no server, and one with several is known by the lowest
+        (room / "아주바쁜시험.py").write_text("import socket\ns = socket.create_server(('127.0.0.1', 0))\nwhile True: pass\n")
+        port, higher = sorted((free_port(), free_port()))
+        (room / "서버.py").write_text(f"import socket, time\nall = [socket.create_server(('127.0.0.1', p)) for p in (0, {higher}, {port})]\nprint('ready', flush=True)\ntime.sleep(60)\n")
         start = lambda *c: [SHELL, "-c", f"source {shlex.quote(room.as_posix())}/shell-snapshots/x.sh; {shlex.join(c)}; true"]
         me = os.getpid()
         other = subprocess.Popen([SHELL, "-c", "sleep 60; true"], start_new_session=True, stdout=subprocess.DEVNULL)       # Not something Claude ran
         server = subprocess.Popen(start(sys.executable, str(room / "서버.py")), stdout=subprocess.PIPE, start_new_session=True, text=True, env={**os.environ, "PYTHONUTF8": "1"})
         busy = None
         try:
-            port = int(server.stdout.readline())
+            server.stdout.readline()
             self.assertEqual(self.words(pid=me)[1], f"서버.py :{port}")
             busy = subprocess.Popen(start(sys.executable, str(room / "아주바쁜시험.py")), start_new_session=True)
             time.sleep(1.2)
@@ -312,7 +314,7 @@ class StatusLine(unittest.TestCase):
         room = Path(self.folder.name) / "npm"
         (room / "shell-snapshots").mkdir(parents=True)
         (room / "shell-snapshots" / "x.sh").write_text("")
-        (room / "serve.py").write_text("import http.server\nh = http.server.HTTPServer(('127.0.0.1', 0), None)\nopen('port', 'w').write(str(h.server_port))\nh.serve_forever()\n")
+        (room / "serve.py").write_text(f"import http.server\nh = http.server.HTTPServer(('127.0.0.1', {free_port()}), None)\nopen('port', 'w').write(str(h.server_port))\nh.serve_forever()\n")
         (room / "npm").write_bytes(f"#!/bin/sh\n'{Path(sys.executable).as_posix()}' serve.py\n".encode())
         began = time.time()
         job = subprocess.Popen([SHELL, "-c", "source ./shell-snapshots/x.sh; eval 'sh ./npm'; true"], cwd=room, creationflags=subprocess.CREATE_NO_WINDOW, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

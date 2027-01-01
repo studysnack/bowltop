@@ -79,7 +79,7 @@ static int port_of(int pid) {
             unsigned port, state, uid;
             unsigned long inode;
             while (f && many < 1024 && fgets(line, sizeof line, f))
-                if (sscanf(line, " %*d: %*[0-9A-Fa-f]:%x %*[0-9A-Fa-f]:%*x %x %*x:%*x %*x:%*x %*x %u %*d %lu", &port, &state, &uid, &inode) == 4 && state == 0x0A && uid == getuid()) {        // 0A is LISTEN
+                if (sscanf(line, " %*d: %*[0-9A-Fa-f]:%x %*[0-9A-Fa-f]:%*x %x %*x:%*x %*x:%*x %*x %u %*d %lu", &port, &state, &uid, &inode) == 4 && state == 0x0A && uid == getuid() && port < PASSING) {        // 0A is LISTEN
                     open_[many].inode = inode;
                     open_[many++].port = (int)port;
                 }
@@ -91,12 +91,12 @@ static int port_of(int pid) {
     snprintf(path, sizeof path, "/proc/%d/fd", pid);
     DIR *d = opendir(path);
     int found = 0;
-    for (struct dirent *e; d && !found && (e = readdir(d));) {
+    for (struct dirent *e; d && (e = readdir(d));) {
         ssize_t n = readlinkat(dirfd(d), e->d_name, to, sizeof to - 1);
         unsigned long inode;
         if (n <= 0) continue;
         to[n] = 0;
-        if (sscanf(to, "socket:[%lu]", &inode) == 1) for (int i = 0; i < many; i++) if (open_[i].inode == inode) { found = open_[i].port; break; }
+        if (sscanf(to, "socket:[%lu]", &inode) == 1) for (int i = 0; i < many; i++) if (open_[i].inode == inode && (!found || open_[i].port < found)) found = open_[i].port;
     }
     if (d) closedir(d);
     return found;
