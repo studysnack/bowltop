@@ -41,6 +41,7 @@ def head(kind: str) -> str:
 Publisher: studysnack
 PublisherUrl: https://github.com/studysnack
 PublisherSupportUrl: https://github.com/studysnack/bowltop/issues
+PrivacyUrl: https://github.com/studysnack/bowltop#privacy
 PackageName: bowltop
 PackageUrl: https://github.com/studysnack/bowltop
 License: MIT
