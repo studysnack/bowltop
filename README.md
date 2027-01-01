@@ -163,12 +163,13 @@ Leave bowltop open, and <kbd>r</kbd> shows the tank as it was, up to six hours b
 
 ## Privacy
 
-**Nothing leaves your computer.** bowltop makes no network requests, has no telemetry, and keeps what it sees in memory until you quit. Four things it does besides reading processes:
+**Nothing leaves your computer.** bowltop makes no network requests, has no telemetry, and keeps what it sees in memory until you quit. Five things it does besides reading processes:
 
 - It asks your local Docker for container names.
 - For Codex it reads the token and limit numbers from the end of the session files in `~/.codex/sessions`, and skips the conversation.
 - The status line aquarium keeps one small file with where the fish were and the context and limit numbers it was given. It is in your temp folder on a Mac, in `/run/user` or `~/.cache/bowltop` on Linux, and in `%LOCALAPPDATA%\bowltop` on Windows.
 - Only if you turn on `--udp` on Linux: a small helper looks at the address, port and length of packets to count bytes for each port. It never reads what is in them.
+- Only if you turn on `--awake` on Windows: a scheduled task writes the answer of `powercfg /requests` to `C:\Program Files\bowltop awake`.
 
 ## Keys
 
@@ -242,8 +243,8 @@ On a Mac both `--line` and `--bar` need the Xcode command line tools the first t
 | Network | ✓ | ✓ (TCP by default, UDP with `--udp`) | ✓ |
 | Sound and microphone | ✓ | △ (verified with virtual devices only) | ✓ |
 | GPU | ✓ | △ (not verified on real hardware) | ✓ |
-| What keeps the computer awake | ✓ | ✓ | – (no reliable data from the OS) |
-| Power | ✓ | – (no per-process data from the OS) | – (no per-process data from the OS) |
+| What keeps the computer awake | ✓ | ✓ | △ (`--awake`, not yet tried with admin rights) |
+| Power | ✓ | – (Linux tells only the whole processor, and only to administrators) | ✓ (Windows 11, approximate) |
 | AI status line | ✓ | ✓ | ✓ |
 | Menu bar or tray | ✓ | △ (verified on virtual desktops only) | ✓ |
 
@@ -256,6 +257,10 @@ On a Mac both `--line` and `--bar` need the Xcode command line tools the first t
 - **Windows**: tried on a Windows 11 PC, in Windows Terminal and in the old console window, and so was the tray. The tests pass on Windows Server 2025 too.
 
 On Linux, network use counts TCP only, so video calls, games and some browser traffic (HTTP/3) are missing. To count those too, run `bowltop --udp`. It builds a small helper (needs `gcc`) and shows one `sudo setcap` line for you to run. Only the helper gets that permission, not bowltop. `bowltop --udp off` removes it.
+
+Windows tells only administrators what keeps the computer awake. To see it, run `bowltop --awake` and allow it once. That adds a scheduled task that runs Windows' own `powercfg /requests` and nothing else. bowltop itself gets no rights. `bowltop --awake off` removes the task, so run it before uninstalling.
+
+On Windows the power of a program is a guess, shown as `~40W`. Windows 11 tells how much the whole processor draws, and bowltop splits it by CPU use. It shows up once the load has changed a little, and not at all where the processor doesn't tell, as in a virtual machine.
 
 On Linux, undoing "slow down" usually needs admin rights, so bowltop asks before slowing something down.
 
