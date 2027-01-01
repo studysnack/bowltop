@@ -134,7 +134,7 @@ def char_width(c: str) -> int:
         return 1
     if "\u1160" <= c <= "\u11ff" or "\ud7b0" <= c <= "\ud7ff" or "\U0001f3fb" <= c <= "\U0001f3ff":      # Korean vowels and last consonants taken apart, and skin tones. They join the one before
         return 0
-    if unicodedata.combining(c) or unicodedata.category(c) in ("Cf", "Mn", "Me"):
+    if unicodedata.combining(c) or unicodedata.category(c) in ("Cc", "Cf", "Mn", "Me"):
         return 0
     return 2 if unicodedata.east_asian_width(c) in "WF" else 1
 

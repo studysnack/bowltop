@@ -463,3 +463,11 @@ class JustThese(unittest.TestCase):
                 except ProcessLookupError:
                     pass
                 job.wait()
+
+    def test_control_characters_in_a_folder(self):
+        """A folder can have any name. It is shown and compared the way the folders of programs are read."""
+        with tempfile.TemporaryDirectory() as home:
+            odd = os.path.join(os.path.realpath(home), "repo\x1b[31mRED")
+            want = parse(odd)[0]
+            self.assertTrue((want.word + want.folder).isprintable())
+            self.assertTrue(want.fits(proc(5, "node"), procs.clean(odd).replace("\\", "/")))

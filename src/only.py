@@ -9,7 +9,7 @@ from functools import lru_cache
 
 from .draw import width
 from .lang import WINDOWS, also
-from .procs import HOME, SHELLS, STATES, Proc
+from .procs import HOME, SHELLS, STATES, Proc, clean
 
 QUIET = 4           # It counts as ended only after nothing has been there for this long (seconds). Builds have gaps in between
 ADDRESS = re.compile(r"(?:\w+://)?(?:[\w-]+\.)*(?:localhost|\d+\.\d+\.\d+\.\d+|\[[\da-f:]*\]):(\d+)(?:[/?#].*)?")
@@ -78,7 +78,7 @@ def read(word: str) -> Want:
         word = word.replace("\\", "/")
     if word in (".", "..", "~") or word.startswith(("./", "../", "~/", "/")) or WINDOWS and word[1:3] == ":/":
         folder = os.path.realpath(os.path.expanduser(word)).replace("\\", "/")
-        return Want(tidy(folder), folder=folder)
+        return Want(clean(tidy(folder)), folder=clean(folder))          # As the places of programs are read
     return Want(word)
 
 

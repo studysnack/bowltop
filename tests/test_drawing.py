@@ -890,6 +890,61 @@ class Living(unittest.TestCase):
         self.assertLess(len(app.world.creatures), 60)
 
 
+    def test_everyone_gets_in_however_narrow_or_slow(self):
+        other = proc(20, "b")
+        world = World(80, 24, 501, seed=1)
+        boss = replace(proc(10, "my-long-application", mb=500, cpu=150), net=(3e6, 0.0))
+        mates = [proc(11 + i, "my-long-application", cpu=5, ppid=10) for i in range(6)]
+        world.update(Sample([other], 0, 0), now=2000)
+        world.update(Sample([other, boss, *mates], 0, 0), now=2002)
+        for _ in range(300):
+            world.step(0.2)
+        self.assertEqual(world.creatures[boss.key].state, "swim")
+        world = World(16, 12, 501, seed=1)
+        iced = proc(10, "vim", stat="T")
+        world.update(Sample([other], 0, 0), now=2000)
+        world.update(Sample([iced], 0, 0), now=2002)
+        for _ in range(300):
+            world.step(0.1)
+        self.assertEqual(world.creatures[iced.key].state, "swim")
+
+    def test_long_name_tag_in_a_narrow_window(self):
+        for cols in (16, 24, 40):
+            world = World(cols, 12, 501, seed=1)
+            busy = replace(proc(10, "claude-with-a-long-name", mb=300, cpu=95), net=(3.4e6, 0.0), disk=(0.0, 5e7), gpu=80.0, holds=("mic",))
+            world.update(Sample([busy], 0, 0), now=4000)
+            canvas = Canvas(cols, 12)
+            for _ in range(100):
+                world.step(0.1)
+            world.draw(canvas, selected=busy.key)
+            at, row, size = world.creatures[busy.key].named
+            self.assertTrue(at >= 1 and at + size <= cols - 1)
+            self.assertIn("claude", "".join(c for c, _ in canvas.cells[row]))
+
+    def test_net_takes_everyone_once(self):
+        app = App(DemoSource(), 100, 30, demo=True, seed=1)
+        a, b = proc(10, "a"), proc(11, "b")
+        app.receive(Sample([a, b], 0, 0))
+        world = app.world
+        world.creatures[a.key].x = 92.0
+        world.cast_net({a.key})
+        for _ in range(25):
+            world.step(0.1)
+        self.assertGreaterEqual(world.netted[a.key], 0)                 # Even from the far edge
+        world.update(Sample([b], 0, 0), now=2002)
+        before = world.caught                                       # The app counts what the net took
+        world.creatures[a.key].y = -5.0
+        world.cast_net({b.key})
+        world.step(0.1)
+        self.assertEqual(world.caught, before)
+
+    def test_control_characters_never_reach_the_terminal(self):
+        canvas = Canvas(20, 1)
+        canvas.write(0, 0, "a\x1b[31m\x07b\x9b")
+        self.assertEqual("".join(c for c, _ in canvas.cells[0]).strip(), "a[31mb")
+        self.assertEqual(width("\x1b"), 0)
+
+
 class Changing(unittest.TestCase):
     def look(self, before: Proc, after: Proc) -> tuple:
         world = World(100, 30, 501, seed=1)

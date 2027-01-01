@@ -766,7 +766,8 @@ class World:
             c.phase = 0
             goal = self.bottom - 1.6 if c.floor else c.home + 0.3 * math.sin(self.time * 0.2 + c.seed * 9)
             c.y += max(-2 * dt, min(2 * dt, goal - c.y))
-            lo, hi = 9, self.w - 9
+            lo = min(9, self.w / 2)
+            hi = self.w - lo
             c.x += max(-12 * dt, min(12 * dt, max(lo, min(hi, c.x)) - c.x))
             if c.state == "enter" and lo <= c.x <= hi:
                 self._set(c, "swim")
@@ -854,7 +855,7 @@ class World:
             self._set(c, "swim")
         elif self.rng.random() < dt * (0.08 if c.proc.orphan else 0.02):      # Orphans look around
             c.way = -c.way
-        c.x += c.way * dt * speed
+        c.x += c.way * (min(dt * speed, abs((lo + hi) / 2 - c.x)) if c.state == "enter" else dt * speed)        # A long step would carry it past a narrow place, back and forth for good
         if c.state == "swim":
             c.x = max(min(half, self.w / 2), min(max(self.w - half, self.w / 2), c.x))
         tall = y1 - y0 + 1
@@ -922,7 +923,7 @@ class World:
 
     def cast_net(self, keys: set) -> None:
         self.net = 0.0
-        self.netted = {k: -1.0 for k in keys if k in self.creatures and self.creatures[k].alive}
+        self.netted = {k: -1.0 for k in [*self.netted, *keys] if (c := self.creatures.get(k)) and (c.alive or c.state == "caught")}       # What the last one holds stays in, or it would be counted twice
 
     def net_x(self) -> float:
         """The mouth of the net. Sweeps from left to right."""
@@ -938,7 +939,7 @@ class World:
             c = self.creatures.get(key)
             if c is None:
                 continue
-            if depth < 0 and mouth >= c.x:
+            if depth < 0 and (mouth >= c.x or rise):           # Those at the far edge come in at the end
                 self.netted[key] = depth = 1 + i * 0.618 % 1 * 9
             if depth >= 0:
                 c.x += (mouth - depth - c.x) * min(1, dt * 12)
@@ -1180,7 +1181,11 @@ class World:
                 continue
             y = places[c.key][1]
             tag = c.tag()
-            size = sum(width(text) for text, _ in tag)
+            while (size := sum(width(text) for text, _ in tag)) > self.w - 2 and len(tag) > 2:       # In a narrow window the name matters most
+                tag.pop()
+            if size > self.w - 2:
+                tag[0] = fit(tag[0][0], self.w - 2 - width(tag[1][0])), tag[0][1]
+                size = sum(width(text) for text, _ in tag)
             at = max(1, min(self.w - size - 1, round(c.x - size / 2)))
             tall = art.dots_of(*c.look)[1]
             low = c.y * tall_ - tall / 2 + (tall + 3 if c.proc.stopped else art.belly(*c.look))

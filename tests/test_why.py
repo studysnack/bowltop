@@ -84,6 +84,12 @@ class Why(unittest.TestCase):
         self.assertIn("W로 줄었어요", app.message)
 
 
+    def test_never_more_than_all_of_the_cpu(self):
+        """Processes are timed one after another, so the sum may come out above it."""
+        found = why.reasons(self.sample(("a", 100, 900, {})), {}, cores=4)
+        self.assertIn("(100%)", found[0].what)
+
+
 class Insides(unittest.TestCase):
     """The true size of memory, disk, the graphics chip."""
 

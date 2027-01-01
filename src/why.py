@@ -60,7 +60,7 @@ def reasons(sample: Sample, gains: dict, cores: int | None = None, toiled: dict 
     procs, cores = sample.procs, cores or os.cpu_count() or 1
     out = []
     cpu = lambda ps: most(ps, lambda p: p.cpu, lambda n: f"{n:.0f}%", 5)
-    share = getattr(sample, "whole", sum(p.cpu for p in procs) / cores)      # A past sample leaves out the quiet ones, so it brings the sum
+    share = min(100.0, getattr(sample, "whole", sum(p.cpu for p in procs) / cores))      # A past sample leaves out the quiet ones, so it brings the sum
     if sample.heat:
         out.append(Reason(BAD if sample.heat > 1 else SOME, tr("The Mac is hot and has slowed itself down"), cpu(procs), tr("It recovers once it cools. Slow the busy ones with s to cool it faster")))
     if sample.tight:
