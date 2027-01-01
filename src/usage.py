@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import os
 import time
+from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -85,6 +86,7 @@ class Codex:
     def __init__(self, home: Path | None = None) -> None:
         self.home = home or Path(os.environ.get("CODEX_HOME") or os.path.expanduser("~/.codex"))      # Path.home() stops with an error for a user without a home
         self.places: dict[str, str] = {}                        # session file -> folder it started in. Empty if not started from a terminal
+        self.mixed: dict[str, float] = {}                       # A folder that several shared -> until when its files may be anyone's
         self.counts: dict[str, tuple[tuple, dict]] = {}         # session file -> (size and time, last numbers)
 
     def place(self, path: str) -> str:
@@ -142,13 +144,14 @@ class Codex:
                     if s.st_mtime >= since:
                         files.append((s.st_mtime, s.st_size, path))
         files.sort(reverse=True)
-        out = {}
+        out, shared = {}, Counter(flat(where) for _, where, _ in desks)
+        self.mixed = {where: float("inf") if many > 1 else min(now, self.mixed[where]) for where, many in shared.items() if many > 1 or where in self.mixed}        # Of two, one has left. What was written before then may be the other's
         for pid, where, born in desks:
             path = next(((at, big, path) for at, big, path in files if at >= born and where and self.place(path) == flat(where)), None)
             if not path:
                 continue
             seen = self.count(path[2], (path[1], path[0]))
-            alone = sum(flat(other) == flat(where) for _, other, _ in desks) == 1
+            alone = shared[flat(where)] == 1 and path[0] > self.mixed.get(flat(where), 0)
             it = Usage(self.left(seen) if alone else None, self.limits(seen, now))
             if it != Usage():
                 out[pid] = it

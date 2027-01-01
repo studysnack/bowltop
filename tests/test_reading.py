@@ -183,6 +183,22 @@ class HowMuchIsLeft(unittest.TestCase):
                 f.write(json.dumps({"payload": {"type": "x", "text": "가" * (1 << 18)}}) + "\n")
             self.assertEqual(codex.read([(1, "/a", now - 9)], now)[1].left, 50.0)
 
+    def test_codex_after_the_other_has_left(self):
+        """What the one that left wrote last isn't the context of the one that stays."""
+        from src.usage import Codex
+        now = time.time()
+        with tempfile.TemporaryDirectory() as home:
+            codex, one, two = Codex(Path(home)), (1, "/a", now - 99), (2, "/a", now - 50)
+            pages = [self.record(home, name, "/a", self.count(used)) for name, used in (("old", 32000), ("new", 112000))]
+            for page, ago in zip(pages, (20, 10)):
+                os.utime(page, (now - ago, now - ago))
+            left = lambda at, *desks: [u.left for u in codex.read(list(desks), at).values()]
+            self.assertEqual(left(now - 9, one, two), [None, None])
+            self.assertEqual(left(now - 5, one), [None])
+            self.assertEqual(left(now, one), [None])
+            os.utime(pages[0], (now + 1, now + 1))                                      # Now it has written something itself
+            self.assertEqual(left(now + 2, one), [90.0])
+
     def test_words(self):
         from src.usage import Usage
         self.assertEqual(Usage(63.4, ((12.0, 300), (5.0, 10080), (11.0, 43200), (1.0, 0))).facts(), ["context 63% 남음", "5시간 한도 12% 씀", "주간 한도 5% 씀", "30일 한도 11% 씀", "한도 1% 씀"])
