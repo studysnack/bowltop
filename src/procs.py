@@ -412,6 +412,7 @@ class RealSource:
         self.desks: dict[tuple, tuple[str, float]] = {}        # The folder an AI works in, and when to ask again
         self.gauges = Gauges()
         self.ports: dict[int, tuple] = {}
+        self.berths: tuple[dict, dict] = {}, {}                # Those ports, and when each process that was there then had started
         self.ports_at = float("-inf")                          # When to ask about ports next
         self.holds: dict[int, tuple] = {}
         self.gpu: dict[int, float] = {}
@@ -500,7 +501,7 @@ class RealSource:
         if parts:
             title = not any(parts[1:]) and (len(parts) > 1 or parts[0] != proc.path and re.search(r"\s", parts[0]))        # A title the program wrote over itself, not a command
             text = "" if title or not parts[0] or re.match(r"\w+=", parts[0]) else shlex.join(parts)        # FOO=bar first would set FOO and run the next word
-        elif UNSAFE.search(text) or re.match(r"\s*(\w+=|\S+:(\s|$))", text) or " " in proc.path and text.startswith(proc.path):        # "nginx: worker process" is a title too
+        elif proc.uid == self.uid and text != proc.path or UNSAFE.search(text) or re.match(r"\s*(\w+=|\S+:(\s|$))", text) or " " in proc.path and text.startswith(proc.path):        # "nginx: worker process" is a title too
             return ""
         return text if text.isprintable() and "\ufffd" not in text else ""
 
@@ -518,6 +519,8 @@ class RealSource:
         procs = bones(self.mark([p for p in self.read() if p.ppid != self.me]))        # Exclude things like the ps we just called
         self._read_commands(procs)
         self.extras(procs)
+        if self.ports is not self.berths[0]:                   # Just read again
+            self.berths = self.ports, {p.pid: p.start for p in procs}
         self._read_boxes(procs)
         inside = self.inside(procs)
         procs = [self._describe(p, *inside.get(p.key, (p.rss, p.disk, p.watts, p.used))) for p in procs]
@@ -529,7 +532,7 @@ class RealSource:
         task = "" if p.bundled else "cursor-agent" if CURSOR.search(args) else task_of(p.name, self.words(args))
         if (task or p.name) in AGENTS and p.tty and p.uid == self.uid:
             task = self._agent(p, task or p.name)
-        return replace(p, args=args, task=task, app=task or p.app, orphan=p.orphan and not TRAY.search(args), rss=rss, disk=disk, watts=watts, used=used, gpu=self.gpu.get(p.pid, 0.0), ports=self.ports.get(p.pid, ()), holds=self.holds.get(p.pid, ()),
+        return replace(p, args=args, task=task, app=task or p.app, orphan=p.orphan and not TRAY.search(args), rss=rss, disk=disk, watts=watts, used=used, gpu=self.gpu.get(p.pid, 0.0), ports=self.ports.get(p.pid, ()) if self.berths[1].get(p.pid, p.start) == p.start else (), holds=self.holds.get(p.pid, ()),
                        net=self.rates.get(p.pid, (0.0, 0.0)))
 
     def _agent(self, p: Proc, name: str) -> str:
@@ -621,8 +624,12 @@ class RealSource:
             family = self.kin(proc)
         except (OSError, subprocess.SubprocessError):
             return tr("Couldn't double-check the process, so nothing was done")
-        said = self._each(family, act)
-        failed = () if on else (tr("Not allowed to do that"), tr("That didn't work"))        # When undoing, a child that stays slow counts too
+        if on:                                                 # If this one can't be, its children aren't either: nobody would remember them
+            problem = self._each(family[:1], act)[proc.key]
+            if not problem and family[1:]:
+                self._each(family[1:], act)
+            return problem
+        said, failed = self._each(family, act), (tr("Not allowed to do that"), tr("That didn't work"))        # When undoing, a child that stays slow counts too
         return said[proc.key] or next((problem for problem in said.values() if problem in failed), None)
 
     def _each(self, procs: list[Proc], act) -> dict[tuple, str | None]:

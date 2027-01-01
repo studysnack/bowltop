@@ -55,6 +55,8 @@ def run_ps(*select: str) -> list[Proc]:
     out = subprocess.run(["ps", *(select or ("-axww",)), "-o",
                           "pid=,ppid=,pgid=,uid=,rss=,pcpu=,pri=,tdev=,stat=,lstart=,comm="],
                          capture_output=True, env=env, timeout=20, stdin=subprocess.DEVNULL)
+    if out.returncode or not out.stdout:                        # An empty list would look as if everything had ended
+        raise OSError("ps failed")
     return parse_ps(out.stdout.decode("utf-8", "replace"))
 
 

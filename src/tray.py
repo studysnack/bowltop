@@ -310,6 +310,7 @@ class Tray:
             for p in procs:
                 if what == "slow" and not told[p.key]:
                     self.slowed[p.key] = p
+                    self.brood[p.key] = [q.key for q in descendants(self.sample.procs, p.pid) if q.uid == self.source.uid and not q.system]       # It may end before the next look
                 elif what == "fast" and not told[p.key]:
                     self.slowed.pop(p.key, None)
         problem = next((why for why in told.values() if why), None) or (None if procs else tr("It's already gone"))

@@ -108,6 +108,73 @@ class Fishing(unittest.TestCase):
             self.assertIsNone(source._with_kin(top, act, True))
             self.assertTrue(source._with_kin(top, act, False))
 
+    def test_slows_all_or_nobody(self):
+        """If the one picked can't be slowed, its children would stay slow with nothing to remember them by."""
+        source = RealSource()
+        top, kid = (replace(p, uid=source.uid) for p in (proc(50, "a"), proc(51, "b", ppid=50)))
+        for second, why in (([top, kid], PermissionError), ([replace(kid, ppid=1)], None)):        # Not allowed, and gone a moment later
+            done = []
+
+            def act(now):
+                if now.pid == 50 and why:
+                    raise why
+                done.append(now.pid)
+            with mock.patch.object(source, "again", side_effect=[[top, kid], second, second]):
+                self.assertTrue(source._with_kin(top, act, True))
+            self.assertEqual(done, [])
+
+    def test_ports_stay_with_their_process(self):
+        """They are read every few seconds, and another process may get the number meanwhile."""
+        source = RealSource()
+        source.ports = {70: (3000,)}
+        old, new = proc(70, "node", start=1000.0), proc(70, "cc", start=2000.0)
+        with mock.patch.object(source, "extras"), mock.patch.object(source, "mark", lambda ps: ps), mock.patch.object(source, "_read_commands"), mock.patch.object(source, "inside", return_value={}):
+            for now, want in ((old, (3000,)), (old, (3000,)), (new, ())):
+                with mock.patch.object(source, "read", return_value=[now]):
+                    self.assertEqual(source.sample().procs[0].ports, want)
+            source.ports = {70: (4000,)}                         # Read again
+            with mock.patch.object(source, "read", return_value=[new]):
+                self.assertEqual(source.sample().procs[0].ports, (4000,))
+
+    @unittest.skipUnless(sys.platform == "darwin", "macOS")
+    def test_ps_that_fails_is_not_an_empty_computer(self):
+        """It would look as if everything had ended, and what was paused would be forgotten."""
+        from src import mac
+        with mock.patch("src.mac.subprocess.run", return_value=mock.Mock(stdout=b"", returncode=1)):
+            self.assertRaises(OSError, mac.run_ps)
+
+    def test_a_second_batch_does_not_forget_the_first(self):
+        app = App(DemoSource(), 110, 32, seed=3)
+        uid = app.source.uid
+        npm, node, other = replace(proc(500, "npm"), uid=uid, orphan=True), replace(proc(501, "node", ppid=500), uid=uid, ports=(3000,)), replace(proc(502, "editor"), uid=uid)
+        now = replace(app.source.sample(), procs=[npm, node, other])
+        app.source.sample = lambda: now
+        app.source.kill_all = lambda procs, force=False: {p.key: None for p in procs}
+        app.receive(now)
+        for p in (npm, other):
+            app.caged, app.action = [p], "net"
+            app.cast()
+        app.haul = (app.haul[0], app.haul[1] - 7, app.haul[2])
+        app.tick(0.1)
+        self.assertEqual((app.escaped, app.under), ({npm.key, other.key}, {}))
+
+    def test_what_became_a_database_is_left_alone(self):
+        """A shell may turn into another program and keep its number."""
+        app = App(DemoSource(), 110, 32, seed=3)
+        uid, asked = app.source.uid, []
+        npm, shell = replace(proc(500, "node", ppid=400), uid=uid, task="npm run dev"), replace(proc(501, "sh", ppid=500), uid=uid)
+        sample = lambda *more: replace(DemoSource().sample(), procs=list(more))
+        app.source.kill = lambda p, force=False: None
+        app.source.kill_all = lambda procs, force=False: asked.extend(procs) or {p.key: None for p in procs}
+        app.receive(sample(npm, shell))
+        app.target, app.action, app.force = npm, "kill", False
+        app.cast()
+        base = replace(proc(501, "postgres"), uid=uid, ports=(5432,))
+        app.receive(sample(base))
+        app.under = {k: (ps, force, gone - 2) for k, (ps, force, gone) in app.under.items()}
+        app.receive(sample(base))
+        self.assertEqual((asked, app.under), ([], {}))
+
     def test_told_as_soon_as_all_are_gone(self):
         app = App(DemoSource(), 110, 32, demo=True, seed=3)
         app.receive(app.source.sample())
@@ -387,6 +454,17 @@ class Fishing(unittest.TestCase):
         app.thawed[key] -= 2
         app.receive(app.source.sample())
         self.assertIn("fg", app.message)
+
+    def test_paused_twice_before_it_shows(self):
+        """Windows counts each pause, so a second one would outlast going on."""
+        app = self.app()
+        self.pick(app, "Music")
+        app.key("f")
+        app.asked_at -= 1
+        app.key("y")
+        app.source.freeze = mock.Mock(return_value=None)
+        app.key("f")
+        self.assertEqual((app.mode, app.source.freeze.call_args.args[1], app.iced), ("watch", False, {}))
 
     def test_family(self):
         app = self.app()
@@ -1046,8 +1124,9 @@ class Fishing(unittest.TestCase):
     def test_copy_refuses_what_it_cannot_keep(self):
         source = RealSource()
         source.argv = lambda pid: []                                   # When it couldn't be found out
-        said = lambda args: source.command(replace(proc(5, "x"), args=args))
+        said = lambda args: source.command(replace(proc(5, "x", uid=source.uid + 1), args=args))
         self.assertEqual(said("node server.js --port 3000"), "node server.js --port 3000")
+        self.assertEqual(source.command(replace(proc(5, "sh", uid=source.uid), args="sh -c read word")), "")       # Our own always tell, unless they have ended. Then nobody knows where the quotes were
         self.assertEqual([said("x; rm -rf ~"), said("x $(id)"), said("x `id`"), said("PATH=/tmp x"), said("nginx: worker process")], [""] * 5)
         self.assertEqual(said("ssh me@host:22 -p 5"), "ssh me@host:22 -p 5")
         app_, there = "/Applications/My App.app/My App", replace(proc(5, "x"), uid=source.uid, args="")
@@ -1304,6 +1383,20 @@ class Fishing(unittest.TestCase):
         self.assertEqual(set(app.slowed), {p.key for p in under if p.ppid == top.pid})
         app.restore()
         self.assertFalse(app.slowed or any(p.slow for p in app.source.procs if p.key in {q.key for q in under}))
+
+    def test_children_left_slow_right_away_are_remembered(self):
+        """The one above may end before the next look."""
+        app = self.app()
+        kids = Counter(p.ppid for p in app.source.procs)
+        top = next(p for p in app.source.procs if kids[p.pid] and p.key in app.world.creatures and not app.source.protected(p, app.source.procs))
+        under = {p.key for p in descendants(app.source.procs, top.pid)}
+        app.show(top)
+        app.key("s")
+        app.source.procs = [replace(p, ppid=1) if p.ppid == top.pid else p for p in app.source.procs if p.key != top.key]
+        app.receive(app.source.sample())
+        self.assertTrue(app.slowed)
+        app.restore()
+        self.assertFalse(any(p.slow for p in app.source.procs if p.key in under))
 
     def test_undoes_everything_when_the_window_closes(self):
         """If the window closes there is no way to say how to undo it, so what was paused or slowed is put back on its own."""

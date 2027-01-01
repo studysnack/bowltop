@@ -321,7 +321,7 @@ class App:
                 self.under[key] = left, force, now
             elif key not in here and now - gone > 1.5:
                 del self.under[key]
-                told = self.source.kill_all([q for q in left if q.key in here], force)
+                told = self.source.kill_all([q for q in left if q.key in here and not here[q.key].database], force)       # A shell may have turned into one since
                 for k, problem in told.items():
                     if not problem and (c := self.world.creatures.get(k)) and c.alive:
                         self.world._set(c, "hooked")
@@ -908,6 +908,7 @@ class App:
             self.easing = (name, {p.key for p in family}, sum(p.watts for p in family), time.monotonic()) if on else None
             if on:
                 self.slowed[c.key] = c.proc
+                self.brood[c.key] = [p.key for p in family[1:] if p.uid == self.source.uid and not p.system]       # It may end before the next look
             self.resample()
 
     def bell(self) -> None:
@@ -1207,7 +1208,7 @@ class App:
         reason = self.source.protected(c.proc, self.everyone())
         if reason:
             return self.say(reason)
-        if action == "freeze" and c.proc.stopped:                # Thawing needs no permission
+        if action == "freeze" and (c.proc.stopped or c.key in self.iced):       # Thawing needs no permission. Just paused, it may not show yet
             problem = self.source.freeze(c.proc, False)
             self.say(problem or tr("{title}: running again", title=c.proc.title))
             if not problem:
@@ -1237,7 +1238,8 @@ class App:
                 return self.say(next((v for v in result.values() if v), tr("There's nothing to kill")))
             self.under.update({p.key: (left, p in stubborn, None) for p in self.caged if p.key in keys and (left := self.beneath(p))})
             self.world.cast_net(keys)
-            self.haul = (keys, time.monotonic(), {port for p in self.caged if p.key in keys for port in self.moorings(p)})
+            before, _, ports = self.haul or (set(), 0, set())    # Those of a moment ago may still be on their way
+            self.haul = (keys | before, time.monotonic(), ports | {port for p in self.caged if p.key in keys for port in self.moorings(p)})
             self.say(tr("Killing {count}…", count=len(keys)), 6)
             return self.resample()
         c = self.world.creatures.get(proc.key) if proc else None
