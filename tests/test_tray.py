@@ -195,6 +195,52 @@ class Menu(unittest.TestCase):
         self.tray.close()
         self.assertFalse(self.source.procs[0].slow)
 
+    def test_what_was_slowed_along_outlives_the_one_in_between(self):
+        uid = self.source.uid
+        self.source.procs = [replace(proc(10, "launcher"), uid=uid), replace(proc(11, "wrapper"), ppid=10, uid=uid), replace(proc(12, "worker"), ppid=11, uid=uid)]
+        self.tray.measure()
+        self.tray.act("slow", [(10, 1000.0)])
+        self.tray.measure()
+        self.source.procs = [replace(p, ppid=1) for p in self.source.procs if p.pid != 11]
+        for _ in range(2):
+            self.tray.measure()
+        self.tray.close()
+        self.assertEqual([(p.name, p.slow) for p in self.source.procs], [("launcher", False), ("worker", False)])
+
+    def test_another_of_the_same_name_stays_slow(self):
+        ours, other = (replace(proc(pid, "render"), uid=self.source.uid) for pid in (44, 45))
+        self.source.procs = [ours]
+        self.tray.measure()
+        self.tray.act("slow", [ours.key])
+        self.source.procs.append(replace(other, slow=True))
+        self.tray.measure()
+        row = next(row for row in self.tray.rows() if row.text.startswith("render"))
+        self.assertEqual(row.kids[0].text, tr("Back to full speed"))
+        self.tray.do(row.kids[0].key)
+        self.tray.jobs.get()()
+        self.assertEqual([p.slow for p in self.source.procs], [False, True])
+
+    def test_an_old_row_means_the_server_that_was_seen(self):
+        """The shell may have gone on to start something else since the menu was opened."""
+        uid = self.source.uid
+        shell, node = replace(proc(10, "sh"), orphan=True, uid=uid), replace(proc(11, "node"), ppid=10, ports=(3000,), uid=uid)
+        self.source.procs, said = [shell, node], []
+        self.source.kill_all = lambda procs, force=False: said.append([p.pid for p in procs]) or {p.key: None for p in procs}
+        self.tray.measure()
+        key = self.find("node :3000").kids[-1].kids[-1].key
+        self.source.procs = [shell, replace(proc(12, "python3"), ppid=10, ports=(8080,), uid=uid)]
+        self.tray.measure()
+        with mock.patch.object(tray, "notify") as told:
+            self.tray.do(key)
+            self.tray.jobs.get()()
+            told.assert_called_once_with(tr("It's already gone"))
+        self.assertEqual((said, self.tray.under), ([], {}))
+        self.source.procs = [shell, replace(node, pid=13)]       # Started again by itself, which is still the one that was meant
+        self.tray.measure()
+        self.tray.do(key)
+        self.tray.jobs.get()()
+        self.assertEqual(said, [[10]])
+
     def test_one_opened_again_is_asked_first(self):
         """The one that wouldn't quit is still there, but the new one of the same name was never asked."""
         old, new = (replace(proc(pid, "Game"), uid=self.source.uid) for pid in (44, 45))
@@ -265,6 +311,16 @@ class Wire(unittest.TestCase):
                 self.assertEqual(tray_linux.addresses(), want)
         with mock.patch.dict(os.environ, clear=True):            # As over ssh or from cron
             self.assertEqual(tray_linux.addresses(), [])
+
+    def test_same_name_of_another_user(self):
+        source = Fake()
+        source.procs = [proc(51, "python3", uid=0, cpu=22), proc(52, "python3", uid=source.uid, cpu=5)]
+        held = Tray(source, lambda: None)
+        held.measure()
+        with mock.patch.object(tray_linux, "Bus"):
+            shown = tray_linux.Shown(held)
+        rows = [node for node in shown.layout[2] if node[1].get("label", ("", ""))[1].startswith("python3")]
+        self.assertEqual(len({node[0] for node in rows}), 2)
 
     def test_menu(self):
         source = Fake()

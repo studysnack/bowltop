@@ -89,7 +89,7 @@ func bundled(_ path: String) -> Bool { path.contains(".app/") && !path.contains(
 struct Look { var apps: [App] = [], cpu = 0.0, used = 0.0, left: [Left] = [] }
 
 /// A server whose starter is gone. pid is what to close: npm goes on without a port of its own, and the one under it has it.
-struct Left { var pid: Int32, born: UInt64, name: String, port: Int, folder: String, server: Int32      // server holds the port. It may be a child
+struct Left { var pid: Int32, born: UInt64, name: String, port: Int, folder: String, server: Int32, holds: UInt64      // server holds the port, and holds is when it started. It may be a child
     var key: String { "\(pid)/\(born)" }
 }
 
@@ -128,7 +128,7 @@ func title(_ path: String) -> String {
 }
 
 /// Options that take the next word. x.py is the name in python3 -W ignore x.py, not ignore. The same idea as HABITS in procs.py.
-let takesNext: Set<String> = ["-W", "-X", "-r", "--require", "--import", "--loader", "--prefix", "--python", "--with"], shells: Set<String> = ["sh", "bash", "zsh"]
+let takesNext: Set<String> = ["-W", "-X", "-r", "--require", "--import", "--loader", "--prefix", "--python", "--with"], shells: Set<String> = ["zsh", "bash", "sh", "fish", "nu", "dash", "ash", "tmux", "ksh", "tcsh", "cmd", "powershell", "pwsh"]      // The same as SHELLS in procs.py
 let runners: Set<String> = ["python", "python3", "node", "ruby", "perl", "php", "deno", "bun", "java", "uv", "npm", "npx", "sh", "bash", "zsh"]
 
 func runs(_ name: String) -> Bool { runners.contains(name.lowercased()) || name.range(of: #"^python[\d.]+$"#, options: .regularExpression) != nil }
@@ -208,9 +208,10 @@ final class Meter {
     private var cpu = 0.0, used = 0.0
     private var before: [Int32: (Double, String)] = [:], at = 0.0, ticks: (Double, Double) = (0, 0)
 
-    /// CPU is known from the second time on. May be called in the background.
-    func sample() -> Look {
-        let procs = parse(run("/bin/ps", ["-Axwwo", "pid=,ppid=,uid=,rss=,time=,comm="]).1)
+    /// CPU is known from the second time on. May be called in the background. nil if ps didn't answer: nobody has ended then.
+    func sample() -> Look? {
+        let (code, said) = run("/bin/ps", ["-Axwwo", "pid=,ppid=,uid=,rss=,time=,comm="]), procs = parse(said)
+        if code != 0 || procs.isEmpty { return nil }
         let now = ProcessInfo.processInfo.systemUptime, gone = now - at
         learn(procs)
         var found: [String: App] = [:]
@@ -241,7 +242,7 @@ final class Meter {
             var family = [p], at = 0
             while at < family.count { family += (under[family[at].pid] ?? []).filter { q in !family.contains { $0.pid == q.pid } }; at += 1 }
             guard let (server, port) = family.lazy.filter({ !bundled($0.path) }).compactMap({ q in port(q.pid).map { (q, $0) } }).first else { continue }
-            let known = scripts[server.pid]?.1 ?? "", one = Left(pid: p.pid, born: i.pbi_start_tvsec * 1_000_000 + i.pbi_start_tvusec, name: known.isEmpty ? title(server.path) : known, port: port, folder: folder(server.pid), server: server.pid)
+            let known = scripts[server.pid]?.1 ?? "", one = Left(pid: p.pid, born: i.pbi_start_tvsec * 1_000_000 + i.pbi_start_tvusec, name: known.isEmpty ? title(server.path) : known, port: port, folder: folder(server.pid), server: server.pid, holds: born(server.pid))
             if new[one.key] == nil { new[one.key] = cared[one.key] ?? looksAfter(p.pid) }
             if new[one.key] == false { out.append(one) }
         }
@@ -427,7 +428,9 @@ final class Bar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         work.async { [self] in
             let now = meter.sample()
             DispatchQueue.main.async { [self] in
-                busy = false; look = now
+                busy = false
+                guard let now else { return }
+                look = now
                 tank.stock(look.apps, level: look.used / meter.total)
                 show()
                 if open { fill() }
@@ -566,12 +569,13 @@ final class Bar: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc func end(_ sender: NSMenuItem) {
-        guard let one = sender.representedObject as? Left else { return }
+        guard let seen = sender.representedObject as? Left else { return }
+        guard let one = look.left.first(where: { $0.key == seen.key && $0.port == seen.port }) else { return measure() }       // A shell may have gone on to start something else since the menu was opened
         let force = asked.contains(one.key)
         asked.insert(one.key)
         work.async { [self] in
             var server = one
-            server.pid = one.server; server.born = born(one.server)       // Read while its parent is still there
+            server.pid = one.server; server.born = one.holds       // The one that was seen, even if its number has gone to another since
             meter.close(one, force: force)
             if server.pid != one.pid, server.born != 0 { follow(one, server, force: force) }
             Thread.sleep(forTimeInterval: 0.5)                 // Give it a moment before looking again
@@ -581,11 +585,19 @@ final class Bar: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func isSlow(_ a: App) -> Bool { a.born.contains { slowed[$0.key] == $0.value } }
 
+    /// Only those slowed here. Another of the same name may be slow for a reason of its own.
+    func slowedOnes(_ a: App) -> App {
+        var some = a
+        some.born = a.born.filter { slowed[$0.key] == $0.value }
+        return some
+    }
+
     @objc func slow(_ sender: NSMenuItem) {
         guard let a = sender.representedObject as? App, a.mine else { return }        // As it was when the menu was drawn. One started again since then is another
         let on = !isSlow(a)
-        work.async { [self] in for pid in meter.still(a) { _ = run("/usr/sbin/taskpolicy", [on ? "-b" : "-B", "-p", String(pid)]) } }
-        for (pid, born) in a.born { slowed[pid] = on ? born : nil }
+        let some = on ? a : slowedOnes(a)
+        work.async { [self] in for pid in meter.still(some) { _ = run("/usr/sbin/taskpolicy", [on ? "-b" : "-B", "-p", String(pid)]) } }
+        for (pid, born) in some.born { slowed[pid] = on ? born : nil }
     }
 
     /// The same as ⌘Q. If there is something to save, the app asks.
@@ -606,7 +618,7 @@ final class Bar: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// Once this is gone there is nowhere to undo it, so what was slowed here goes back to full speed.
     func applicationWillTerminate(_: Notification) {
-        work.sync { for a in look.apps where a.mine && isSlow(a) { for pid in meter.still(a) { _ = run("/usr/sbin/taskpolicy", ["-B", "-p", String(pid)]) } } }
+        work.sync { for a in look.apps where a.mine && isSlow(a) { for pid in meter.still(slowedOnes(a)) { _ = run("/usr/sbin/taskpolicy", ["-B", "-p", String(pid)]) } } }
     }
 }
 
@@ -616,7 +628,7 @@ func bowltopSize(_ n: Int) -> (Int, Int) { size(of: n) }
 let args = Array(CommandLine.arguments.dropFirst())
 if args.first == "--once" {                                  // Text only
     let m = Meter()
-    _ = m.sample(); Thread.sleep(forTimeInterval: 1.5); let now = m.sample()
+    _ = m.sample(); Thread.sleep(forTimeInterval: 1.5); let now = m.sample() ?? Look()
     print(String(format: tr("CPU %.0f%% RAM %.1f/%.0fGB"), now.cpu, now.used / 1_073_741_824, m.total / 1_073_741_824), m.reasons(cpu: now.cpu).joined(separator: ", "))
     for a in now.apps.prefix(7) { print(String(format: "%5.1f%%  %@  ", a.cpu, memory(a.mb)) + a.name + (a.mine ? "" : " (macOS)")) }
 } else if args.first == "--shot", args.count > 1 {           // The picture to a file. It doesn't capture the screen
@@ -639,7 +651,7 @@ if args.first == "--once" {                                  // Text only
 } else if args.first == "--menu" {                           // Checks the text for the menu
     _ = NSApplication.shared
     let bar = Bar()
-    _ = bar.meter.sample(); Thread.sleep(forTimeInterval: 1.5); bar.look = bar.meter.sample()
+    _ = bar.meter.sample(); Thread.sleep(forTimeInterval: 1.5); bar.look = bar.meter.sample() ?? Look()
     for round in 0..<2 {                                      // Including changes while it is open
         bar.open = round == 1
         bar.fill()

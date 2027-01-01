@@ -1984,6 +1984,20 @@ class Elsewhere(unittest.TestCase):
         app.key("p")
         self.assertEqual(app.selected, lost.key)
 
+    def test_slowed_along_and_left_by_the_one_in_between(self):
+        uid = DemoSource().uid
+        ps = [proc(10, "launcher", uid=uid), proc(11, "wrapper", ppid=10, uid=uid), proc(12, "worker", ppid=11, uid=uid)]
+        app = self.app(*ps)
+        app.source.procs = ps
+        app.show(ps[0])
+        app.key("s")
+        app.receive(Sample(app.source.procs, 8 << 30, 16 << 30))
+        app.source.procs = [replace(p, ppid=1) for p in app.source.procs if p.pid != 11]
+        for _ in range(2):
+            app.receive(Sample(app.source.procs, 8 << 30, 16 << 30))
+        app.restore()
+        self.assertEqual([(p.name, p.slow) for p in app.source.procs], [("launcher", False), ("worker", False)])
+
     def test_ports_of_a_moment_ago_are_still_looked_at(self):
         app = self.app()
         app.loosen([3000], 50.0)

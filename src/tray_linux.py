@@ -304,7 +304,7 @@ class Shown:
     def branch(self, rows: list, mark: tuple) -> list:
         out = []
         for i, row in enumerate(rows):
-            here = (*mark, row.key or (i if not row.text or not row.kids else row.text.partition("   ")[0]))
+            here = (*mark, row.key or row.mark or (i if not row.text or not row.kids else row.text.partition("   ")[0]))
             look = {"label": ("s", row.text.replace("_", "__"))} if row.text else {"type": ("s", "separator")}       # One _ would underline the next letter
             if row.kids:
                 look["children-display"] = "s", "submenu"

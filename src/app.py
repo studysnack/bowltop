@@ -300,11 +300,11 @@ class App:
                     return self.say(tr("{title} :{port}: left behind by what started it. It's at the top of x", title=fit(server.title, 20), port=server.ports[0]), 86400 if self.away else 15)        # Waits until the user is back
 
     def inherit(self, procs, here: dict) -> None:
-        """What was slowed along with something stays slow after that has ended, so from then on it is remembered on its own."""
-        for key in self.slowed.keys() - here.keys():
-            left = {p.pid: p for k in self.brood.get(key, ()) if (p := here.get(k)) and p.slow}
-            self.slowed.update({p.key: p for p in left.values() if p.ppid not in left})
-        self.slowed = {k: p for k, p in self.slowed.items() if k in here}
+        """What was slowed along with something stays slow after that, or what joined them, has ended. From then on it is remembered on its own."""
+        slowed = {k: p for k, p in self.slowed.items() if k in here}
+        under = {q.key for p in slowed.values() for q in [p, *descendants(procs, p.pid)]}        # The one in between may end as well, and then the top no longer leads to it
+        left = {p.pid: p for key in self.slowed for k in self.brood.get(key, ()) if k not in under and (p := here.get(k)) and p.slow}
+        self.slowed = {**slowed, **{p.key: p for p in left.values() if p.ppid not in left}}
         self.brood = {k: [p.key for p in descendants(procs, p.pid) if p.uid == self.source.uid and not p.system] for k, p in self.slowed.items()}
 
     def beneath(self, p: Proc) -> list[Proc]:
