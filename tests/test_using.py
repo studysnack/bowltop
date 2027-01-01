@@ -18,8 +18,9 @@ from unittest import mock
 from tests.common import finish_off, HERE, proc, unix, WINDOWS, WINE
 from src import dots
 from src import procs
+from src import why
 from src.draw import width
-from src.app import App, parse_keys
+from src.app import App, parse_keys, run
 from src.lang import tr
 from src.only import Want, number
 from src import fish as art
@@ -1904,6 +1905,171 @@ class Panels(unittest.TestCase):
         from src.world import ago
         self.assertEqual([ago(s) for s in (3600, 3660, 86400, 86400 + 3599, 90000, 2 * 86400 + 59 * 60)], ["1시간", "1시간 1분", "1일", "1일", "1일 1시간", "2일"])
 
+
+class Elsewhere(unittest.TestCase):
+    """Keys mean what the open panel points at, never the fish picked before it was opened."""
+
+    def app(self, *ps):
+        app = App(DemoSource(), 100, 30, demo=True, seed=1)
+        app.receive(Sample(list(ps), 8 << 30, 16 << 30) if ps else app.source.sample())
+        return app
+
+    def nobody(self):
+        """Opens the reasons on a full disk, which is nobody's fault, with a fish picked earlier."""
+        app = self.app()
+        app.key("tab")
+        quiet = [replace(p, cpu=1.0, gpu=0.0, disk=(0.0, 0.0), net=(0.0, 0.0)) for p in app.world.sample.procs]
+        app.receive(replace(app.world.sample, disk=0.96, procs=quiet))
+        app.world.toiled.clear()
+        app.world.gains.clear()
+        app.answers = None, {}
+        app.key("w")
+        app.cursor = next(i for i, r in enumerate(app.reasons()) if not r.who)
+        self.assertIsNotNone(app.selected)
+        return app
+
+    def test_a_reason_with_nobody_to_blame(self):
+        app = self.nobody()
+        app.key("x")
+        self.assertEqual((app.mode, app.target), ("net", None))
+        for key, mode in (("s", "watch"), ("f", "watch"), ("o", "only"), ("p", "watch"), ("b", "watch")):
+            app = self.nobody()
+            app.key(key)
+            self.assertEqual((app.mode, app.target, app.selected, app.only), (mode, None, None, None), key)
+            self.assertFalse(app.slowed or app.iced or app.world.bells, key)
+
+    def test_an_ended_row(self):
+        for key, mode in (("o", "only"), ("t", "diary")):
+            app = self.app()
+            app.key("tab")
+            done = proc(8888, "done_job", uid=app.source.uid, start=time.time() - 500)
+            app.diary.update([*app.everyone(), done], time.time() - 2, set())
+            app.diary.update(app.everyone(), time.time(), set())
+            app.key("d")
+            self.assertEqual(app.diary.rows()[0].proc.title, "done_job")
+            app.key(key)
+            self.assertEqual((app.mode, app.only), (mode, None), key)
+
+    def test_a_command_named_as_an_app(self):
+        uid, home = DemoSource().uid, "/Applications/Docker.app/Contents/"
+        main = replace(proc(8001, "Docker", mb=200, uid=uid, path=home + "MacOS/Docker"), app="Docker")
+        helper = replace(proc(8002, "Helper", mb=100, uid=uid, path=home + "Helpers/Helper"), app="Docker")
+        typed = proc(8003, "Docker", uid=uid, path="/usr/local/bin/Docker")
+        for ps in ((typed, main, helper), (main, helper, typed)):
+            self.assertEqual([(name, sorted(p.pid for p in ps)) for name, _, ps in self.app(*ps).others()], [("Docker", [8001, 8003])])
+
+    def test_children_of_a_closed_shell_stay(self):
+        uid = DemoSource().uid
+        shell, child, other = proc(7001, "zsh", uid=uid), proc(7002, "node", ppid=7001, uid=uid), proc(7003, "python3", uid=uid)
+        app = self.app(shell, child, other)
+        app.show(shell)
+        app.key("o")
+        app.receive(Sample([replace(child, ppid=1), other], 8 << 30, 16 << 30))
+        app.show(other)
+        self.assertEqual(app.only.keys, {child.key, other.key})
+        app.receive(Sample([replace(child, ppid=1), other], 8 << 30, 16 << 30))
+        self.assertEqual(app.only.keys, {child.key, other.key})
+
+    def test_parent_is_the_app_it_was_started_for(self):
+        uid = DemoSource().uid
+        safari = replace(proc(500, "Safari", uid=uid, path="/Applications/Safari.app/Contents/MacOS/Safari"), app="Safari")
+        helper, lost = proc(501, "WebKit.GPU", uid=uid), replace(proc(502, "node", uid=uid), orphan=True)
+        app = self.app(safari, helper, lost)
+        app.source.owners = lambda procs: {501: 500, 502: 500}
+        app.answers = None, {}
+        app.show(helper)
+        app.key("p")
+        self.assertEqual(app.selected, safari.key)
+        app.show(lost)
+        app.key("p")
+        self.assertEqual(app.selected, lost.key)
+
+    def test_ports_of_a_moment_ago_are_still_looked_at(self):
+        app = self.app()
+        app.loosen([3000], 50.0)
+        app.loosen([], 60.0)
+        self.assertEqual((app.freed[0], app.freed[2]), ({3000}, 50.0))
+        app.loosen([8080], 60.0)
+        self.assertEqual((app.freed[0], app.freed[2]), ({3000, 8080}, 50.0))
+
+    def test_address_in_a_row_ends_where_it_ends(self):
+        for row, want in (("Server listening on http://127.0.0.1:3000/, ready in 120ms", "http://127.0.0.1:3000/"), ("http://localhost:5173/app (press h)", "http://localhost:5173/app"),
+                          ("Running (http://localhost:80/)", "http://localhost:80/")):
+            app = self.app()
+            app.key("o")
+            app.key(("paste", row))
+            self.assertEqual(app.query, want)
+
+    def test_every_reason_can_be_seen(self):
+        app = self.app()
+        found = [why.Reason(why.BAD, f"reason {i}", [], "") for i in range(9)]
+        with mock.patch.object(app, "reasons", return_value=found):
+            app.key("w")
+            for i in range(9):
+                text = "\n".join("".join(c for c, _ in row) for row in app.draw().cells)
+                self.assertIn(f"● reason {i}", next(row for row in text.split("\n") if "❯" in row))
+                app.key("down")
+
+
+class SplitKeys(unittest.TestCase):
+    """A terminal far away may send one key in two pieces."""
+
+    def hear(self, *pieces):
+        """What the aquarium does with these, each coming a moment after the one before."""
+        app, sampler = App(DemoSource(), 100, 30, demo=True, seed=1), mock.Mock(rest=1, error="")
+        app.receive(app.source.sample())
+        sampler.take.return_value = None
+        left, heard, real = list(pieces), [], app.key
+
+        class Far:
+            wide, due, pause = frozenset(), 0.0, 0
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_):
+                pass
+
+            def write(self, text):
+                pass
+
+            def wait(self, seconds):
+                self.pause += 1
+                if self.pause % 3 == 1 and left:
+                    return True
+                time.sleep(min(seconds, 0.01))
+                return not left and self.pause > 30
+
+            def read(self):
+                return left.pop(0) if left else None
+
+        def key(event):
+            heard.append(event)
+            real(event)
+        with mock.patch("src.app.Terminal", return_value=Far()), mock.patch("src.app.Console", return_value=Far()), mock.patch("src.app.guard"), mock.patch("src.app.window", return_value=(100, 30)), \
+                mock.patch.object(app, "key", key):
+            run(app, sampler, 30)
+        return heard
+
+    def test_rest_of_a_key_is_waited_for(self):
+        self.assertEqual(self.hear("\x1b[200", "~q\x1b[201~"), [("paste", "q")])
+        self.assertEqual(self.hear("\x1b[", "A"), ["up"])
+        self.assertEqual(self.hear("\x1b[<0;5", ";6M"), [("click", 4, 5)])
+
+    def test_odd_ones_are_swallowed(self):
+        for odd in ("\x1b[<0;1:2;3M", "\x1b[<0;;3M", "\x1bO5P", "\x1bO1;2Q"):
+            self.assertEqual(parse_keys(odd + "a"), (["a"], ""), odd)
+        self.assertEqual(parse_keys("\x1bO1;5A"), (["up"], ""))
+
+    def test_second_signal_lets_it_put_things_back(self):
+        app, kept = App(DemoSource(), 100, 30, demo=True), []
+        with mock.patch("src.app.guard", lambda stop, last: kept.append(stop)), mock.patch("src.app.Painter", side_effect=RuntimeError):
+            with self.assertRaises(RuntimeError):
+                run(app, mock.Mock(), 15)
+        with self.assertRaises(KeyboardInterrupt):
+            kept[0]()
+        self.assertTrue(app.cut and app.quit)
+        kept[0]()
 
 class Keys(unittest.TestCase):
     def test_click_without_a_place(self):

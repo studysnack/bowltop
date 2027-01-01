@@ -240,3 +240,18 @@ class Rewind(unittest.TestCase):
                 app.tick(0.1)
                 for row in app.draw().cells:
                     self.assertEqual(sum(char_width(ch) if ch else 0 for ch, _ in row), cols, (cols, rows, key))
+
+    def test_shell_closing_while_looking_back(self):
+        app, now = App(DemoSource(), 100, 30, demo=True, seed=1), time.time()
+        shell, other = proc(7011, "zsh", uid=app.source.uid), proc(7012, "clang", cpu=150, uid=app.source.uid)
+        for i in range(8):
+            app.tape.add(Sample([other], 8 << 30, 16 << 30), now - (8 - i) * 5)
+        app.receive(Sample([shell, other], 8 << 30, 16 << 30))
+        app.show(shell)
+        app.key("o")
+        app.key("r")
+        app.key("left")
+        self.assertEqual(app.past.only, {shell.key})
+        app.receive(Sample([other], 8 << 30, 16 << 30))
+        self.assertEqual((app.only, app.past.only), (None, None))
+        self.assertIn(other.key, app.past.creatures)

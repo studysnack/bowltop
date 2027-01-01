@@ -29,8 +29,13 @@ class Terminal:
         self.on = ON if mouse else ON.replace("\x1b[?1000h\x1b[?1006h", "")
 
     def __enter__(self):
-        self.borrow()
-        self.write(self.on)
+        try:
+            self.borrow()
+            self.write(self.on)
+        except BaseException:                                    # Nobody else would give it back
+            if hasattr(self, "saved"):
+                self.__exit__()
+            raise
         return self
 
     def __exit__(self, *_exc) -> None:
@@ -85,7 +90,12 @@ class Terminal:
 
     def read(self) -> str | None:
         """The characters pressed. None if the terminal has closed."""
-        data = os.read(self.fd, 65536)
+        try:
+            data = os.read(self.fd, 65536)
+        except BlockingIOError:                                  # Another reader was faster, on a terminal left set not to wait
+            return ""
+        except OSError:                                          # How Linux says that the terminal is gone
+            return None
         return self.decoder.decode(data) if data else None
 
     @staticmethod

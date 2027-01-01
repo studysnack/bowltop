@@ -95,8 +95,8 @@ PAGES = {"5": "pageup", "6": "pagedown"}
 KEYS = {"A": "up", "B": "down", "C": "right", "D": "left", "Z": "backtab", "I": "here", "O": "away"}
 ALTS = {"b": "left", "f": "right", "\x7f": "word", "\b": "word"}      # Option with an arrow or Backspace, as the Mac's Terminal sends them. Read as Esc, they would close the panel
 # Anything a terminal may send, known here or not. What isn't swallowed whole would count as keys. After [[ is a function key of the Linux console, and after [M a click in the old form
-SEQUENCE = re.compile(r"\x1b(?:\[\[[A-E]|\[M[\s\S]{3}|\[([<-?]?[\d;:]*)[ -/]*([@-LN-Z\\-~]|(?<=[\d;])M)|O([A-Za-z]))")
-HALF = re.compile(r"\x1b(?:\[(?:[<-?]?[\d;:]*[ -/]*|\[|M[\s\S]{0,2})|O)?")
+SEQUENCE = re.compile(r"\x1b(?:\[\[[A-E]|\[M[\s\S]{3}|\[([<-?]?[\d;:]*)[ -/]*([@-LN-Z\\-~]|(?<=[\d;])M)|O[\d;]*([A-Za-z]))")
+HALF = re.compile(r"\x1b(?:\[(?:[<-?]?[\d;:]*[ -/]*|\[|M[\s\S]{0,2})|O[\d;]*)?")
 STRING = re.compile(r"\x1b[\]PX^_][^\x07\x1b]*(?:\x07|\x1b\\)")            # An answer nobody asked for
 ASK = "\x1b]11;?\a"                                          # What color is the background?
 TOLD = re.compile(r"\x1b\](?:11;rgba?:([\da-fA-F]+)/([\da-fA-F]+)/([\da-fA-F]+)[/\da-fA-F]*|1\d*;[^\x07\x1b]*)(?:\x07|\x1b\\)")
@@ -130,7 +130,7 @@ def parse_keys(data: str, final: bool = False) -> tuple[list, str]:
                 args, last, ss3 = m.groups()
                 if args and args.startswith("<"):
                     nums = args[1:].split(";")
-                    if last == "M" and len(nums) == 3 and nums[0] == "0" and all(nums):
+                    if last == "M" and len(nums) == 3 and nums[0] == "0" and all(n.isdigit() for n in nums):
                         events.append(("click", int(nums[1]) - 1, int(nums[2]) - 1))
                     elif last == "M" and nums[0] in ("64", "65"):
                         events.append("wheelup" if nums[0] == "64" else "wheeldown")
@@ -156,6 +156,13 @@ def parse_keys(data: str, final: bool = False) -> tuple[list, str]:
             continue
         events.append({"\t": "tab", "\r": "enter", "\n": "enter", "\x7f": "back", "\b": "back", "\x17": "word", "\x15": "wipe"}.get(c, c))
     return events, ""
+
+
+def patience(waiting: str) -> float:
+    """How long to wait for the rest of something cut off halfway (seconds). Over ssh it may arrive in two pieces, and what is left of it must not count as keys."""
+    if waiting == "\x1b":                                       # Most likely the key itself
+        return 0.05
+    return 3.0 if waiting.startswith(("\x1b[200~", "\x1b]1")) else 0.5
 
 
 def per_sample(ask):
@@ -328,6 +335,12 @@ class App:
                 if self.freed:
                     self.freed = self.freed[0], now, self.freed[2]       # They get a moment too
 
+    def loosen(self, ports, asked: float) -> None:
+        """These ports should be free now. Those of a moment ago are still to be looked at."""
+        if ports:
+            before = self.freed or (set(), 0, asked)
+            self.freed = before[0] | set(ports), time.monotonic(), min(asked, before[2])
+
     def still_held(self, procs) -> None:
         """Workers of a server often outlive it and keep its port, and some servers are started again by themselves. They get a moment to leave, then we say who is there."""
         if self.freed is None or (since := time.monotonic() - self.freed[1]) < 1.5:
@@ -383,7 +396,7 @@ class App:
         self.still_held(here.values())
         for key in self.closing.keys() - here.keys():
             (tip, ports, asked), e = self.closing.pop(key), self.diary.entries.get(key)
-            self.freed = (set(ports), time.monotonic(), asked)
+            self.loosen(ports, asked)
             if e or key in self.world.creatures:
                 self.say(tr("{title}: killed", title=e.proc.title if e else self.world.creatures[key].proc.title) + "." * bool(tip) + tip, 8 if tip else 4.5)
         for key in self.world.bells - here.keys():
@@ -483,7 +496,8 @@ class App:
         if self.only.over:
             self.say(tr("{name}: closed, so everything is back", name=self.only.name), 8)
             self.only = self.tape.only = None
-            return self.world.focus(None, fresh=True)
+            self.world.focus(None, fresh=True)
+            return self.past.visit(self.past.where) if self.past else None
         self.world.focus(self.only.keys | old, [w.short for w in self.only.waiting], fresh, self.only.up)
         self.world.awaited = self.only.bell
 
@@ -498,11 +512,13 @@ class App:
         return self.facts(took(run.took), tr("peak CPU {cpu:.0f}%", cpu=run.cpu), size(run.mb), tr("{many} fish", many=run.many), *[f"{power:.1f}Wh"] * (power >= 0.05),
                           *[tr("{took} faster than before", took=took(gap)) if gap > 0 else tr("{took} slower than before", took=took(-gap))] * bool(gap))
 
-    def narrow(self, wants: list[Want]) -> None:
-        """Shows only this. An empty list shows everything again."""
+    def narrow(self, wants: list[Want], along: Only | None = None) -> None:
+        """Shows only this. An empty list shows everything again. What along showed stays."""
         if self.only:
             self.recent = [r for r in [self.only.wants, *self.recent] if r][:3]
         self.only = self.tape.only = Only(wants, time.time()) if wants else None
+        if self.only and along:                                  # Including what outlived the shell that was picked
+            self.only.keys, self.only.ever = set(along.keys), set(along.ever)
         self.recent = [r for r in self.recent if r != wants]
         self.answers = None, {}                                  # Answers such as what to catch with the net change now
         sample = self.world.sample
@@ -605,7 +621,7 @@ class App:
         if self.haul and (time.monotonic() - self.haul[1] > 6 or self.haul[1] < self.sampled_at and time.monotonic() - self.haul[1] > self.world.NET
                           and not any(p.key in self.haul[0] and not p.zombie for p in self.everyone())):        # As soon as all of them are gone
             keys, asked, ports = self.haul
-            self.freed = (ports, time.monotonic(), asked)
+            self.loosen(ports, asked)
             left = {p.key: p for p in self.everyone() if p.key in keys and not p.zombie}
             self.haul = None
             self.escaped |= left.keys()
@@ -794,8 +810,8 @@ class App:
     def paste(self, text: str) -> None:
         """Pasted text is something to find, wherever it is pasted. It is never read as keys."""
         text = "".join(filter(str.isprintable, next((row for row in text.splitlines() if row.strip()), ""))).strip()
-        if number(text) is None and (address := ADDRESS.search(text.casefold())):            # A whole row that a server printed
-            text = address[0]
+        if (number(text) is None or " " in text) and (address := ADDRESS.search(text.casefold())):            # A whole row that a server printed
+            text = re.split(r"[\s,)]", address[0], maxsplit=1)[0]
         if not text or self.strip or self.bare or self.mode not in ("watch", "search", "only"):
             return
         if self.mode == "watch":
@@ -871,17 +887,22 @@ class App:
         """Selects. Brings in something that wasn't in the aquarium."""
         if not self.near(proc.key):
             bell = self.only.bell                                # Adds one instead of dropping what is being shown
-            self.narrow([*self.only.wants, Want(proc.title, key=proc.key)])
+            self.narrow([*self.only.wants, Want(proc.title, key=proc.key)], self.only)
             self.only.bell = bell
             self.say(tr("Showing {title} too", title=proc.title), 8)
         self.selected = proc.key
         self.world.update(self.world.sample, {proc.key})
 
+    def above(self, p: Proc) -> Proc | None:
+        """Its parent, or the app that macOS started it for. An orphan has none."""
+        pid = p.ppid if p.ppid > 1 or p.orphan else self.owners().get(p.pid, 0)
+        return next((q for q in self.everyone() if q.pid == pid and pid > 1), None)
+
     def parent(self) -> None:
         c = self.world.creatures.get(self.selected)
         if c is None:
             return self.say(tr("Pick a fish first, with the arrow keys or the mouse"))
-        up = next((p for p in self.everyone() if p.pid == c.proc.ppid and p.pid > 1), None)
+        up = self.above(c.proc)
         if up is not None and not self.near(up.key):
             return self.say(tr("{title}: this is the top here. Show everything to go higher", title=c.proc.title))
         if up is None:
@@ -980,10 +1001,10 @@ class App:
             self.show(e.proc)
         elif event not in ANYWHERE or event == "d":              # Any other key closes it
             self.mode = "watch"
-        elif e and e.end and event in "sfbp":                    # Not to the fish picked earlier, which isn't what the row says
+        elif e and e.end and event in "sfbpt":                   # Not to the fish picked earlier, which isn't what the row says
             self.say(tr("This process has already ended"))
         else:
-            if e and e.end and event == "x":                     # From the list
+            if e and e.end and event in "xo":                    # From the list
                 self.selected = None
             self.pass_on(event, e.proc if e and not e.end else None)
 
@@ -1030,8 +1051,8 @@ class App:
                 found.setdefault(p.app if p.bundled else p.title, []).append(p)
         out = []
         for name, ps in found.items():
-            pids = {p.pid for p in ps}
-            tops = [leader_of(ps)] if ps[0].bundled else [p for p in ps if p.ppid not in pids]
+            pids, app = {p.pid for p in ps}, [p for p in ps if p.bundled]
+            tops = ([leader_of(app)] if app else []) + [p for p in ps if not p.bundled and p.ppid not in pids]        # A command may have the name of an app
             tops = [p for p in tops if not self.source.protected(p, everyone)]
             docks: dict[str, list[Proc]] = {}
             for p in tops:
@@ -1145,18 +1166,15 @@ class App:
             self.cursor = max(0, self.cursor - 1)
         elif event in ("down", "j", "tab"):
             self.cursor = min(max(0, len(found) - 1), self.cursor + 1)
-        elif event in ("enter", "s", "x"):
-            mine = [p for _, _, ps in (found[self.cursor].who if found else []) for p in ps[:1]]
-            if mine or event == "enter":
-                self.mode = "watch"
-            if mine:                                             # The ones we can act on first
-                everyone = self.everyone()
-                self.show(next((p for p in mine if not self.source.protected(p, everyone)), mine[0]))
-                if event != "enter":                             # Slows or kills right from here. Killing still asks
-                    self.key(event)
         else:
-            mine = [p for _, _, ps in (found[self.cursor].who if found else []) for p in ps[:1]]
-            self.pass_on(event, mine[0] if mine else None)
+            mine, everyone = [p for _, _, ps in (found[self.cursor].who if found else []) for p in ps[:1]], self.everyone()
+            one = next((p for p in mine if not self.source.protected(p, everyone)), mine[0] if mine else None)       # The ones we can act on first
+            if event == "enter":
+                self.mode = "watch"
+                return self.show(one) if one else None
+            if found and not one and event in ANYWHERE and event in "sfbcpotx":       # A full disk is nobody's fault, least of all that of the fish picked earlier
+                self.selected = None
+            self.pass_on(event, one)                             # Slows or kills right from here. Killing still asks
 
     def rewind(self) -> None:
         """Back in time. Starts from the busy time that just passed, or else from now."""
@@ -1542,7 +1560,7 @@ class App:
     def around(self, key: tuple) -> tuple[Proc | None, bool]:
         """The parent of a fish, and whether it may be killed. For display only: killing always asks the source again."""
         p, everyone = self.world.creatures[key].proc, self.everyone()
-        return next((q for q in everyone if q.pid == p.ppid and q.pid > 1), None), not self.source.protected(p, everyone)
+        return self.above(p), not self.source.protected(p, everyone)
 
     def foot_watch(self, canvas: Canvas) -> int:
         c = self.world.creatures.get(self.selected)
@@ -1731,7 +1749,8 @@ class App:
             room = tr(", memory {mem_used:.0%}", mem_used=sample.mem_used / sample.mem_total) if sample.mem_total else ""
             lines[0].append(("  " + (tr("Nothing looked slow.") if self.past else tr("Nothing looks slow.")) + tr(" CPU {cpu:.0f}%{room}, disk {disk:.0%} full", cpu=sample.cpu, room=room, disk=sample.disk), GRAY))
         wide = max([width(r.what) for r in found] + [0])
-        for i, r in enumerate(found[:7]):
+        first = max(0, self.cursor - 6)
+        for i, r in enumerate(found[first:first + 7], first):
             on = i == self.cursor
             room, who = self.cols - wide - 11, ""
             for name, much, _ in r.who:                          # Only as many as fit whole. A number cut short reads as another number
@@ -2012,7 +2031,9 @@ def clip(term, app: App, text: str) -> None:
 
 def run(app: App, sampler: Sampler, fps: float, mouse: bool = True, theme: str = "dark") -> None:
     def stop(*_args) -> None:
-        app.cut = True
+        if app.cut:                                              # Already leaving. A second signal must not stop us from putting things back
+            return
+        app.cut = app.quit = True
         raise KeyboardInterrupt
 
     guard(stop, lambda: None if app.demo else app.restore())
@@ -2095,7 +2116,7 @@ def run(app: App, sampler: Sampler, fps: float, mouse: bool = True, theme: str =
                 left = deadline - time.monotonic()
                 if left <= 0:
                     break
-                if term.wait(left):
+                if term.wait(min(left, 0.02) if waiting else left):
                     data = term.read()
                     if data is None:
                         app.cut = True
@@ -2106,7 +2127,7 @@ def run(app: App, sampler: Sampler, fps: float, mouse: bool = True, theme: str =
                     take(events)
                 elif waiting:
                     now = time.monotonic()                       # A lone Esc may be where the answer was cut. A paste whose end never comes must not swallow every key from then on
-                    events, waiting = parse_keys(waiting, final=now > term.due and not waiting.startswith(("\x1b[200~", "\x1b]1")) or now - heard > 3)
+                    events, waiting = parse_keys(waiting, final=now > term.due and now - heard > patience(waiting) or now - heard > 3)
                     news = news or bool(events)
                     take(events)
 
@@ -2270,6 +2291,7 @@ def main() -> int:
         pass
     except BaseException:                                        # Even if the aquarium crashes, don't leave other programs paused
         if not args.demo:
+            app.cut = True
             app.restore()
         raise
     finally:

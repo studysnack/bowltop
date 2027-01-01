@@ -145,6 +145,31 @@ class RealTerminal(unittest.TestCase):
                 bowltop.main()
         self.assertEqual(left, [("freeze", source.procs[0].pid, False), ("slow", source.procs[1].pid, False)])
 
+    def test_screen_is_given_back_when_it_fails_to_open(self):
+        from src.term import Terminal
+        for broken in (KeyboardInterrupt, OSError):
+            pid, fd = os.openpty()
+            try:
+                before = termios.tcgetattr(fd)
+                term = Terminal()
+                with mock.patch("sys.stdin") as keys, mock.patch.object(Terminal, "write", side_effect=[broken, None]):
+                    keys.fileno.return_value = fd
+                    with self.assertRaises(broken):
+                        term.__enter__()
+                flags = termios.ICANON | termios.ECHO | termios.IEXTEN
+                self.assertEqual(termios.tcgetattr(fd)[3] & flags, before[3] & flags)
+            finally:
+                os.close(pid)
+                os.close(fd)
+
+    def test_reading_from_a_lost_terminal(self):
+        from src.term import Terminal
+        term = Terminal()
+        term.fd = 0
+        for problem, want in ((BlockingIOError(), ""), (OSError(5, "EIO"), None)):
+            with mock.patch("os.read", side_effect=problem):
+                self.assertEqual(term.read(), want)
+
     def test_what_reads_a_pipe_on_windows_gets_what_it_expects(self):
         """more and PowerShell take it for the encoding of the console."""
         from src.term import spoken
