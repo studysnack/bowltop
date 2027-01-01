@@ -7,6 +7,7 @@ import sys
 import tempfile
 import time
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from unittest import mock
 
@@ -235,6 +236,24 @@ class Linux(unittest.TestCase):
         finally:
             child.kill()
             child.communicate()
+
+    def test_empty_words_stay(self):
+        src = RealSource()
+        for raw, words, text in ((b"prog\0file\0\0", ["prog", "file", ""], "prog file ''"), (b"a\0b\0", ["a", "b"], "a b"), (b"title: x\0\0\0", ["title: x", "", ""], "")):
+            with mock.patch("src.linux.slurp", return_value=raw):
+                self.assertEqual((src.argv(5), src.command(replace(proc(5, "prog"), uid=src.uid))), (words, text))
+                self.assertEqual(src.spoken({5: ()}), {5: {"a": "a b", "prog": "prog file"}.get(words[0], words[0])})
+
+    def test_each_thread_goes_back_to_its_own_nice(self):
+        src, nices = RealSource(), {400: 0, 401: 12}
+        one = replace(proc(400, "player"), uid=src.uid)
+        with mock.patch.object(src, "again", lambda: [one]), mock.patch("src.linux.os.listdir", lambda _: ["400", "401", "402"][:len(nices)]), \
+                mock.patch("src.linux.os.getpriority", lambda _, tid: nices[tid]), mock.patch("src.linux.os.setpriority", lambda _, tid, to: nices.update({tid: to})):
+            self.assertIsNone(src.slow(one, True))
+            self.assertEqual(nices, {400: 19, 401: 19})
+            nices[402] = 19                                      # Started while it was slow
+            self.assertIsNone(src.slow(one, False))
+        self.assertEqual((nices, src.nices, src.strands), ({400: 0, 401: 12, 402: 0}, {}, {}))
 
     def test_slow_goes_back_to_its_own_nice(self):
         src = RealSource()

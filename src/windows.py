@@ -494,11 +494,15 @@ class WindowsSource(RealSource):
 
     def end(self, now: Proc, force: bool) -> None:
         """If it has a window, ask it to close; if not, kill it at once. Windows has no signal that asks a program to quit."""
-        asked = [] if force or now.stopped else windows_of().get(now.pid, [])
-        with Door(now.pid, STOP, now.start) as handle:
+        asked = [] if force else windows_of().get(now.pid, [])
+        with Door(now.pid, PAUSE if asked and now.stopped else STOP, now.start) as handle:
             if asked:
                 for hwnd in asked:
                     check(user.PostMessageW(hwnd, 0x10, 0, 0))        # WM_CLOSE
+                if now.stopped:                                # A paused one must be woken up to hear it
+                    if nt.NtResumeProcess(handle) < 0:
+                        raise PermissionError
+                    self.held.discard(now.key)
             else:
                 check(kernel.TerminateProcess(handle, 1))
 
@@ -515,7 +519,7 @@ class WindowsSource(RealSource):
                 if on:
                     self.classes.setdefault(now.key, kernel.GetPriorityClass(handle) or NORMAL)
                 was = self.classes.get(now.key, NORMAL)
-                check(kernel.SetPriorityClass(handle, IDLE if on else NORMAL if was == IDLE else was))
+                check(kernel.SetPriorityClass(handle, IDLE if on else was))
                 quiet = (w.ULONG * 3)(1, 1, int(on))                   # PROCESS_POWER_THROTTLING_STATE
                 try:
                     kernel.SetProcessInformation(w.HANDLE(handle), 4, quiet, ctypes.sizeof(quiet))

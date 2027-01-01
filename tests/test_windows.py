@@ -78,6 +78,26 @@ class Windows(unittest.TestCase):
         self.assertIsNone(self.src.kill(p, False))
         self.assertEqual(busy.wait(10), 1)
 
+    def test_a_paused_one_with_a_window_can_still_ask(self):
+        """It is asked to close and wakes up to hear it, as elsewhere. Killing it at once would lose what wasn't saved."""
+        from src import windows
+        busy = self.start("busy.py", "while True: pass\n")
+        p = self.find(busy)
+        self.assertIsNone(self.src.freeze(p, True))
+        with mock.patch.object(windows, "windows_of", return_value={p.pid: [8]}), mock.patch.object(windows.user, "PostMessageW", return_value=1) as told:
+            self.assertIsNone(self.src.kill(self.find(busy), False))
+        self.assertEqual((told.call_count, busy.poll(), self.find(busy).stopped), (1, None, False))
+
+    def test_goes_back_to_its_own_priority(self):
+        from src import windows
+        busy = self.start("busy.py", "while True: pass\n")
+        p = self.find(busy)
+        with windows.Door(p.pid, windows.TUNE, p.start) as handle:
+            windows.kernel.SetPriorityClass(handle, windows.IDLE)
+        self.assertEqual((self.src.slow(p, True), self.src.slow(p, False)), (None, None))
+        with windows.Door(p.pid, windows.TUNE, p.start) as handle:
+            self.assertEqual(windows.kernel.GetPriorityClass(handle), windows.IDLE)
+
     def test_closing_the_window_puts_things_back(self):
         """Windows ends us as soon as the handler returns, so what was paused has to go on before that."""
         done = self.place / "done"

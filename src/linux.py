@@ -245,6 +245,7 @@ class LinuxSource(UnixSource):
         self.pace, self.digs = Pace(), Pace()
         self.paths: dict[tuple, str] = {}                      # (PID, start time, name) → executable
         self.nices: dict[tuple, int] = {}                      # The original nice of what we slowed down
+        self.strands: dict[tuple, dict[int, int]] = {}         # The same for each of its other threads
         self.flowed: dict[int, tuple] | None = None            # What each connection had carried last time. None before the first look
         self.flowed_at = self.holds_at = float("-inf")
         self.sockets: dict[int, int] = {}                      # Whose connection it is: {inode: PID}
@@ -306,15 +307,17 @@ class LinuxSource(UnixSource):
 
     def argv(self, pid: int) -> list[str]:
         try:
-            text = slurp(f"/proc/{pid}/cmdline").decode("utf-8", "replace").rstrip("\0")
+            text = slurp(f"/proc/{pid}/cmdline").decode("utf-8", "replace")
         except OSError:
             return []
-        return text.split("\0") if text else []
+        return text[:-1 if text.endswith("\0") else None].split("\0") if text.strip("\0") else []        # Each word ends with one zero, so more of them are empty words, or what a title written over it left behind
 
     def spoken(self, new: dict[int, tuple]) -> dict[int, str]:
         out = {}
         for pid in new:
             parts = self.argv(pid)
+            while parts and not parts[-1]:
+                parts.pop()
             out[pid] = shlex.join(parts) if len(parts) > 1 else "".join(parts)        # A single word is often a title the program wrote over itself
         return out
 
@@ -554,7 +557,7 @@ class LinuxSource(UnixSource):
         base = self.nices.get(proc.key, 0)                     # Where children born while it was slow go back to
 
         def move(now: Proc) -> None:
-            home = self.nices.get(now.key)
+            home, strands = self.nices.get(now.key), self.strands.setdefault(now.key, {})
             try:
                 threads = os.listdir(f"/proc/{now.pid}/task")
             except FileNotFoundError:
@@ -564,12 +567,15 @@ class LinuxSource(UnixSource):
                     was = os.getpriority(os.PRIO_PROCESS, tid)
                     if on and tid == now.pid:
                         self.nices.setdefault(now.key, was)
-                    os.setpriority(os.PRIO_PROCESS, tid, max(was, 19) if on else min(was, home) if home is not None else base if was >= GENTLE else was)
+                    elif on:
+                        strands.setdefault(tid, was)
+                    os.setpriority(os.PRIO_PROCESS, tid, max(was, 19) if on else min(was, strands.get(tid, home)) if home is not None else base if was >= GENTLE else was)
                 except ProcessLookupError:                     # Short-lived threads can end in the meantime
                     if tid == now.pid:
                         raise
             if not on:
                 self.nices.pop(now.key, None)
+                self.strands.pop(now.key, None)
         problem = self._with_kin(proc, move, on)
         if problem and problem == tr("Not allowed to do that") and not on:
             return tr("Undoing this needs admin rights: ") + self.undo(proc, "slow")
