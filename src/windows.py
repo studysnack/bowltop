@@ -514,12 +514,13 @@ class WindowsSource(RealSource):
 
     def awake(self, procs: list[Proc], paths: set[str]) -> set[int]:
         """The user's programs at these paths. Of an app with many processes only the topmost, since it can't be told which one it was.
-        python and the like run programs that have nothing to do with each other, so with several of them nobody is named rather than the wrong one."""
+        With several of them that don't belong together nobody is named, rather than the wrong one. Shells and python and the like never do: one may start another for something else."""
         mine: dict[str, dict[int, Proc]] = {}
         for p in procs:
             if p.uid == self.uid and p.path[1:2] == ":" and p.path[2:].casefold() in paths:
                 mine.setdefault(p.path, {})[p.pid] = p
-        return {pid for same in mine.values() for pid, p in same.items() if p.ppid not in same and not (len(same) > 1 and RUNNERS.match(p.name))}
+        tops = ([p for p in same.values() if p.ppid not in same or len(same) > 1 and (RUNNERS.match(p.name) or p.name.lower() in SHELLS)] for same in mine.values())
+        return {top[0].pid for top in tops if len(top) == 1}
 
     def inside(self, procs: list[Proc]) -> dict[tuple, tuple]:
         return {p.key: (p.rss, p.disk, self.watts.get(p.key, 0.0), p.used) for p in procs}

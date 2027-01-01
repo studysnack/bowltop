@@ -205,6 +205,8 @@ class Windows(unittest.TestCase):
         one, two = (replace(proc(pid, "python", path="C:/Py/python.exe", ppid=ppid), uid=uid) for pid, ppid in ((20, 1), (21, 20)))
         self.assertEqual(self.src.awake([one], {"/py/python.exe"}), {20})
         self.assertEqual(self.src.awake([one, two], {"/py/python.exe"}), set())       # Two scripts, and it can't be told which
+        shells = [replace(p, name="powershell") for p in (one, replace(two, ppid=1))]
+        self.assertEqual(self.src.awake(shells, {"/py/python.exe"}), set())
         file = self.place / "requests.txt"
         with mock.patch.object(senses, "vigil", return_value=file), mock.patch.object(senses, "asleep", side_effect=[1, 1, 3, 0]), mock.patch.object(senses.subprocess, "Popen") as run:
             one = senses.Vigil()

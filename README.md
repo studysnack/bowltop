@@ -243,7 +243,7 @@ On a Mac both `--line` and `--bar` need the Xcode command line tools the first t
 | Network | ✓ | ✓ (TCP by default, UDP with `--udp`) | ✓ |
 | Sound and microphone | ✓ | △ (verified with virtual devices only) | ✓ |
 | GPU | ✓ | △ (not verified on real hardware) | ✓ |
-| What keeps the computer awake | ✓ | ✓ | △ (`--awake`, not yet tried with admin rights) |
+| What keeps the computer awake | ✓ | ✓ | ✓ (with `--awake`) |
 | Power | ✓ | – (Linux tells only the whole processor, and only to administrators) | ✓ (Windows 11, approximate) |
 | AI status line | ✓ | ✓ | ✓ |
 | Menu bar or tray | ✓ | △ (verified on virtual desktops only) | ✓ |
@@ -258,7 +258,7 @@ On a Mac both `--line` and `--bar` need the Xcode command line tools the first t
 
 On Linux, network use counts TCP only, so video calls, games and some browser traffic (HTTP/3) are missing. To count those too, run `bowltop --udp`. It builds a small helper (needs `gcc`) and shows one `sudo setcap` line for you to run. Only the helper gets that permission, not bowltop. `bowltop --udp off` removes it.
 
-Windows tells only administrators what keeps the computer awake. To see it, run `bowltop --awake` and allow it once. That adds a scheduled task that runs Windows' own `powercfg /requests` and nothing else. bowltop itself gets no rights. `bowltop --awake off` removes the task, so run it before uninstalling.
+Windows tells only administrators what keeps the computer awake. To see it, run `bowltop --awake` and allow it once. That adds a scheduled task that runs Windows' own `powercfg /requests` and nothing else. bowltop itself gets no rights. Windows gives only the program's path, so when several separate scripts run in the same `python.exe`, none of them is marked. `bowltop --awake off` removes the task, so run it before uninstalling.
 
 On Windows the power of a program is a guess, shown as `~40W`. Windows 11 tells how much the whole processor draws, and bowltop splits it by CPU use. It shows up once the load has changed a little, and not at all where the processor doesn't tell, as in a virtual machine.
 
