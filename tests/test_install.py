@@ -24,11 +24,12 @@ class MenuBar(unittest.TestCase):
     source = CODE / "bar" / "bar.swift"
 
     def test_same_things_are_protected(self):
-        from src.procs import DATABASES, PROTECTED_NAMES, PROTECTED_PATHS
+        from src.procs import DATABASES, PROTECTED_NAMES, PROTECTED_PATHS, SHELLS
         text = self.source.read_text(encoding="utf-8")
         names, paths, bases = (re.findall(r'"([^"]+)"', re.search(r"let %s[^=]*= \[(.*?)\]" % what, text)[1]) for what in ("systemNames", "systemPaths", "databases"))
         self.assertEqual((set(names), tuple(paths)), (set(PROTECTED_NAMES), PROTECTED_PATHS))
         self.assertEqual(set(bases), DATABASES)
+        self.assertEqual(set(re.findall(r'"([^"]+)"', re.search(r"shells: Set<String> = \[(.*?)\]", text)[1])), SHELLS)
 
     @unittest.skipUnless(sys.platform == "darwin" and shutil.which("swiftc"), "macOS와 swiftc가 있어야 한다")
     def test_builds_and_knows_this_test(self):
@@ -251,6 +252,29 @@ class StatusLine(unittest.TestCase):
             end(shell)
             shell.stdin.close()
 
+    @unittest.skipUnless(SHELL and not WINDOWS, "셸이 있어야 한다")
+    def test_a_shell_that_becomes_its_command(self):
+        """With exec the same process goes on under another name."""
+        room = Path(self.folder.name) / "exec"
+        (room / "shell-snapshots").mkdir(parents=True)
+        (room / "shell-snapshots" / "x.sh").write_text("")
+        (room / "오래.py").write_text("import time; print(1, flush=True); time.sleep(60)\n")
+        job = subprocess.Popen([SHELL, "-c", f"source {shlex.quote(str(room))}/shell-snapshots/x.sh; echo 0; read line; exec {shlex.join([sys.executable, str(room / '오래.py')])}"],
+                               stdin=subprocess.PIPE, stdout=subprocess.PIPE, start_new_session=True, text=True, env={**os.environ, "PYTHONUTF8": "1"})
+        try:
+            job.stdout.readline()
+            self.draw(pid=os.getpid())
+            job.stdin.write("\n")
+            job.stdin.flush()
+            job.stdout.readline()
+            for _ in range(4):
+                self.assertRegex(self.words(pid=os.getpid())[1], r"^오래\.py")
+                time.sleep(0.1)
+        finally:
+            end(job)
+            job.stdin.close()
+            job.stdout.close()
+
     @unittest.skipUnless(WINDOWS and SHELL, "윈도우에서만")
     def test_git_bash_loses_parents(self):
         """There a shell that turns into another program starts anew without a parent, as in npm run dev. It still belongs to the command, and isn't an orphan."""
@@ -454,6 +478,17 @@ class StatusLine(unittest.TestCase):
             with mock.patch.object(install.Path, "home", return_value=home):
                 self.assertEqual(install.calling("claude", made), "~/AppData/Local/bowltop/bowltop-line.exe")
 
+    def test_the_name_is_never_shortened(self):
+        """Windows would make BOWLTO~1.EXE of it, and then it couldn't be recognized to take it out."""
+        from src import install
+        short = mock.Mock(short=lambda path: "/".join(part.replace(" ", "")[:6].upper() + "~1" if " " in part or len(part) > 12 else part for part in path.replace("\\", "/").split("/")))
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(install, "WINDOWS", True), mock.patch.dict(sys.modules, {"src.windows": short}):
+            made = Path(folder).resolve() / "Hong Gil" / "bowltop" / "bowltop-line.exe"
+            for who in ("qwen", "claude"):
+                said = install.calling(who, made)
+                self.assertTrue(said.endswith("bowltop-line.exe") and " " not in said and install.ours(said + " en"), said)
+        self.assertTrue(install.ours(r"C:\Users\HONGGI~1\AppData\Local\bowltop\BOWLTO~1.EXE en"))             # As it was written before
+
     def test_line_ends_in_settings_stay(self):
         from src import install
         with tempfile.TemporaryDirectory() as home, mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": home}), mock.patch.object(install, "build", return_value=True), mock.patch("builtins.print"):
@@ -481,6 +516,27 @@ class StatusLine(unittest.TestCase):
                     self.assertEqual(install.line("claude", "on"), done)
                 said = json.loads(page.read_text())
                 self.assertEqual((said["n"], "statusLine" in said), (2, False) if done else (1, True))
+
+    def test_settings_written_at_the_last_moment_stay(self):
+        from src import install
+        with tempfile.TemporaryDirectory() as home, mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": home}), mock.patch.object(install, "build", return_value=True), mock.patch("builtins.print"):
+            page, copy = Path(home) / "settings.json", shutil.copymode
+            for how in ("on", "off"):
+                for times, done in ((1, 0), (9, 1)):
+                    page.write_text('{"n": 0}')
+                    if how == "off":
+                        install.line("claude", "on")
+                    left = iter(range(1, times + 1))
+
+                    def meanwhile(*a):
+                        if n := next(left, 0):
+                            page.write_text(json.dumps({**json.loads(page.read_text()), "n": n}))
+                        return copy(*a)
+                    with mock.patch.object(install.shutil, "copymode", meanwhile):
+                        self.assertEqual(install.line("claude", how), done)
+                    said = json.loads(page.read_text())
+                    self.assertEqual((said["n"], "statusLine" in said), (2 if done else 1, (how == "on") != bool(done)), how)
+                    self.assertEqual([p.name for p in Path(home).iterdir()], ["settings.json"])
 
     @unittest.skipIf(WINDOWS, "링크를 만들려면 관리자 권한이 있어야 한다")
     def test_settings(self):

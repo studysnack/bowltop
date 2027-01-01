@@ -118,20 +118,24 @@ def calling(who: str, made: Path) -> str:
             return path
         if home in made.parents and plain(rest := made.relative_to(home).as_posix()):
             return "~/" + rest
-        from .windows import short
-        path = Path(short(str(made))).as_posix()
+        path = shortened(made).as_posix()
         return path if plain(path) else f'"{path}"'             # The disk keeps no short names. At least Git Bash takes it
     path = str(made)                                             # The others use cmd, which takes / for an option
     if not plain(path):
-        from .windows import short
-        path = short(path)
+        path = str(shortened(made))
     return path if plain(path) else f'"{path}"'
 
 
+def shortened(made: Path) -> Path:
+    """The path without spaces. Only the folders are shortened, so that the name still tells what it is."""
+    from .windows import short
+    return Path(short(str(made.parent))) / made.name
+
+
 def ours(command: str) -> bool:
-    """Whether this is what calling wrote: the aquarium alone, maybe with a language. A script of the user's own that only uses it isn't."""
+    """Whether this is what calling wrote: the aquarium alone, maybe with a language. Up to 0.1.8 Windows could shorten its name too. A script of the user's own that only uses it isn't."""
     one = re.fullmatch(r"""((?:'[^']*'|"[^"]*"|[^\s;&|<>'"])+)(?: \w+)?""", command)
-    return bool(one and re.search(r"[/\\]bowltop-line(?:\.exe)?$", re.sub("['\"]", "", one[1])))
+    return bool(one and re.search(r"[/\\](?:bowltop-line(?:\.exe)?|BOWLTO~\d\.EXE)$", re.sub("['\"]", "", one[1])))
 
 
 def line(who: str, how: str, again: bool = True) -> int:
@@ -167,15 +171,6 @@ def line(who: str, how: str, again: bool = True) -> int:
     else:
         if not build(source, made, compiler(), "-O2"):
             return 1
-        try:
-            same = (page.read_bytes() if page.exists() else b"{}") == old
-        except OSError:
-            same = False
-        if again and not same:                                  # Building took a while, and the AI wrote its settings meanwhile. Now there is nothing left to build
-            return line(who, how, False)
-        if not same:                                            # And once more. Rather nothing than losing what it wrote
-            print(tr("Couldn't write to the settings file, so it was left alone: {page}", page=page), file=sys.stderr)
-            return 1
         place["statusLine"] = {"type": "command", "command": calling(who, made) + ("" if LANG == "ko" else f" {LANG}"), **more}
     page = page.resolve()                                   # Even if the settings file is a link to somewhere else, the link stays
     rough = page.with_name(page.name + ".bowltop")
@@ -186,6 +181,11 @@ def line(who: str, how: str, again: bool = True) -> int:
             f.write(json.dumps(settings, ensure_ascii=False, indent=2) + "\n")
         if page.exists():
             shutil.copymode(page, rough)
+        if (page.read_bytes() if page.exists() else b"{}") != old:        # Building took a while, and the AI wrote its settings meanwhile. Now there is nothing left to build
+            if again:
+                rough.unlink()
+                return line(who, how, False)
+            raise OSError                                       # And once more. Rather nothing than losing what it wrote
         rough.replace(page)
     except (OSError, ValueError):                               # Such as settings kept in a read-only folder by Nix, or half a letter in them, which can't be written
         try:

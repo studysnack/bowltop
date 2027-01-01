@@ -259,7 +259,8 @@ static void gather(Fish *a, int root) {
     int line[DEEP] = {root}, n = 1;
     double best = -1, sum = 0;
     bool named = false;                             // By what holds the port. npm and the like only stand above it
-    char said[64];
+    char said[64], *w[1];
+    const bool shell = !words(root, args, sizeof args, w, 1) || is_shell(base(w[0]));       // With exec it has become the command itself
     a->port = 0;                                    // Look again every time, so it doesn't stay a crab after the server stops
     for (int i = 0; i < n; i++) {
         double cpu = spent(line[i]);
@@ -268,9 +269,9 @@ static void gather(Fish *a, int root) {
         title(line[i], said, sizeof said);
         if (port) {
             a->port = port;
-            if (i && *said) { named = true; snprintf(a->name, sizeof a->name, "%s", said); }
+            if ((i || !shell) && *said) { named = true; snprintf(a->name, sizeof a->name, "%s", said); }
         }
-        if (i && !named && *said && cpu + i * 1e-6 >= best) { best = cpu + i * 1e-6; snprintf(a->name, sizeof a->name, "%s", said); }
+        if ((i || !shell) && !named && *said && cpu + i * 1e-6 >= best) { best = cpu + i * 1e-6; snprintf(a->name, sizeof a->name, "%s", said); }
         for (int k = 0; k < count && n < DEEP; k++) if (all[k].parent == line[i] && all[k].pid != line[i]) line[n++] = all[k].pid;
     }
     a->cpu = sum;                                   // Here this is still the total time used so far
@@ -432,6 +433,7 @@ int main(int argc, char **argv) {
         double since = all[i].parent != me || all[i].pid == came ? 0 : command(all[i].pid, all[i].start, me);
         Fish *a = NULL;
         for (int k = 0; k < t.many; k++) if (t.some[k].pid == all[i].pid && t.some[k].start > all[i].start - 1) a = &t.some[k];
+        if (!since && a && all[i].parent == me && words(a->pid, args, sizeof args, w, 64) && !is_shell(base(w[0]))) since = a->start;       // A shell that became its command with exec
         if (!since && (!a || a->quiet || all[i].parent != me)) continue;
         bool fresh = !a;
         if (a) a->quiet = !since;                   // Between two short commands nothing may be running, so once is let pass
