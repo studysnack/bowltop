@@ -513,9 +513,13 @@ class WindowsSource(RealSource):
         self.mood = 0, bool(kernel.GetSystemPowerStatus(ctypes.byref(power)) and power.saver == 1)
 
     def awake(self, procs: list[Proc], paths: set[str]) -> set[int]:
-        """The user's programs at these paths. Of an app with many processes only the topmost, since it can't be told which one it was."""
-        mine = {p.pid: p for p in procs if p.uid == self.uid and p.path[1:2] == ":" and p.path[2:].casefold() in paths}
-        return {pid for pid, p in mine.items() if p.ppid not in mine or mine[p.ppid].path != p.path}
+        """The user's programs at these paths. Of an app with many processes only the topmost, since it can't be told which one it was.
+        python and the like run programs that have nothing to do with each other, so with several of them nobody is named rather than the wrong one."""
+        mine: dict[str, dict[int, Proc]] = {}
+        for p in procs:
+            if p.uid == self.uid and p.path[1:2] == ":" and p.path[2:].casefold() in paths:
+                mine.setdefault(p.path, {})[p.pid] = p
+        return {pid for same in mine.values() for pid, p in same.items() if p.ppid not in same and not (len(same) > 1 and RUNNERS.match(p.name))}
 
     def inside(self, procs: list[Proc]) -> dict[tuple, tuple]:
         return {p.key: (p.rss, p.disk, self.watts.get(p.key, 0.0), p.used) for p in procs}

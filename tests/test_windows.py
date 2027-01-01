@@ -202,6 +202,9 @@ class Windows(unittest.TestCase):
         uid, path = self.src.uid, "C:/Apps/Zen.exe"
         ps = [replace(proc(10, "Zen", path=path), uid=uid), replace(proc(11, "Zen", path=path, ppid=10), uid=uid), replace(proc(12, "Zen", path="C:/Other/Zen.exe"), uid=uid), replace(proc(13, "Zen", path=path), uid=0)]
         self.assertEqual(self.src.awake(ps, {"/apps/zen.exe"}), {10})
+        one, two = (replace(proc(pid, "python", path="C:/Py/python.exe", ppid=ppid), uid=uid) for pid, ppid in ((20, 1), (21, 20)))
+        self.assertEqual(self.src.awake([one], {"/py/python.exe"}), {20})
+        self.assertEqual(self.src.awake([one, two], {"/py/python.exe"}), set())       # Two scripts, and it can't be told which
         file = self.place / "requests.txt"
         with mock.patch.object(senses, "vigil", return_value=file), mock.patch.object(senses, "asleep", side_effect=[1, 1, 3, 0]), mock.patch.object(senses.subprocess, "Popen") as run:
             one = senses.Vigil()
