@@ -266,7 +266,7 @@ class StatusLine(unittest.TestCase):
         (room / "shell-snapshots").mkdir(parents=True)
         (room / "shell-snapshots" / "x.sh").write_text("")
         script = room / "deploy.sh"
-        script.write_text("echo 1\nsleep 60\necho 2\n")
+        script.write_text("echo 1\nwhile :; do :; done\n")          # Busy itself, because of two that do nothing the one below gives the name
         job = subprocess.Popen([SHELL, "-c", f"source {shlex.quote(str(room))}/shell-snapshots/x.sh; echo 0; read line; exec {shlex.join([SHELL, str(script)])}"],
                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, start_new_session=True, text=True)
         try:
