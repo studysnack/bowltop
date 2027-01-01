@@ -91,6 +91,7 @@ struct Look { var apps: [App] = [], cpu = 0.0, used = 0.0, left: [Left] = [] }
 /// A server whose starter is gone. pid is what to close: npm goes on without a port of its own, and the one under it has it.
 struct Left { var pid: Int32, born: UInt64, name: String, port: Int, folder: String, server: Int32, holds: UInt64      // server holds the port, and holds is when it started. It may be a child
     var key: String { "\(pid)/\(born)" }
+    var under: String { "\(server)/\(holds)" }
 }
 
 func run(_ path: String, _ args: [String]) -> (Int32, String) {
@@ -134,8 +135,8 @@ let runners: Set<String> = ["python", "python3", "node", "ruby", "perl", "php", 
 func runs(_ name: String) -> Bool { runners.contains(name.lowercased()) || name.range(of: #"^python[\d.]+$"#, options: .regularExpression) != nil }
 
 /// train.py from "python3 -u tools/train.py --fast". Empty if unknown.
-func script(_ line: Substring, shell: Bool) -> String {
-    let words = line.split(separator: " ").dropFirst().map(String.init)
+func script(_ line: [String], shell: Bool) -> String {
+    let words = Array(line.dropFirst())
     var i = 0
     while i < words.count {
         let word = words[i]
@@ -146,6 +147,22 @@ func script(_ line: Substring, shell: Bool) -> String {
         i += 1
     }
     return ""
+}
+
+/// The command as words, from the kernel. ps puts only spaces between them, so a script in a folder with spaces would lose its name. Empty if it can't be read. The same as argv in mac.py.
+func words(_ pid: Int32) -> [String] {
+    var ask: [Int32] = [CTL_KERN, KERN_PROCARGS2, pid], size = Int(sysconf(Int32(_SC_ARG_MAX)))
+    var said = [UInt8](repeating: 0, count: size)
+    guard sysctl(&ask, 3, &said, &size, nil, 0) == 0, size > 4 else { return [] }
+    let many = Int(said[0]) | Int(said[1]) << 8 | Int(said[2]) << 16
+    guard many > 0, let end = said[4..<size].firstIndex(of: 0) else { return [] }
+    var at = 4 + (end - 4) / 8 * 8 + 8, out: [String] = []      // The zeros after the path only pad to 8 bytes
+    while out.count < many, at < size {
+        let stop = said[at..<size].firstIndex(of: 0) ?? size
+        out.append(String(decoding: said[at..<stop], as: UTF8.self))
+        at = stop + 1
+    }
+    return out
 }
 
 /// The same memory as Activity Monitor (MB). nil for other users' processes, which can't be read.
@@ -199,7 +216,9 @@ final class Meter {
         let paths = Dictionary(new.map { ($0.pid, $0.path) }, uniquingKeysWith: { a, _ in a })
         for line in run("/bin/ps", ["-wwo", "pid=,args=", "-p", new.map { String($0.pid) }.joined(separator: ",")]).1.split(separator: "\n") {
             let f = line.split(separator: " ", maxSplits: 1, omittingEmptySubsequences: true)
-            if f.count == 2, let pid = Int32(f[0]), let path = paths[pid] { scripts[pid] = (path, script(f[1], shell: shells.contains(title(path)))) }
+            guard f.count == 2, let pid = Int32(f[0]), let path = paths[pid] else { continue }
+            let whole = words(pid), line = whole.count > 1 ? whole : f[1].split(separator: " ").map(String.init)        // A single word is often a title the program wrote over itself
+            scripts[pid] = (path, script(line, shell: shells.contains(title(path))))
         }
     }
 
@@ -440,7 +459,7 @@ final class Bar: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func show() {
         tank.light = !look.left.isEmpty
-        asked.formIntersection(look.left.map(\.key))
+        asked.formIntersection(look.left.flatMap { [$0.key, $0.under] })
         slowed = slowed.filter { one in look.apps.contains { $0.born[one.key] == one.value } }
         item.button?.toolTip = look.left.first.map { "\($0.name) :\($0.port) " + (look.left.count > 1 ? String(format: tr("and %d more left behind"), look.left.count - 1) : tr("was left behind")) }
     }
@@ -524,7 +543,7 @@ final class Bar: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// Asks once more before killing, and the first answer is not to.
     func choices(_ one: Left) -> NSMenu {
-        let force = asked.contains(one.key)
+        let force = asked.contains(one.key) && asked.contains(one.under)
         func menu(_ rows: [(String, Selector?)]) -> NSMenu {
             let m = NSMenu()
             m.autoenablesItems = false
@@ -570,9 +589,9 @@ final class Bar: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc func end(_ sender: NSMenuItem) {
         guard let seen = sender.representedObject as? Left else { return }
-        guard let one = look.left.first(where: { $0.key == seen.key && $0.port == seen.port }) else { return measure() }       // A shell may have gone on to start something else since the menu was opened
-        let force = asked.contains(one.key)
-        asked.insert(one.key)
+        guard let one = look.left.first(where: { $0.key == seen.key && $0.port == seen.port && $0.name == seen.name }) else { return measure() }       // A shell may have gone on to start something else since the menu was opened
+        let force = asked.contains(one.key) && asked.contains(one.under)
+        asked.formUnion([one.key, one.under])
         work.async { [self] in
             var server = one
             server.pid = one.server; server.born = one.holds       // The one that was seen, even if its number has gone to another since

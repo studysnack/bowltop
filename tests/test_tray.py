@@ -256,6 +256,56 @@ class Menu(unittest.TestCase):
             self.tray.jobs.get()()
         self.assertEqual(said, [([44], False), ([44, 45], False), ([44, 45], True)])
 
+    def test_one_under_a_shell_that_was_never_asked(self):
+        """The shell was asked before and stayed, but what it runs now is new."""
+        uid = self.source.uid
+        shell, old, new = replace(proc(10, "sh"), orphan=True, uid=uid), *(replace(proc(pid, "node"), ppid=10, ports=(3000,), uid=uid) for pid in (11, 12))
+        self.source.kill_all = lambda procs, force=False: {p.key: None for p in procs}
+        for server, text in ((old, tr("Kill")), (old, tr("Force kill")), (new, tr("Kill"))):
+            self.source.procs = [shell, server]
+            self.tray.measure()
+            ask = self.find("node :3000").kids[-1]
+            self.assertEqual(ask.text, text, server.pid)
+            self.tray.do(ask.kids[-1].key)
+            self.tray.jobs.get()()
+
+    def test_another_kind_of_server_on_the_same_port(self):
+        uid = self.source.uid
+        shell, node, other = replace(proc(10, "sh"), orphan=True, uid=uid), *(replace(proc(pid, name), ppid=10, ports=(3000,), uid=uid) for pid, name in ((11, "node"), (12, "python3")))
+        self.source.procs, said = [shell, node], []
+        self.source.kill_all = lambda procs, force=False: said.append(procs) or {p.key: None for p in procs}
+        self.tray.measure()
+        key = self.find("node :3000").kids[-1].kids[-1].key
+        self.source.procs = [shell, other]
+        self.tray.measure()
+        with mock.patch.object(tray, "notify"):
+            self.tray.do(key)
+            self.tray.jobs.get()()
+        self.assertEqual(said, [])
+
+    def test_one_that_turned_into_a_database_is_left_alone(self):
+        uid = self.source.uid
+        npm, node = replace(proc(10, "npm"), orphan=True, uid=uid), replace(proc(11, "sh"), ppid=10, ports=(5173,), uid=uid)
+        self.source.procs, said = [npm, node], []
+        self.tray.measure()
+        self.source.kill_all = lambda procs, force=False: said.append([p.pid for p in procs]) or {p.key: None for p in procs}
+        self.tray.act("kill", [npm.key])
+        self.source.procs = [replace(node, name="postgres", app="postgres", path="postgres", ppid=1, orphan=True)]
+        self.tray.measure()
+        with mock.patch.object(tray.time, "monotonic", return_value=tray.time.monotonic() + 2):
+            self.tray.measure()
+        self.assertEqual((said, self.tray.under), ([[10]], {}))
+
+    def test_slowed_along_and_left_right_before_leaving(self):
+        uid = self.source.uid
+        self.source.procs = [replace(proc(10, "launcher"), uid=uid), replace(proc(11, "worker"), ppid=10, uid=uid)]
+        self.tray.measure()
+        self.tray.act("slow", [(10, 1000.0)])
+        self.tray.measure()
+        self.source.procs = [replace(p, ppid=1) for p in self.source.procs if p.pid == 11]
+        self.tray.close()
+        self.assertEqual([p.slow for p in self.source.procs], [False])
+
     def test_slowed_right_before_leaving_is_put_back(self):
         self.tray.start()
         self.tray.do(("slow", next(p for p in self.source.procs if p.name == "Game").key))

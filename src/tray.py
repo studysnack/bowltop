@@ -17,7 +17,7 @@ from . import VERSION
 from .draw import fit, width
 from .lang import LANG, WINDOWS, tr
 from .only import tidy
-from .procs import Proc, clean, descendants
+from .procs import Proc, clean, descendants, unslow
 from .term import notify
 from .why import reasons
 from .world import ago, size
@@ -238,6 +238,8 @@ class Tray:
                 del self.under[key]
             elif key not in here and now - when > 1.5:           # It may be on its way out already
                 del self.under[key]
+                if here[server.key].database:                   # It has turned into one since
+                    continue
                 self.asked |= {k for k, problem in self.source.kill_all([server], force).items() if not problem}
 
     def tip(self) -> str:
@@ -262,8 +264,8 @@ class Tray:
             for root, server in self.left[:6]:
                 place, now = self.places.get(server.key, ""), time.time()
                 facts = [Row(brief(place))] * bool(place not in ("", "/")) + [Row(tr("Running for {time}", time=ago(now - root.start)))]
-                facts += [Row(tr("Asked to quit, but it's still running"))] * (root.key in self.asked)
-                out.append(Row(named(server), kids=[*facts, Row(), *[Row(tr("Open in the browser"), ("browse", server.ports[0]))] * (not server.database)] + self.closing([root], server.ports[0]), mark=(root.key, server.ports[0])))
+                facts += [Row(tr("Asked to quit, but it's still running"))] * ({root.key, server.key} <= self.asked)
+                out.append(Row(named(server), kids=[*facts, Row(), *[Row(tr("Open in the browser"), ("browse", server.ports[0]))] * (not server.database)] + self.closing([root], server), mark=(root.key, server.ports[0])))
         out.append(Row())
         for g in groups(sample.procs)[:6]:
             tops = g.tops
@@ -282,12 +284,12 @@ class Tray:
             return []
         return [Row(tr("Slow down"), ("slow", *(p.key for p in procs)))]
 
-    def closing(self, procs: list[Proc], port: int = 0) -> list[Row]:
-        """Asks once more before killing, and the first answer is not to. port is the one a server left behind is listed under."""
+    def closing(self, procs: list[Proc], server: Proc | None = None) -> list[Row]:
+        """Asks once more before killing, and the first answer is not to. server is what the row of something left behind is about."""
         keys = tuple(p.key for p in procs)
-        force = all(k in self.asked for k in keys)              # One opened since then hasn't been asked yet
+        force = all(k in self.asked for k in (*keys, server.key if server else keys[0]))              # One opened since then hasn't been asked yet
         how = "force" if force else "kill"
-        return [Row(tr("Force kill") if force else tr("Kill"), kids=[Row(tr("Unsaved work may be lost")), Row(tr("Don't kill"), ("no",)), Row(tr("Kill it"), ("left", how, port, *keys) if port else (how, *keys))])]
+        return [Row(tr("Force kill") if force else tr("Kill"), kids=[Row(tr("Unsaved work may be lost")), Row(tr("Don't kill"), ("no",)), Row(tr("Kill it"), ("left", how, named(server), *keys) if server else (how, *keys))])]
 
     def do(self, key: tuple) -> None:
         """What a click on a row does. Leaving is up to the system's part."""
@@ -302,14 +304,15 @@ class Tray:
         elif what == "left":
             self.jobs.put(lambda: self.act(keys[0], keys[2:], keys[1]))
 
-    def act(self, what: str, keys: list, port: int = 0) -> None:
+    def act(self, what: str, keys: list, name: str = "") -> None:
         procs = [p for p in (self.sample.procs if self.sample else ()) if p.key in keys]
-        if port:                                                 # A shell may have gone on to start something else since the menu was opened
-            procs = [p for p in procs if any(root.key == p.key and port in server.ports for root, server in self.left)]
+        if name:                                                 # A shell may have gone on to start something else since the menu was opened
+            procs = [p for p in procs if any(root.key == p.key and named(server) == name for root, server in self.left)]
         if what in ("kill", "force"):
             self.hurry = time.monotonic() + 12
             told = self.source.kill_all(procs, what == "force") if procs else {}
             self.asked |= {k for k, problem in told.items() if not problem}
+            self.asked |= {server.key for root, server in self.left if root.key in self.asked and root.key in told}
             self.under.update({root.key: (server, what == "force", time.monotonic()) for root, server in self.left if root.key != server.key and root.key in told and not told[root.key]})
         else:
             told = {p.key: self.source.slow(p, what == "slow") for p in procs}
@@ -333,8 +336,7 @@ class Tray:
         if self.worker.is_alive():                               # It may be slowing something down right now
             self.jobs.put(None)
             self.worker.join(3)
-        for p in list(self.slowed.values()):
-            self.source.slow(p, False)
+        unslow(self.source, list(self.slowed.values()), self.brood, self.sample.procs if self.sample else [])
         self.source.close()
 
 
