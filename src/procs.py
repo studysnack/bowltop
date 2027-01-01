@@ -409,9 +409,16 @@ def kept(name: str) -> Path:
 TASK = "bowltop awake"                                          # The task that --awake adds on Windows
 
 
+@lru_cache(maxsize=None)
 def vigil() -> Path:
-    """Where that task writes what it was told. In Program Files, where only an administrator can write."""
-    return Path(os.environ.get("ProgramFiles") or "C:/Program Files") / TASK / "requests.txt"
+    """Where that task writes what it was told. In Program Files, where only an administrator can write. Windows is asked where that is, because anyone can change the environment."""
+    place = "C:/Program Files"
+    if WINDOWS:
+        import ctypes
+        said = ctypes.create_unicode_buffer(260)
+        if ctypes.WinDLL("shell32").SHGetFolderPathW(None, 0x26, None, 0, said) == 0 and said.value:
+            place = said.value
+    return Path(place) / TASK / "requests.txt"
 
 
 class RealSource:
@@ -419,6 +426,7 @@ class RealSource:
 
     uid = 0
     guessed = False            # Whether the power of each program is only a guess
+    faint = 0.05               # Less power than this (W) isn't worth telling
 
     def __new__(cls):
         if cls is RealSource:
@@ -712,7 +720,7 @@ def unslow(source, slowed: list[Proc], brood: dict, procs: list[Proc]) -> list[P
 
 class DemoSource:
     """Fake processes. Catching them does nothing."""
-    guessed = False
+    guessed, faint = False, RealSource.faint
 
     APPS = [("Browser", 1400, 14, 6), ("Editor", 620, 5, 3), ("Chat", 420, 4, 4), ("Music", 260, 2, 4),
             ("node", 310, 3, 60), ("python3", 900, 1, 130), ("Terminal", 120, 1, 5), ("Notes", 90, 1, 0),

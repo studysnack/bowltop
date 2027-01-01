@@ -84,6 +84,17 @@ class Why(unittest.TestCase):
         app.receive(app.source.sample())
         self.assertIn("W로 줄었어요", app.message)
 
+    def test_power_that_is_gone_was_not_saved(self):
+        """On Windows there are moments when nobody's power can be told. That isn't 0W."""
+        app = App(DemoSource(), 110, 34, demo=True)
+        for _ in range(3):
+            app.receive(app.source.sample())
+        app.show(next(p for p in app.everyone() if p.title == "train.py"))
+        app.key("s")
+        app.easing, app.message = (*app.easing[:3], app.easing[3] - 9), ""
+        sample = app.source.sample()
+        app.receive(replace(sample, procs=[replace(p, watts=0.0) for p in sample.procs]))
+        self.assertNotIn("줄었어요", app.message)
 
     def test_never_more_than_all_of_the_cpu(self):
         """Processes are timed one after another, so the sum may come out above it."""
@@ -179,11 +190,21 @@ class Insides(unittest.TestCase):
             said = bill(60.0 if i % 2 else 30.0, {"a": [0.1, 0.1, 3.0, 3.0][i % 4]})
         self.assertEqual(said, {})
 
+    def test_power_of_a_long_job(self):
+        """Nothing new is learned while the load stays the same, and what was learned before still holds. What is given out is never more than what is drawn."""
+        bill = senses.Bill()
+        for load in (0.1, 2.0, 4.0, 1.0, 3.0, 0.2, 4.0):
+            bill(40 + 14 * load, {"a": load})
+        for _ in range(senses.Bill.MOST + 20):
+            said = bill(96.0, {"a": 3.0, "b": 1.0})
+        self.assertAlmostEqual(said["a"], 42, delta=1)
+        self.assertLessEqual(sum(bill(12.0, {"a": 4.0}).values()), 12.0)       # Unplugged, the same work draws much less
+
     def test_a_guess_looks_like_one(self):
         app = App(DemoSource(), 110, 34, demo=True)
         self.assertEqual([app.power(w) for w in (4.13, 41.0)], ["4.1W", "41.0W"])
         app.source.guessed = True
-        self.assertEqual([app.power(w) for w in (0.62, 4.13, 9.7, 41.3)], ["약 0.6W", "약 4W", "약 10W", "약 41W"])
+        self.assertEqual([app.power(w) for w in (0.00005, 0.62, 0.97, 4.13, 9.7, 41.3)], ["약 0.0W", "약 0.6W", "약 1W", "약 4W", "약 10W", "약 41W"])
         for _ in range(3):
             app.receive(app.source.sample())
         app.show(max(app.everyone(), key=lambda p: p.watts))
@@ -199,11 +220,12 @@ class Insides(unittest.TestCase):
     def test_the_folder_tells_that_all_of_it_worked(self):
         """Made last and removed last, so a step that fails halfway can be tried again."""
         from src import install
-        on, off = install.allowing("X", "S-1-5-21-1"), install.forbidding("X")
+        on, off = install.allowing(), install.forbidding()
         self.assertLess(on.index("SetSecurityDescriptor"), on.index("New-Item"))
-        self.assertLess(on.index("New-Item"), on.index("Start-ScheduledTask"))
         self.assertLess(off.index("Unregister-ScheduledTask"), off.index("Remove-Item"))
-        self.assertTrue(on.startswith("$ErrorActionPreference = 'Stop'") and off.startswith("$ErrorActionPreference = 'Stop'"))
+        for script in (on, off):
+            self.assertTrue(script.startswith("$ErrorActionPreference = 'Stop'"))
+            self.assertNotRegex(script, r"(?i)\$env:(?!PSModulePath = )|%")       # Any program of the user can change the environment, so nothing in it is believed
 
     @unittest.skipIf(sys.platform == "win32", "윈도우가 아닌 곳")
     def test_only_windows_needs_to_be_asked(self):

@@ -208,6 +208,8 @@ class Windows(unittest.TestCase):
         self.assertEqual(self.src.awake([one, two], {"/py/python.exe"}), set())       # Two scripts, and it can't be told which
         shells = [replace(p, name="powershell") for p in (one, replace(two, ppid=1))]
         self.assertEqual(self.src.awake(shells, {"/py/python.exe"}), set())
+        drives = [replace(proc(pid, "Zen", path=f"{drive}:/Apps/Zen.exe"), uid=uid) for pid, drive in ((30, "C"), (31, "D"))]
+        self.assertEqual(self.src.awake(drives, {"/apps/zen.exe"}), set())      # The answer doesn't tell the drive
         file = self.place / "requests.txt"
         with mock.patch.object(senses, "vigil", return_value=file), mock.patch.object(senses, "asleep", side_effect=[1, 1, 3, 0]), mock.patch.object(senses.subprocess, "Popen") as run:
             one = senses.Vigil()
@@ -217,6 +219,25 @@ class Windows(unittest.TestCase):
             self.assertEqual((one.read(), run.call_count), ({"/apps/zen.exe"}, 1))
             self.assertEqual((one.read(), run.call_count), ({"/apps/zen.exe"}, 2))       # Something more is prevented now, so it asks again
             self.assertEqual(one.read(), set())
+
+    def test_an_old_answer_is_about_somebody_else(self):
+        from src import senses
+        file = self.place / "requests.txt"
+        file.write_bytes(b"SYSTEM:\r\n[PROCESS] \\Device\\HarddiskVolume3\\Apps\\Zen.exe\r\n")
+        os.utime(file, (time.time() - 5,) * 2)
+        with mock.patch.object(senses, "vigil", return_value=file), mock.patch.object(senses, "asleep", side_effect=[1, 3, 3]), mock.patch.object(senses.subprocess, "Popen") as run:
+            one, run.return_value.poll.return_value = senses.Vigil(), None
+            self.assertEqual((one.read(), one.read(), run.call_count), (set(), set(), 1))
+            run.return_value.poll.return_value = 0
+            one.read()
+            self.assertEqual(run.call_count, 2)                  # It changed while the first one was still running, so it is asked again
+
+    def test_where_windows_is_does_not_come_from_the_environment(self):
+        from src import senses
+        procs.vigil.cache_clear()
+        with mock.patch.dict(os.environ, {"ProgramFiles": "C:\\evil", "SystemRoot": "C:\\evil"}):
+            self.assertNotIn("evil", str(procs.vigil()) + senses.system("schtasks.exe"))
+        self.assertTrue(os.path.isfile(senses.system("schtasks.exe")))
 
     def test_nothing_is_asked_unless_allowed(self):
         from src import senses

@@ -235,25 +235,27 @@ def udp(how: str) -> int:
     return 0
 
 
-def allowing(folder: str, sid: str) -> str:
+SAFE = ("$ErrorActionPreference = 'Stop'", "$env:PSModulePath = $PSHOME + '\\Modules'", "$s = [Environment]::SystemDirectory",
+        f"$f = [Environment]::GetFolderPath('ProgramFiles') + '\\{TASK}'")        # Nothing from the environment or from us is believed there, because any program of the user could have changed it
+
+
+def allowing() -> str:
     """What is run with admin rights to turn --awake on. The task belongs to the system and runs Windows' own powercfg and nothing of ours, and its folder is one only administrators can write to.
-    So nobody gains anything by changing what the user can change. The user may only start it."""
-    ask = f'/d /c ""%SystemRoot%\\System32\\powercfg.exe" /requests > "{folder}\\new.txt" & move /y "{folder}\\new.txt" "{folder}\\requests.txt""'        # In one go, so half an answer is never read
-    return "; ".join(("$ErrorActionPreference = 'Stop'",
-                      f"$a = New-ScheduledTaskAction -Execute ($env:SystemRoot + '\\System32\\cmd.exe') -Argument '{ask}'",
+    So nobody gains anything by changing what the user can change. Users may only start it."""
+    ask = """'/d /c ""' + $s + '\\powercfg.exe" /requests > "' + $f + '\\new.txt" & move /y "' + $f + '\\new.txt" "' + $f + '\\requests.txt""'"""        # In one go, so half an answer is never read
+    return "; ".join((*SAFE, f"$a = New-ScheduledTaskAction -Execute ($s + '\\cmd.exe') -Argument ({ask})",
                       "$p = New-ScheduledTaskPrincipal -UserId 'S-1-5-18' -RunLevel Highest",
-                      "$s = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 1)",
-                      f"Register-ScheduledTask -TaskName '{TASK}' -Action $a -Principal $p -Settings $s -Force | Out-Null",
+                      "$o = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 1)",
+                      f"Register-ScheduledTask -TaskName '{TASK}' -Action $a -Principal $p -Settings $o -Force | Out-Null",
                       "$t = New-Object -ComObject Schedule.Service", "$t.Connect()",
-                      f"$t.GetFolder('\\').GetTask('{TASK}').SetSecurityDescriptor('O:BAG:SYD:P(A;;FA;;;BA)(A;;FA;;;SY)(A;;GRGX;;;{sid})', 0)",
-                      f"New-Item -ItemType Directory -Force -Path '{folder}' | Out-Null",       # Last, because it tells that all of the above worked
-                      f"Start-ScheduledTask -TaskName '{TASK}'"))
+                      f"$t.GetFolder('\\').GetTask('{TASK}').SetSecurityDescriptor('O:BAG:SYD:P(A;;FA;;;BA)(A;;FA;;;SY)(A;;GRGX;;;BU)', 0)",
+                      "New-Item -ItemType Directory -Force -Path $f | Out-Null"))       # Last, because it tells that all of the above worked
 
 
-def forbidding(folder: str) -> str:
-    """And off again."""
-    return (f"$ErrorActionPreference = 'Stop'; if (Get-ScheduledTask | Where-Object TaskName -eq '{TASK}') {{ Unregister-ScheduledTask -TaskName '{TASK}' -Confirm:$false }}; "
-            f"Remove-Item -Recurse -Force -Path '{folder}'")        # Only once the task is gone
+def forbidding() -> str:
+    """And off again. The folder goes only once the task is gone."""
+    return "; ".join((*SAFE, f"if (Get-ScheduledTask | Where-Object TaskName -eq '{TASK}') {{ Unregister-ScheduledTask -TaskName '{TASK}' -Confirm:$false }}",
+                      "Remove-Item -Recurse -Force -LiteralPath $f"))
 
 
 def awake(how: str) -> int:
@@ -261,14 +263,14 @@ def awake(how: str) -> int:
     if not WINDOWS:
         print(tr("Only Windows needs this. Here it is already shown"), file=sys.stderr)
         return 1
-    from .windows import elevate, me
+    from .windows import elevate
     file = vigil()
     if (how == "off") == (not file.parent.is_dir()):
         print(tr("It's already off") if how == "off" else tr("It's already on. To turn it off: --awake off"))
         return 0
     print(tr("Windows will ask for admin rights to take out what --awake added") if how == "off" else
           tr("Windows will ask for admin rights once. They go to a task that runs 'powercfg /requests' and nothing else, not to bowltop"), flush=True)
-    done = elevate(forbidding(str(file.parent)) if how == "off" else allowing(str(file.parent), me()))
+    done = elevate(forbidding() if how == "off" else allowing())
     if done is None:
         print(tr("It wasn't allowed, so nothing has changed"), file=sys.stderr)
         return 1

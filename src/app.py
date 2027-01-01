@@ -423,7 +423,7 @@ class App:
         if self.easing and now - self.easing[3] > 5:             # How much was saved. It takes a couple of samples to know
             name, keys, before, _ = self.easing
             after, self.easing = sum(p.watts for p in sample.procs if p.key in keys), None
-            if before >= 0.5 and after < before * 0.7 and keys & here.keys():
+            if before >= 0.5 and after < before * 0.7 and keys & here.keys() and any(p.watts for p in sample.procs):        # None at all means that it couldn't be told just now
                 self.say(tr("{name}: power went down from {before} to {after}", name=name, before=self.power(before), after=self.power(after)), 8)
         self.iced = {k: p for k, p in self.iced.items() if k in still or now - p[1] < 5}
         for key, when in list(self.thawed.items()):
@@ -514,7 +514,7 @@ class App:
 
     def power(self, much: float, unit: str = "W", digits: int = 1) -> str:
         """As in 4.1W. Where it is only a guess, it says so and leaves out what nobody can know."""
-        return tr("~{much}", much=f"{much:.0f}{unit}" if much >= 9.5 else f"{much:.1g}{unit}") if self.source.guessed else f"{much:.{digits}f}{unit}"
+        return tr("~{much}", much=f"{much:.{int(much < 0.95)}f}{unit}") if self.source.guessed else f"{much:.{digits}f}{unit}"
 
     def record(self, run: Run) -> str:
         """2m 13s · peak CPU 640% · 3.1GB · 14 fish · 41s faster than the last"""
@@ -1418,7 +1418,7 @@ class App:
                 (traffic(p.net), sum(p.net)) if p.online and says(q, "internet", "network") else
                 (digging(p.disk), sum(p.disk)) if max(p.disk) >= 5e5 and says(q, "disk") else
                 (f"{p.gpu:.0f}%", p.gpu) if p.gpu >= 3 and says(q, "gpu", "graphics") else
-                (self.power(p.watts, digits=2), p.watts) if p.watts >= 0.02 and says(q, "power", "battery") else
+                (self.power(p.watts, digits=2), p.watts) if p.watts >= self.source.faint * 0.4 and says(q, "power", "battery") else
                 (f"+{size(gain)}", gain) if gain and says(q, "memory") else
                 (lasting(toil), toil) if toil and q in also("busy", "sweat") else ("", 0.0))
 
@@ -1604,7 +1604,7 @@ class App:
                 keys.remove(("x", tr("kill")))
         if c:
             p = c.proc
-            facts = [size(p.mb), f"CPU {p.cpu:.0f}%" + (" " + self.power(p.watts) if p.watts >= (0.5 if self.source.guessed else 0.05) else "") + (f" {lasting(self.world.toiled[p.key])}" if p.key in self.world.toiled else ""), ago(time.time() - p.start), f"PID {p.pid}"]
+            facts = [size(p.mb), f"CPU {p.cpu:.0f}%" + (" " + self.power(p.watts) if p.watts >= self.source.faint else "") + (f" {lasting(self.world.toiled[p.key])}" if p.key in self.world.toiled else ""), ago(time.time() - p.start), f"PID {p.pid}"]
             state = self.state(c)
             if state:
                 facts.insert(0, state)
@@ -1709,7 +1709,7 @@ class App:
             text = fit(name, wide - width(many)) + many
             left = sum(p.key in here for p in ps)
             power = sum(p.watts for p in ps)
-            lines.append([("  " + text + " " * (wide - width(text) + 2), INK), (f"CPU {load:>4.0f}%", heat(load)), (f"  {size(sum(p.mb for p in ps)):>7}", GRAY), ((f"{'':{max(1, 8 - width(said))}}{said}" if (said := self.power(power) if power >= 0.05 else "") else " " * 8) * drained, GRAY),
+            lines.append([("  " + text + " " * (wide - width(text) + 2), INK), (f"CPU {load:>4.0f}%", heat(load)), (f"  {size(sum(p.mb for p in ps)):>7}", GRAY), ((f"{'':{max(1, 8 - width(said))}}{said}" if (said := self.power(power) if power >= self.source.faint else "") else " " * 8) * drained, GRAY),
                           ("" if left else gone, FAINT)])
         if len(lines) == 1:
             lines.append([(tr("  It was quiet then") if self.past.inside(then.procs) else tr("  It wasn't running then"), GRAY)])

@@ -13,7 +13,7 @@ from dataclasses import replace
 
 from .lang import tr
 from .procs import AWAKE, MIC, RUNNERS, SHELLS, SOUND, Pace, Proc, RealSource, clean
-from .senses import Bill, Chip, Ears, Meter, Vigil
+from .senses import Bill, Chip, Ears, Meter, Vigil, system
 
 kernel, nt, user = (ctypes.WinDLL(name, use_last_error=True) for name in ("kernel32", "ntdll", "user32"))
 advapi, iphlp = ctypes.WinDLL("advapi32", use_last_error=True), ctypes.WinDLL("iphlpapi")
@@ -28,7 +28,7 @@ for call, back, takes in (
         (kernel.ReadProcessMemory, w.BOOL, (w.HANDLE, PTR, PTR, SIZE, PTR)), (kernel.GlobalMemoryStatusEx, w.BOOL, (PTR,)), (kernel.GetSystemPowerStatus, w.BOOL, (PTR,)),
         (nt.NtQuerySystemInformation, ctypes.c_long, (w.ULONG, PTR, w.ULONG, PTR)), (nt.NtQueryInformationProcess, ctypes.c_long, (w.HANDLE, w.ULONG, PTR, w.ULONG, PTR)),
         (nt.NtSuspendProcess, ctypes.c_long, (w.HANDLE,)), (nt.NtResumeProcess, ctypes.c_long, (w.HANDLE,)),
-        (advapi.OpenProcessToken, w.BOOL, (w.HANDLE, w.DWORD, PTR)), (advapi.GetTokenInformation, w.BOOL, (w.HANDLE, w.DWORD, PTR, w.DWORD, PTR)), (advapi.GetLengthSid, w.DWORD, (PTR,)), (advapi.ConvertSidToStringSidW, w.BOOL, (PTR, PTR)), (kernel.LocalFree, PTR, (PTR,)), (kernel.GetExitCodeProcess, w.BOOL, (w.HANDLE, PTR)),
+        (advapi.OpenProcessToken, w.BOOL, (w.HANDLE, w.DWORD, PTR)), (advapi.GetTokenInformation, w.BOOL, (w.HANDLE, w.DWORD, PTR, w.DWORD, PTR)), (advapi.GetLengthSid, w.DWORD, (PTR,)), (kernel.GetExitCodeProcess, w.BOOL, (w.HANDLE, PTR)),
         (iphlp.GetExtendedTcpTable, w.DWORD, (PTR, PTR, w.BOOL, w.ULONG, w.ULONG, w.ULONG)),
         (user.IsWindowVisible, w.BOOL, (w.HWND,)), (user.GetWindowThreadProcessId, w.DWORD, (w.HWND, PTR)), (user.PostMessageW, w.BOOL, (w.HWND, w.UINT, w.WPARAM, w.LPARAM)),
         (user.CreateWindowExW, w.HWND, (w.DWORD, w.LPCWSTR, w.LPCWSTR, w.DWORD, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, w.HWND, PTR, PTR, PTR)), (user.DestroyWindow, w.BOOL, (w.HWND,)),
@@ -149,16 +149,6 @@ def owner_of(handle: int) -> bytes:
         kernel.CloseHandle(token)
 
 
-def me() -> str:
-    """Who the user is, as in S-1-5-21-…"""
-    sid, text = ctypes.create_string_buffer(owner_of(kernel.GetCurrentProcess())), w.LPWSTR()
-    check(advapi.ConvertSidToStringSidW(sid, ctypes.byref(text)))
-    try:
-        return text.value or ""
-    finally:
-        kernel.LocalFree(ctypes.cast(text, PTR))
-
-
 class Launch(ctypes.Structure):
     """SHELLEXECUTEINFOW"""
     _fields_ = [("size", w.DWORD), ("mask", w.ULONG), ("owner", PTR), ("verb", w.LPCWSTR), ("file", w.LPCWSTR), ("words", w.LPCWSTR), ("folder", w.LPCWSTR), ("show", ctypes.c_int), ("made", PTR),
@@ -169,7 +159,7 @@ def elevate(script: str) -> int | None:
     """Runs this in PowerShell after Windows has asked for admin rights. Gives its exit code, or None if the user said no."""
     call = ctypes.WinDLL("shell32", use_last_error=True).ShellExecuteExW
     call.argtypes, call.restype = (PTR,), w.BOOL
-    asked = Launch(size=ctypes.sizeof(Launch), mask=0x40, verb="runas", file=os.environ.get("SystemRoot", r"C:\Windows") + r"\System32\WindowsPowerShell\v1.0\powershell.exe",
+    asked = Launch(size=ctypes.sizeof(Launch), mask=0x40, verb="runas", file=system(r"WindowsPowerShell\v1.0\powershell.exe"),
                    words=subprocess.list2cmdline(["-NoProfile", "-NonInteractive", "-Command", script]), show=0)
     if not call(ctypes.byref(asked)) or not asked.job:
         return None
@@ -364,7 +354,7 @@ class Pipe(io.RawIOBase):
 
 
 class WindowsSource(RealSource):
-    guessed = True
+    guessed, faint = True, 0.5
     uid = 1000                 # Windows has no numeric users, so the user's own count as 1000 and others as 0
 
     def __init__(self) -> None:
@@ -518,7 +508,7 @@ class WindowsSource(RealSource):
         mine: dict[str, dict[int, Proc]] = {}
         for p in procs:
             if p.uid == self.uid and p.path[1:2] == ":" and p.path[2:].casefold() in paths:
-                mine.setdefault(p.path, {})[p.pid] = p
+                mine.setdefault(p.path[2:].casefold(), {})[p.pid] = p       # Two drives may hold the same path, and the answer doesn't say which
         tops = ([p for p in same.values() if p.ppid not in same or len(same) > 1 and (RUNNERS.match(p.name) or p.name.lower() in SHELLS)] for same in mine.values())
         return {top[0].pid for top in tops if len(top) == 1}
 

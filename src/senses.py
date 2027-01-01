@@ -113,6 +113,7 @@ class Bill:
 
     def __init__(self) -> None:
         self.past: list[tuple[float, float]] = []              # (CPU use of everyone in cores, W)
+        self.known = 0.0, 0.0
 
     def __call__(self, drawn: float, loads: dict) -> dict:
         """{who: W} from {who: cores in use}."""
@@ -120,25 +121,32 @@ class Bill:
         if drawn <= 0:
             return {}
         self.past = [*self.past, (load, drawn)][-self.MOST:]
-        each, rest = self.line()
+        each, rest = self.known = self.line() or self.known    # A long job keeps the load steady, and what was learned before still holds
         if not each or not load:
             return {}
-        known = each * load                                    # What such a load draws on average, and then what was really drawn now, unless that is far off
-        whole = max(known * 0.6, min(known * 1.6, drawn - rest))
+        usual = each * load                                    # What such a load draws on average, and then what was really drawn now, unless that is far off. Never more than all of it: on battery the same load draws much less
+        whole = min(drawn, max(usual * 0.6, min(usual * 1.6, drawn - rest)))
         return {who: whole * much / load for who, much in loads.items()}
 
-    def line(self) -> tuple[float, float]:
-        """(W for each core in use, W at rest). (0, 0) while that can't be told."""
+    def line(self) -> tuple[float, float] | None:
+        """(W for each core in use, W at rest). None while that can't be told."""
         many = len(self.past)
         if many < self.FEWEST:
-            return 0.0, 0.0
+            return None
         x, y = (sum(at[i] for at in self.past) / many for i in (0, 1))
         wide = sum((a - x) ** 2 for a, _ in self.past)
         both, tall = sum((a - x) * (b - y) for a, b in self.past), sum((b - y) ** 2 for _, b in self.past)
         if wide / many < 0.15 ** 2 or both <= 0 or both * both < 0.3 * wide * tall:        # It hardly changed, or not along with the load
-            return 0.0, 0.0
+            return None
         each = min(both / wide, y / x)                         # At rest it can't draw less than nothing
         return each, y - each * x
+
+
+def system(name: str) -> str:
+    """A program of Windows itself. By its name alone, one of the same name in the current folder would run."""
+    said = ctypes.create_unicode_buffer(260)
+    ctypes.WinDLL("kernel32").GetSystemDirectoryW(said, 260)
+    return said.value + "\\" + name
 
 
 def asleep() -> int:
@@ -160,19 +168,22 @@ class Vigil:
     def __init__(self) -> None:
         self.file = vigil()
         self.asked, self.state, self.job = float("-inf"), 0, None
+        self.since = 0.0                                       # An answer from before this is about somebody who has let go since
         if not self.file.parent.is_dir():
             raise OSError("not turned on")
 
     def read(self) -> set[str]:
         state, now = asleep(), time.monotonic()
-        if state and (state != self.state or now - self.asked > self.AGAIN) and (self.job is None or self.job.poll() is not None):
-            self.asked = now
-            self.job = subprocess.Popen(["schtasks", "/run", "/tn", TASK], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=0x08000000)       # No window
-        self.state = state
+        if state and not self.state:
+            self.since = time.time() - 0.1
         if not state:
+            self.state = 0
             return set()
+        if (state != self.state or now - self.asked > self.AGAIN) and (self.job is None or self.job.poll() is not None):
+            self.asked, self.state = now, state
+            self.job = subprocess.Popen([system("schtasks.exe"), "/run", "/tn", TASK], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=0x08000000)       # No window
         try:
-            if time.time() - self.file.stat().st_mtime > self.AGAIN * 2 + 10:
+            if self.file.stat().st_mtime < max(self.since, time.time() - self.AGAIN * 2 - 10):
                 return set()
             with open(self.file, "rb") as f:
                 return askers(f.read(1 << 18).decode("oem" if os.name == "nt" else "utf-8", "replace"))
