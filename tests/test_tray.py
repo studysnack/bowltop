@@ -181,6 +181,35 @@ class Menu(unittest.TestCase):
         self.assertFalse(next(p for p in self.source.procs if p.name == "Game").slow)
         self.assertTrue(self.source.closed)
 
+    def test_what_was_slowed_along_is_put_back_too(self):
+        """It stays slow after the one above it has ended."""
+        top, kid = replace(proc(10, "launcher"), uid=self.source.uid), replace(proc(11, "worker"), ppid=10, uid=self.source.uid)
+        self.source.procs = [top, kid]
+        self.tray.measure()
+        self.tray.act("slow", [top.key])
+        self.tray.measure()
+        self.source.procs = [replace(p, ppid=1) for p in self.source.procs if p.pid == 11]
+        self.tray.measure()
+        row = next(row for row in self.tray.rows() if row.text.startswith("worker"))
+        self.assertEqual(row.kids[0].text, tr("Back to full speed"))
+        self.tray.close()
+        self.assertFalse(self.source.procs[0].slow)
+
+    def test_one_opened_again_is_asked_first(self):
+        """The one that wouldn't quit is still there, but the new one of the same name was never asked."""
+        old, new = (replace(proc(pid, "Game"), uid=self.source.uid) for pid in (44, 45))
+        self.source.procs, said = [old], []
+        self.source.kill_all = lambda procs, force=False: said.append(([p.pid for p in procs], force)) or {p.key: None for p in procs}
+        name = lambda: next(row for row in self.tray.rows() if row.text.startswith("Game")).kids[-1]
+        self.tray.measure()
+        for procs, text in (([old], tr("Kill")), ([old, new], tr("Kill")), ([old, new], tr("Force kill"))):
+            self.source.procs = procs
+            self.tray.measure()
+            self.assertEqual(name().text, text)
+            self.tray.do(name().kids[-1].key)
+            self.tray.jobs.get()()
+        self.assertEqual(said, [([44], False), ([44, 45], False), ([44, 45], True)])
+
     def test_slowed_right_before_leaving_is_put_back(self):
         self.tray.start()
         self.tray.do(("slow", next(p for p in self.source.procs if p.name == "Game").key))
@@ -205,6 +234,12 @@ class Menu(unittest.TestCase):
                 self.assertEqual(tray.tray("on"), 0)
             self.assertEqual((part.leave.call_count, part.spawn.call_count), (gone, begun), there)
 
+    def test_one_from_before_an_upgrade_that_stays(self):
+        """Then the new one isn't there, so it doesn't say it is."""
+        part = mock.Mock(missing=lambda: "", running=lambda: "0.0.1")
+        with mock.patch.object(tray, "front", lambda: part), mock.patch.object(tray.time, "sleep"), mock.patch("builtins.print"):
+            self.assertEqual(tray.tray("on"), 1)
+
     def test_starts_itself_again(self):
         with mock.patch.object(tray.sys, "argv", ["bowltop.py"]), mock.patch.object(tray, "WINDOWS", False):
             self.assertEqual(tray.again(), [tray.sys.executable, os.path.abspath("bowltop.py")])
@@ -228,6 +263,8 @@ class Wire(unittest.TestCase):
         for text, want in (("unix:path=/run/user/1/bus,guid=ab", ["/run/user/1/bus"]), ("unix:abstract=/tmp/x%20y;tcp:host=a;unix:path=/b", ["\0/tmp/x y", "/b"]), ("", ["/run/9/bus"])):
             with mock.patch.dict(os.environ, {"DBUS_SESSION_BUS_ADDRESS": text, "XDG_RUNTIME_DIR": "/run/9"}):
                 self.assertEqual(tray_linux.addresses(), want)
+        with mock.patch.dict(os.environ, clear=True):            # As over ssh or from cron
+            self.assertEqual(tray_linux.addresses(), [])
 
     def test_menu(self):
         source = Fake()

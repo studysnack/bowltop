@@ -180,6 +180,7 @@ class Tray:
         self.tank, self.sample, self.open = Tank(), None, False
         self.left: list[tuple[Proc, Proc]] = []
         self.slowed: dict[tuple, Proc] = {}
+        self.brood: dict[tuple, list] = {}                      # What was under each of those, and slowed along with it
         self.asked: set[tuple] = set()                          # Asked to close. If still here, the next time is by force
         self.under: dict[tuple, tuple] = {}                     # What was asked to close and held a port only through a child: that child, by force or not, and when
         self.hurry = 0.0                                        # Until when to look often, to show soon that something is gone
@@ -211,13 +212,22 @@ class Tray:
         sample = self.source.sample()
         sample.procs = [p for p in sample.procs if p.pid != self.source.me]
         here = {p.key: p for p in sample.procs if not p.zombie}
-        self.slowed, self.asked = {k: p for k, p in self.slowed.items() if k in here}, self.asked & here.keys()
+        self.asked &= here.keys()
+        self.inherit(sample.procs, here)
         self.follow(here)
         left = forgotten(sample.procs, self.source.uid)
         self.places = {q.key: self.places.get(q.key) or tidy(self.source.folder(q)) for _, q in left}
         self.left, self.sample = left, sample                    # Swapped in whole, because the other thread reads them
         busy = groups(sample.procs)[:1]
         self.tank.stock(sample.mem_used / max(1, sample.mem_total), busy[0].name if busy and busy[0].cpu >= 0.5 else "", busy[0].cpu if busy else 0.0, bool(left))
+
+    def inherit(self, procs: list[Proc], here: dict) -> None:
+        """What was slowed along with something stays slow after that has ended, so from then on it is remembered on its own. As in App.inherit."""
+        for key in self.slowed.keys() - here.keys():
+            left = {p.pid: p for k in self.brood.get(key, ()) if (p := here.get(k)) and p.slow}
+            self.slowed.update({p.key: p for p in left.values() if p.ppid not in left})
+        self.slowed = {k: p for k, p in self.slowed.items() if k in here}
+        self.brood = {k: [p.key for p in descendants(procs, p.pid) if p.uid == self.source.uid and not p.system] for k, p in self.slowed.items()}
 
     def follow(self, here: dict) -> None:
         """A shell or npm may end without telling the server under it, which was the one the user meant. So that is asked as well."""
@@ -274,7 +284,7 @@ class Tray:
     def closing(self, procs: list[Proc]) -> list[Row]:
         """Asks once more before killing, and the first answer is not to."""
         keys = tuple(p.key for p in procs)
-        force = any(k in self.asked for k in keys)
+        force = all(k in self.asked for k in keys)              # One opened since then hasn't been asked yet
         return [Row(tr("Force kill") if force else tr("Kill"), kids=[Row(tr("Unsaved work may be lost")), Row(tr("Don't kill"), ("no",)), Row(tr("Kill it"), ("force" if force else "kill", *keys))])]
 
     def do(self, key: tuple) -> None:
@@ -363,7 +373,7 @@ def tray(what: str) -> int:
     part.spawn([*again(), "--bar", "stay"])
     for _ in range(50):                                          # Say it is there only once it is
         time.sleep(0.2)
-        if part.running():
+        if part.running() == VERSION:                           # An older one may not have left
             print(tr("It's in the tray now, and stays when you close the terminal") + part.hint())
             return 0
     print(tr("It couldn't be put in the tray"), file=sys.stderr)

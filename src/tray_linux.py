@@ -107,8 +107,8 @@ def addresses() -> list[str]:
             key, _, value = part.partition("=")
             if key in ("path", "abstract"):
                 out.append("\0" * (key == "abstract") + unquote(value))
-    home = os.environ.get("XDG_RUNTIME_DIR")
-    return out or [home + "/bus"] * bool(home)
+    home = os.environ.get("XDG_RUNTIME_DIR")                    # Missing over some ssh and from cron
+    return out or ([home + "/bus"] if home else [])
 
 
 class Refused(OSError):
