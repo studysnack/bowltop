@@ -452,6 +452,7 @@ class StatusLine(unittest.TestCase):
                            (r"C:\x\OTHER\BOWLTO~1.EXE", False)):
             self.assertEqual(bool(install.ours(said)), want, said)
 
+    @unittest.skipUnless(CC, "C 컴파일러가 있어야 한다")
     def test_rebuilds_only_when_the_source_changed(self):
         """Writes nothing into the install folder, and judges by contents, not file times."""
         from src import install
