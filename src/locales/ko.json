@@ -340,7 +340,7 @@
     "put a little aquarium in the menu bar, or in the tray on Linux and Windows. Add off to take it out": "메뉴 막대에 작은 어항을 띄운다. 리눅스와 윈도우에서는 시계 옆 트레이. off를 붙이면 치운다",
     "put a two-line aquarium in the status line of claude, agy, copilot or qwen. Add off to take it out": "AI의 상태 줄에 두 줄짜리 어항을 넣는다. claude, agy, copilot, qwen 가운데 하나. 뒤에 off를 붙이면 뺀다",
     "count UDP in network use too. Needs admin rights once to allow it. Add off to turn it off (Linux)": "인터넷 사용에 UDP도 센다. 관리자 권한으로 한 번 허락해야 한다. off를 붙이면 끈다 (리눅스)",
-    "show what keeps the computer awake. Needs admin rights once to allow it. Add off to turn it off (Windows)": "절전을 막는 프로그램 보기. 처음 한 번 관리자 권한이 필요해요. 끄려면 뒤에 off (윈도우)",
+    "show what keeps the computer awake. Needs admin rights once to allow it. Add off to turn it off (Windows)": "무엇이 절전을 막는지 보여 준다. 관리자 권한으로 한 번 허락해야 한다. off를 붙이면 끈다 (윈도우)",
     "just say in words why things are slow, then exit": "왜 느린지 글로만 알려 주고 끝낸다",
     "print one still picture and exit": "헤엄치는 대신 지금 모습 한 장만 찍고 끝낸다",
     "print the version and exit": "버전을 알려 주고 끝낸다",
