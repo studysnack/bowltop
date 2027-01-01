@@ -172,7 +172,7 @@ class Fishing(unittest.TestCase):
         app.cast()
         base = replace(proc(501, "postgres"), uid=uid, ports=(5432,))
         app.receive(sample(base))
-        app.under = {k: (ps, force, gone - 2) for k, (ps, force, gone) in app.under.items()}
+        app.under = {k: (ps, force, gone - 2, asked) for k, (ps, force, gone, asked) in app.under.items()}
         app.receive(sample(base))
         self.assertEqual((asked, app.under), ([], {}))
 
@@ -290,7 +290,7 @@ class Fishing(unittest.TestCase):
                 for _ in range(2):                               # First it is asked too, and only if that doesn't help we say so
                     self.assertNotIn("3000", app.message)
                     app.freed = (app.freed[0], app.freed[1] - 2, app.freed[2])
-                    app.under = {k: (left, force, gone - 2) for k, (left, force, gone) in app.under.items()}
+                    app.under = {k: (left, force, gone - 2, asked) for k, (left, force, gone, asked) in app.under.items()}
                     app.receive(sample(replace(node, ppid=1, orphan=True)))
                 self.assertIn("3000", app.message)
                 self.assertIn("node", app.message)
@@ -319,7 +319,7 @@ class Fishing(unittest.TestCase):
                 left = [replace(kids[0], ppid=0, orphan=True), kids[1]]
                 app.receive(sample(*left))
                 self.assertEqual(asked, [])                      # They may be on their way out
-                app.under = {k: (ps, force, gone - 2) for k, (ps, force, gone) in app.under.items()}
+                app.under = {k: (ps, force, gone - 2, asked) for k, (ps, force, gone, asked) in app.under.items()}
                 app.receive(sample(*left))
                 self.assertEqual(asked, [meant] if meant else [], (how, task, base))
                 self.assertEqual(app.under, {})
@@ -2013,6 +2013,183 @@ class Elsewhere(unittest.TestCase):
             app.key("o")
             app.key(("paste", row))
             self.assertEqual(app.query, want)
+
+    def screen(self, app):
+        return ["".join(c for c, _ in row).replace("\0", "") for row in app.draw().cells]
+
+    def test_a_syllable_answers_nothing(self):
+        """A Korean letter put together holds several keys, and one of them may be y."""
+        app = self.app()
+        for start in ("watch", "confirm"):
+            for letter in "요교표가너":
+                app.show(next(p for p in app.everyone() if p.name == "Game"))
+                app.mode = "watch"
+                if start == "confirm":
+                    app.key("x")
+                    app.asked_at -= 9
+                with mock.patch.object(app, "cast") as cast:
+                    app.key(letter)
+                    cast.assert_not_called()
+                if start == "confirm":
+                    self.assertEqual((app.mode, app.answer), ("confirm", 0), letter)
+
+    def test_nothing_in_the_panel(self):
+        """With no row there is nothing to act on, whatever was picked before."""
+        for panel, empty in (("w", "reasons"), ("g", "catch")):
+            for key, mode in (("s", "watch"), ("o", "only"), ("b", "watch")):
+                app = self.app()
+                app.key("tab")
+                with mock.patch.object(app, empty, return_value=[]):
+                    app.key(panel)
+                    app.key(key)
+                self.assertEqual((app.mode, app.selected, app.only), (mode, None, None), (panel, key))
+                self.assertFalse(app.slowed or app.world.bells)
+
+    def test_only_this_from_outside_the_scope(self):
+        uid = DemoSource().uid
+        top, job, other = proc(10, "launcher", uid=uid), proc(11, "pytest", ppid=10, uid=uid), proc(12, "Game", uid=uid, cpu=300)
+        for panel, want in (("t", top), ("w", other)):
+            app = self.app(top, job, other)
+            app.show(job)
+            app.key("o")
+            if panel == "w":
+                app.pass_on("o", other)
+            else:
+                app.key("t")
+                app.cursor = 0
+                app.key("o")
+            self.assertEqual((app.only and app.only.tops, app.selected), ({want.key}, want.key), panel)
+            self.assertEqual([[w.key for w in r] for r in app.recent], [[job.key]], panel)
+
+    def test_a_helper_does_not_stand_in_for_its_app(self):
+        uid, home = DemoSource().uid, "/Applications/Safari.app/Contents/MacOS/"
+        main, helper = (replace(proc(pid, name, mb=mb, uid=uid, path=home + name), app="Safari") for pid, name, mb in ((2001, "Safari", 100), (2002, "Helper", 900)))
+        app = self.app(main, helper)
+        app.source.owners = lambda procs: {2002: 2001}
+        app.answers = None, {}
+        self.assertEqual([[p.pid for p in ps] for _, _, ps in app.others()], [[2001]])
+        app = self.app(replace(main, stat="T"), replace(helper, ppid=2001))
+        self.assertEqual(([[p.pid for p in ps] for _, _, ps in app.suspects()], app.others()), ([[2001]], []))
+
+    def test_white_is_only_what_the_panel_points_at(self):
+        app = self.app()
+        game = next(p for p in app.everyone() if p.name == "Game")
+        app.show(game)
+        with mock.patch.object(app.world, "draw") as draw:
+            app.draw()
+            self.assertEqual(draw.call_args[0][1], game.key)
+            app.key("g")
+            app.point = next(g[:2] for g in app.catch() if game not in g[2])
+            app.draw()
+            self.assertEqual((draw.call_args[0][1], bool(draw.call_args[0][4])), (None, True))
+            app.key("esc")
+            app.draw()
+            self.assertEqual(draw.call_args[0][1], game.key)
+
+    def test_an_orphan_adopted_by_another_has_no_parent(self):
+        uid = DemoSource().uid
+        keeper, lost = proc(1500, "systemd", uid=uid), replace(proc(1501, "node", ppid=1500, uid=uid), orphan=True)
+        app = self.app(keeper, lost)
+        self.assertIsNone(app.above(lost))
+
+    def test_the_graph_covers_no_words(self):
+        app = App(DemoSource(), 80, 24, demo=True, seed=1)
+        for _ in range(8):
+            app.receive(app.source.sample())
+        whale = next(p for p in app.everyone() if p.name.startswith("Docker") or p.app == "Docker")
+        app.world.sample = replace(app.world.sample, boxes=[(name, "") for name in ("frontend-webapp", "postgres-primary", "redis-cache-01", "celery-worker-1", "nginx-proxy")])
+        app.show(whale)
+        with mock.patch.object(app, "graph") as graph:
+            rows = self.screen(app)
+        x, y, wide = graph.call_args[0][2:]
+        row = [c for c, _ in app.draw().cells[y]]
+        self.assertIn("frontend", next(r for r in rows if "❯" in r))
+        with mock.patch.object(app, "graph"):
+            self.assertEqual("".join(c for c, _ in app.draw().cells[y][x:x + wide]).strip(), "", row)
+
+    def test_who_it_was_is_told_in_a_narrow_window(self):
+        app = App(DemoSource(), 60, 20, demo=True, seed=1)
+        app.receive(app.source.sample())
+        game = next(p for p in app.everyone() if p.name == "Game")
+        found = [why.Reason(why.BAD, "The disk is read and written nonstop (500MB/s)", [("Game", "500MB/s", [game])], "A tip"),
+                 why.Reason(why.BAD, "Memory has run short", [("Game", "4.0GB", [game])], "A tip")]
+        with mock.patch.object(app, "reasons", return_value=found):
+            app.key("w")
+            rows = self.screen(app)
+            self.assertTrue(any("Memory has run short" in row and "Game 4.0GB" in row for row in rows), rows)
+            self.assertTrue(any("Game 500MB/s" in row for row in rows), rows)
+
+    def test_gone_by_now_is_told_in_a_narrow_window(self):
+        for cols in (60, 64, 72, 80, 120):
+            app = App(DemoSource(), cols, 24, demo=True, seed=1)
+            uid = app.source.uid
+            job = replace(proc(900, "a_rather_long_name_of_a_job", cpu=400, uid=uid), watts=40.0)
+            for procs in ([job], [job], []):
+                app.receive(Sample([proc(5, "Notes", uid=uid), *procs], 8 << 30, 16 << 30))
+                app.tape.due = 0
+            app.tape.frames.extend(list(app.tape.frames)[:1] * 6)
+            app.key("r")
+            app.past.sample = replace(app.past.sample, procs=[job])
+            self.assertTrue(any(row.rstrip().endswith("지금은 없음") and "CPU  400%" in row for row in self.screen(app)), (cols, self.screen(app)))
+
+    def test_killing_one_with_a_bell_is_no_news(self):
+        app = self.app()
+        game = next(p for p in app.everyone() if p.name == "Game")
+        app.source.kill = lambda p, force=False: None
+        app.show(game)
+        app.key("b")
+        app.target, app.action, app.force = game, "kill", False
+        app.cast()
+        app.receive(Sample([p for p in app.everyone() if p.key != game.key], 8 << 30, 16 << 30))
+        self.assertEqual((app.alarms, app.world.bells), ([], set()))
+        self.assertIn(tr("{title}: killed", title="Game"), app.message)
+
+    def test_a_shell_that_went_on_to_another_server(self):
+        """The row said :3000, and that one is gone."""
+        uid = DemoSource().uid
+        shell, old = replace(proc(10, "sh", uid=uid), orphan=True), replace(proc(11, "node", ppid=10, uid=uid), ports=(3000,))
+        app, asked = self.app(shell, old), []
+        app.source.kill_all = lambda procs, force=False: asked.extend(procs) or {p.key: None for p in procs}
+        app.key("x")
+        app.key("enter")
+        self.assertEqual([p.pid for p in app.caged], [10])
+        app.receive(Sample([shell, replace(proc(12, "python3", ppid=10, uid=uid), ports=(8080,))], 8 << 30, 16 << 30))
+        app.cast()
+        self.assertEqual((asked, app.message), ([], tr("It's already gone")))
+
+    def test_one_of_several_that_stays_takes_nobody_along_later(self):
+        uid = DemoSource().uid
+        npm, node, other = replace(proc(10, "node", uid=uid), task="npm run dev"), replace(proc(11, "node", ppid=10, uid=uid), ports=(3000,)), proc(12, "Game", uid=uid)
+        app = self.app(npm, node, other)
+        app.source.kill_all = lambda procs, force=False: {p.key: None for p in procs}
+        app.caged, app.action = [npm, other], "net"
+        app.cast()
+        self.assertTrue(app.under)
+        real = time.monotonic
+        with mock.patch("src.app.time.monotonic", lambda: real() + 20):
+            app.receive(Sample([npm, node], 8 << 30, 16 << 30))
+        self.assertEqual(app.under, {})
+
+    def test_slowed_along_and_left_right_before_leaving(self):
+        """The one that was slowed has ended since the last look, and the one under it is still slow."""
+        uid = DemoSource().uid
+        app = self.app(proc(10, "launcher", uid=uid), proc(11, "worker", ppid=10, uid=uid))
+        app.source.procs = app.everyone()
+        app.show(app.source.procs[0])
+        app.key("s")
+        app.receive(Sample(app.source.procs, 8 << 30, 16 << 30))
+        app.source.procs = [replace(p, ppid=1) for p in app.source.procs if p.pid == 11]
+        app.restore()
+        self.assertEqual([p.slow for p in app.source.procs], [False])
+
+    def test_a_folder_that_cannot_be_shown_as_it_is(self):
+        """Pasting cd with a name made fit for the screen would go elsewhere, or nowhere."""
+        app = App(DemoSource(), 100, 30, seed=1)
+        job = proc(900, "node", uid=app.source.uid)
+        app.source.command = lambda p: "node x.js"
+        for folder, ok in (("/tmp/plain", True), ("/tmp/없는?폴더", False), (tempfile.gettempdir(), True)):
+            app.source.folder = lambda p: folder
+            self.assertEqual(bool(app.recipe(job)), ok, folder)
 
     def test_every_reason_can_be_seen(self):
         app = self.app()

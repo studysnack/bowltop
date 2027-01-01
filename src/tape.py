@@ -57,9 +57,10 @@ class Tape:
             return
         self.due = max(self.due, now - GAP / 2) + GAP if self.frames and now >= self.frames[-1][0] else now + GAP      # GAP on average, even when samples don't line up with it
         kept = {p.key: p for p in choose(sample.procs, MOST, self.uid, self.shown, set(), now)}
-        for p in sorted(sample.procs, key=lambda p: -p.cpu)[:8]:                 # Doesn't miss small ones that were briefly busy
-            if p.cpu > 5:
-                kept.setdefault(p.key, p)
+        for much, enough in ((lambda p: p.cpu, 5), (lambda p: sum(p.disk), 1e7), (lambda p: sum(p.net), 1e6), (lambda p: p.gpu, 5)):       # Doesn't miss small ones that were briefly busy, or why it was slow couldn't be told later
+            for p in sorted(sample.procs, key=much, reverse=True)[:8]:
+                if much(p) > enough:
+                    kept.setdefault(p.key, p)
         for p in sorted((p for p in sample.procs if p.key in near), key=lambda p: -p.mb - 3 * p.cpu)[:40]:      # Ones in "show only this" are noted even if small
             kept.setdefault(p.key, p)
         self.shown, rows = set(kept), []

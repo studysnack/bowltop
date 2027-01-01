@@ -6,6 +6,7 @@ import base64
 import difflib
 import os
 import re
+import subprocess
 import sys
 import threading
 import time
@@ -22,7 +23,7 @@ from .install import bar, line, renew, udp
 from .lang import LANGS, MAC, WINDOWS, also, tr
 from .only import ADDRESS, Offer, Only, Run, Tree, Want, homely, number, offers, parse, tidy
 from .procs import (AWAKE, HOME, LONG_ARGS, MIC, NAP, ORPHAN, SHELLS, SOUND, STATES, STOPPED, ZOMBIE, DemoSource, Proc, RealSource, Sampler,
-                   clean, descendants, leader_of, says)
+                   clean, descendants, leader_of, says, unslow)
 from .tape import Past, Tape, busiest
 from .term import Console, Terminal, browse, copy, guard, notifies, notify, prepare, window
 from .why import BAD, NOTE, Reason, chore, reasons
@@ -196,7 +197,7 @@ class App:
         self.called: dict = {}              # What each of those was called. The port is forgotten along with the process
         self.haul: tuple | None = None      # (what was caught with the net, when)
         self.closing: dict = {}             # What was asked to quit one at a time: (the tip to go with the news that it did, its ports, when)
-        self.under: dict = {}               # What was asked to quit and may leave others running: (those, by force or not, when it was seen gone)
+        self.under: dict = {}               # What was asked to quit and may leave others running: (those, by force or not, when it was seen gone, when it was asked)
         self.freed: tuple | None = None     # (ports that should be free now, since when, when it was asked)
         self.sampled_at = 0.0               # When the last sample came
         self.shared = False                 # Another program may write into this terminal
@@ -292,7 +293,7 @@ class App:
 
     def abandoned(self, procs: list[Proc]) -> None:
         """Says so when a server loses what started it while we watch, as when its terminal is closed. It goes on holding its port, and that is easy to forget."""
-        before, going = {p.key: p for p in self.everyone()}, {*(self.haul[0] if self.haul else ()), *(q.key for left, _, _ in self.under.values() for q in left)}
+        before, going = {p.key: p for p in self.everyone()}, {*(self.haul[0] if self.haul else ()), *(q.key for left, *_ in self.under.values() for q in left)}
         for p in procs:
             if p.orphan and not p.database and p.uid == self.source.uid and p.key in before and not before[p.key].orphan and self.near(p.key):
                 server = next((q for q in [p, *descendants(procs, p.pid)] if q.server and q.key not in going), None)
@@ -312,6 +313,11 @@ class App:
         family = [q for q in self.family(p.key) if not q.database]
         return family if p.starter else [q for q in family if q.server][:1] if p.orphan and not p.server else []
 
+    def moved(self, p: Proc) -> bool:
+        """Whether a shell listed under the port of a server has gone on to start another one. That isn't what the row said."""
+        port, now = self.berths.get(p.key, 0), self.moorings(p)
+        return bool(port and now and port not in now and not p.starter)
+
     def company(self, chosen: list[Proc]) -> tuple[int, int]:
         """How many go along when these are killed: (those we see to, those that may)."""
         keys = {p.key for p in chosen}
@@ -321,11 +327,11 @@ class App:
     def follow(self, here: dict) -> None:
         """npm and shells may end without telling those under them. On Windows they never do. After a moment to leave, those are asked as well."""
         now = time.monotonic()
-        for key, (left, force, gone) in list(self.under.items()):
-            if not any(q.key in here for q in left):
+        for key, (left, force, gone, asked) in list(self.under.items()):
+            if not any(q.key in here for q in left) or key in here and now - asked > 6:        # If it goes much later, that is no news about our asking
                 del self.under[key]
             elif key not in here and gone is None:
-                self.under[key] = left, force, now
+                self.under[key] = left, force, now, asked
             elif key not in here and now - gone > 1.5:
                 del self.under[key]
                 told = self.source.kill_all([q for q in left if q.key in here and not here[q.key].database], force)       # A shell may have turned into one since
@@ -399,7 +405,7 @@ class App:
             self.loosen(ports, asked)
             if e or key in self.world.creatures:
                 self.say(tr("{title}: killed", title=e.proc.title if e else self.world.creatures[key].proc.title) + "." * bool(tip) + tip, 8 if tip else 4.5)
-        for key in self.world.bells - here.keys():
+        for key in self.world.bells - here.keys() - hooked - (self.haul[0] if self.haul else set()):        # Killing it was no surprise
             e = self.diary.entries.get(key)
             text = tr("{title}: finished after {ago}", title=e.proc.title, ago=ago(e.lived)) if e else tr("The program you were waiting for has finished")
             self.alarms.append(text)
@@ -546,6 +552,13 @@ class App:
         self.narrow([want])
         self.say(tr("Showing only {word}. Press o again to see everything", word=want.word), 8)
 
+    def single(self, p: Proc) -> None:
+        """Only this one, picked in a panel. From outside the current scope it takes its place, and isn't added to it first."""
+        if not self.near(p.key):
+            self.narrow([])
+        self.show(p)
+        self.alone()
+
     def topmost(self, c: Creature) -> bool:
         """Whether it is the only top of the current scope. With several, the scope can still narrow to one of them."""
         return bool(self.only) and self.only.tops == {c.key}
@@ -584,10 +597,11 @@ class App:
             self.cursor = min(max(0, len(rows) - 1), self.cursor + 1)
         elif event in ("enter", "o", "x") and rows:
             self.mode = "watch"
-            self.show(max(rows[self.cursor][1], key=lambda p: p.cpu))
+            p = max(rows[self.cursor][1], key=lambda p: p.cpu)
             if event == "o":
-                self.alone()
-            elif event == "x":
+                return self.single(p)
+            self.show(p)
+            if event == "x":
                 self.ask("kill")
         else:
             self.pass_on(event, max(rows[self.cursor][1], key=lambda p: p.cpu) if rows else None)
@@ -672,10 +686,10 @@ class App:
             for _ in range(7 if event.startswith("page") else 0):
                 self.key("up" if event == "pageup" else "down")
             event = event[5:] if event.startswith("wheel") else event[4:]
-        if len(keys := strokes(event)) > 1 and not self.bare and self.mode not in ("search", "only"):
+        if len(keys := strokes(event)) > 1 and not self.bare and self.mode not in ("search", "only", "confirm"):        # A question is answered with one key
             for key in keys:
                 self.key(key)
-                if self.quit or self.mode in ("search", "only"):  # The rest was never meant as text
+                if self.quit or self.mode in ("search", "only", "confirm"):  # The rest was never meant as text, or as an answer
                     break
             return
         self.sought = ""
@@ -839,6 +853,10 @@ class App:
         if event not in ANYWHERE:
             return
         mode, self.mode = self.mode, "watch"
+        if not on and mode in ("why", "net") and event in "sfbcpotx":       # Nothing is pointed at: a full disk is nobody's fault, least of all that of the fish picked earlier
+            self.selected = None
+        if on and event == "o":
+            return self.single(on)
         if on and event in "sfbcpotx":
             self.show(on)
         self.key(event)
@@ -895,7 +913,7 @@ class App:
 
     def above(self, p: Proc) -> Proc | None:
         """Its parent, or the app that macOS started it for. An orphan has none."""
-        pid = p.ppid if p.ppid > 1 or p.orphan else self.owners().get(p.pid, 0)
+        pid = 0 if p.orphan else p.ppid if p.ppid > 1 else self.owners().get(p.pid, 0)        # systemd --user may have adopted it
         return next((q for q in self.everyone() if q.pid == pid and pid > 1), None)
 
     def parent(self) -> None:
@@ -955,6 +973,8 @@ class App:
         """One line that starts it again. Empty if it can't be kept exact. Only while it is alive."""
         command = self.source.command(proc) if len(proc.args) < LONG_ARGS else ""       # Running a cut-off command could do something unintended
         place = self.source.folder(proc) if command and not proc.bundled else ""
+        if not (self.demo or place.isascii() and "?" not in place or os.path.isdir(place)):        # Made fit to be shown, its name is no longer the name
+            return ""
         return self.source.recipe(place if place != "/" else "", command) if command else ""
 
     def site(self) -> str:
@@ -1046,13 +1066,20 @@ class App:
         """Everything else that can be killed. Only the main process of an app, and only the topmost of the rest. Helpers go along with them."""
         found: dict[str, list[Proc]] = {}
         everyone, odd = self.everyone(), {p.key for _, _, ps in self.suspects() for p in ps}
+        apps: dict[str, list[Proc]] = {}
         for p in everyone:
+            if p.bundled and p.uid == self.source.uid and not (p.system or p.zombie):
+                apps.setdefault(p.app, []).append(p)
             if p.uid == self.source.uid and not (p.system or p.zombie) and p.key not in odd and self.near(p.key):
                 found.setdefault(p.app if p.bundled else p.title, []).append(p)
-        out = []
+        out, owned = [], self.owners()
         for name, ps in found.items():
             pids, app = {p.pid for p in ps}, [p for p in ps if p.bundled]
-            tops = ([leader_of(app)] if app else []) + [p for p in ps if not p.bundled and p.ppid not in pids]        # A command may have the name of an app
+            every = apps.get(name, app)
+            main = [leader_of([p for p in every if p.pid not in owned] or every)] if app else []        # Of the whole app. A helper must not stand in for one that is above, or can't be killed
+            if main and not self.near(main[0].key):
+                main = [leader_of(app)]
+            tops = [p for p in main if p.key not in odd] + [p for p in ps if not p.bundled and p.ppid not in pids]        # A command may have the name of an app
             tops = [p for p in tops if not self.source.protected(p, everyone)]
             docks: dict[str, list[Proc]] = {}
             for p in tops:
@@ -1172,8 +1199,6 @@ class App:
             if event == "enter":
                 self.mode = "watch"
                 return self.show(one) if one else None
-            if found and not one and event in ANYWHERE and event in "sfbcpotx":       # A full disk is nobody's fault, least of all that of the fish picked earlier
-                self.selected = None
             self.pass_on(event, one)                             # Slows or kills right from here. Killing still asks
 
     def rewind(self) -> None:
@@ -1242,19 +1267,22 @@ class App:
         """Puts back what was paused or slowed here. Only what couldn't be restored remains."""
         left = lambda problem: problem and problem != tr("It's already gone")
         self.iced = {k: v for k, v in list(self.iced.items()) if left(self.source.freeze(v[0], False))}        # A copy, because on Windows this may run beside the main thread
-        self.slowed = {k: p for k, p in list(self.slowed.items()) if left(self.source.slow(p, False))}
+        self.slowed = {p.key: p for p in unslow(self.source, list(self.slowed.values()), self.brood, self.everyone())}
 
     def cast(self) -> None:
         if self.action == "net":
             self.called = {p.key: p.title + self.berth(p) for p in self.caged}       # As the panel says it, so before it closes
         self.mode, proc = "watch", self.target
         if self.action == "net":
+            self.caged = [p for p in self.caged if not self.moved(p)]
+            if not self.caged:
+                return self.say(tr("It's already gone"))
             stubborn = [p for p in self.caged if p.key in self.escaped]
             result = {k: v for some, force in (([p for p in self.caged if p not in stubborn], False), (stubborn, True)) if some for k, v in self.source.kill_all(some, force).items()}
             keys = {k for k, problem in result.items() if not problem}
             if not keys:
                 return self.say(next((v for v in result.values() if v), tr("There's nothing to kill")))
-            self.under.update({p.key: (left, p in stubborn, None) for p in self.caged if p.key in keys and (left := self.beneath(p))})
+            self.under.update({p.key: (left, p in stubborn, None, time.monotonic()) for p in self.caged if p.key in keys and (left := self.beneath(p))})
             self.world.cast_net(keys)
             before, _, ports = self.haul or (set(), 0, set())    # Those of a moment ago may still be on their way
             self.haul = (keys | before, time.monotonic(), ports | {port for p in self.caged if p.key in keys for port in self.moorings(p)})
@@ -1276,7 +1304,7 @@ class App:
         if problem:
             return self.say(problem)
         if left:
-            self.under[proc.key] = left, self.force, None
+            self.under[proc.key] = left, self.force, None, time.monotonic()
         self.world._set(c, "hooked")
         tip = "" if self.tipped or not self.recipes.get(proc.key, (None, ""))[1] else tr(" To start it again, copy its command from d")        # Said only once
         self.tipped = self.tipped or bool(tip)
@@ -1451,7 +1479,8 @@ class App:
         if self.past:
             self.past.draw(canvas, None, self.labels, top, lit)
         elif self.mode != "help" or not self.pictures:
-            self.world.draw(canvas, self.selected, self.labels, top, lit)
+            listed = self.mode in ("net", "why", "tree", "search", "only") or self.mode == "confirm" and self.action == "net"
+            self.world.draw(canvas, None if listed and self.selected not in lit else self.selected, self.labels, top, lit)        # Only what the panel points at is white
         self.header(canvas)
         foot(canvas)
         return canvas
@@ -1604,9 +1633,10 @@ class App:
             graph = (GRAPH if self.cols >= 100 else GRAPH // 2) if self.roomy and self.cols >= 72 else 0
             aside = graph + width(RECENT) + 4 if graph else 0
             room = self.cols - 6 - aside
-            while len(facts) > 1 and width(self.facts(*facts)) > self.cols - width(name) - 10 - (graph + 3 if graph else 0):
+            space = self.cols - width(name) - 10 - (graph + 3 if graph else 0)
+            while len(facts) > 1 and width(self.facts(*facts)) > space:
                 facts.pop()
-            prompt = [("❯ ", ACCENT), (name, BOLD), ("  " + self.facts(*facts), GRAY)]
+            prompt = [("❯ ", ACCENT), (name, BOLD), ("  " + fit(self.facts(*facts), max(1, self.cols - width(name) - 8 - (graph + 1 if graph else 0))), GRAY)]
             keys = [("?", tr("more")), ("q", tr("quit"))]
             if safe:
                 keys[:0] = [("x", tr("force kill") if c.key in self.escaped else tr("kill")), ("s", tr("full speed") if p.slow else tr("slow down")),
@@ -1664,17 +1694,19 @@ class App:
     def foot_back(self, canvas: Canvas) -> int:
         """What was busy at the time the boat is over."""
         then, here = self.past.sample, {p.key for p in self.everyone()}
+        busy = [b for b in busiest(self.past.inside(then.procs))[:3] if b[0] >= 5]
+        gone = tr("   gone now")
         lines: list = [[(tr("Look back"), HOT), (time.strftime("  %H:%M:%S", time.localtime(then.at)), INK), (tr("   goes back to {clock}", clock=time.strftime('%H:%M', time.localtime(self.tape.frames[0][0]))), GRAY)]]
-        wide = min(28, self.cols - 34)
-        for load, name, ps in busiest(self.past.inside(then.procs))[:3]:
-            if load < 5:
-                break
+        wide = min(28, self.cols - 34 - width(gone) * any(not any(p.key in here for p in ps) for _, _, ps in busy))
+        drained = wide >= 12                                     # Power makes way in a narrow window
+        wide = wide if drained else max(6, wide + 8)
+        for load, name, ps in busy:
             many = tr(" ×{count}", count=len(ps)) if len(ps) > 1 else ""
             text = fit(name, wide - width(many)) + many
             left = sum(p.key in here for p in ps)
             power = sum(p.watts for p in ps)
-            lines.append([("  " + text + " " * (wide - width(text) + 2), INK), (f"CPU {load:>4.0f}%", heat(load)), (f"  {size(sum(p.mb for p in ps)):>7}", GRAY), (f"  {power:>5.1f}W" if power >= 0.05 else " " * 8, GRAY),
-                          ("" if left else tr("   gone now"), FAINT)])
+            lines.append([("  " + text + " " * (wide - width(text) + 2), INK), (f"CPU {load:>4.0f}%", heat(load)), (f"  {size(sum(p.mb for p in ps)):>7}", GRAY), ((f"  {power:>5.1f}W" if power >= 0.05 else " " * 8) * drained, GRAY),
+                          ("" if left else gone, FAINT)])
         if len(lines) == 1:
             lines.append([(tr("  It was quiet then") if self.past.inside(then.procs) else tr("  It wasn't running then"), GRAY)])
         lines += [[]] * (4 - len(lines))
@@ -1749,17 +1781,18 @@ class App:
             room = tr(", memory {mem_used:.0%}", mem_used=sample.mem_used / sample.mem_total) if sample.mem_total else ""
             lines[0].append(("  " + (tr("Nothing looked slow.") if self.past else tr("Nothing looks slow.")) + tr(" CPU {cpu:.0f}%{room}, disk {disk:.0%} full", cpu=sample.cpu, room=room, disk=sample.disk), GRAY))
         wide = max([width(r.what) for r in found] + [0])
-        first = max(0, self.cursor - 6)
+        first, hidden = max(0, self.cursor - 6), ()
         for i, r in enumerate(found[first:first + 7], first):
-            on = i == self.cursor
-            room, who = self.cols - wide - 11, ""
-            for name, much, _ in r.who:                          # Only as many as fit whole. A number cut short reads as another number
+            on, much = i == self.cursor, wide if self.cols - wide > 31 else width(r.what)        # Side by side only where there is room for it
+            room, who = self.cols - much - 11, ""
+            for name, load, _ in r.who:                          # Only as many as fit whole. A number cut short reads as another number
                 gap = "   " * bool(who)
-                name, full = fit(name, max(0, min(18, room - width(who + gap + much) - 1))), name
+                name, full = fit(name, max(0, min(18, room - width(who + gap + load) - 1))), name
                 if name != full and width(name) < (8 if who else 4) or not name:
                     break
-                who += f"{gap}{name} {much}"
-            lines.append([self.pointer(on, i), ("● " if r.level else "○ ", ACCENT if r.level == BAD else LAMP if r.level else FAINT), (r.what + " " * (wide - width(r.what) + 3) * bool(who), ACCENT if on else INK), (who, GRAY)])
+                who += f"{gap}{name} {load}"
+            hidden = r.who[0][:2] if on and r.who and not who else hidden
+            lines.append([self.pointer(on, i), ("● " if r.level else "○ ", ACCENT if r.level == BAD else LAMP if r.level else FAINT), (r.what + " " * (much - width(r.what) + 3) * bool(who), ACCENT if on else INK), (who, GRAY)])
         has = bool(found and found[self.cursor].who)
         if found:
             r = found[self.cursor]
@@ -1771,7 +1804,7 @@ class App:
                 tip = tr("{name}: {doing}", name=busy[0], doing=busy[1]) if busy else tr("Still running: {names}", names=', '.join(left)) if left else tr("All of them are gone now") if r.who else ""
             else:
                 tip = tr("{name}: {doing}. It quiets down when it's done", name=busy[0], doing=busy[1]) if busy else r.tip
-            lines += [[], *(self.folded(tip, GRAY, 2) or [[]])]
+            lines += [[], *[[("  " + " ".join(hidden), INK)]] * bool(hidden), *(self.folded(tip, GRAY, 2) or [[]])]       # The keys below act on somebody, so say on whom
         elif not self.past:
             lines += [[], *self.folded(tr("  If just one app feels stuck, it may have hung. Find it with / and restart it").strip(), GRAY, 2)]
         lines += [[]] * self.airy
@@ -2177,12 +2210,18 @@ def photo(source, cols: int, rows: int, demo: bool, only: list = [], light: bool
 
 def spell(source, demo: bool) -> str:
     """Why things are slow, in words only. Measures twice and looks at what was used in between."""
-    source.sample()
-    if not demo:
-        if sys.stderr.isatty():
-            print(tr("Watching for about 5 seconds…"), file=sys.stderr)
-        time.sleep(5.2)                                          # The graphics chip is measured every 5 seconds
-    sample, now = source.sample(), time.time()
+    try:
+        if not demo:
+            source.watch_net()
+        source.sample()
+        if not demo:
+            if sys.stderr.isatty():
+                print(tr("Watching for about 5 seconds…"), file=sys.stderr)
+            time.sleep(5.2)                                      # The graphics chip is measured every 5 seconds
+        sample, now = source.sample(), time.time()
+    finally:
+        if not demo:
+            source.close()
     found = reasons(sample, {}, toiled={p.key: now - p.start for p in sample.procs if always(p, now) and now - p.start >= TOIL})
     lines = [f"{'●' if r.level else '○'} {r.what}" + "".join(f"\n    {name} {much}  (PID {ps[0].pid})" + (f"  {chore(ps[0])}" if chore(ps[0]) else "") for name, much, ps in r.who) for r in found]
     if not any(r.level for r in found):
@@ -2198,7 +2237,14 @@ def tell(make) -> int:
         return 130
     except BrokenPipeError:
         os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+    except (OSError, subprocess.SubprocessError) as problem:     # Such as a ps that failed or took too long
+        return unread(problem)
     return 0
+
+
+def unread(problem: Exception) -> int:
+    print("bowltop: " + tr("Couldn't read processes: {name__}", name__=type(problem).__name__), file=sys.stderr)
+    return 1
 
 
 class Options(argparse.ArgumentParser):
@@ -2230,7 +2276,7 @@ def main() -> int:
     ap.add_argument("--every", type=float, default=2, help=tr("seconds between readings (default 2)"))
     ap.add_argument("--saver", action="store_true", help=tr("screen saver. Fish only, no text. Any key ends it"))
     ap.add_argument("--no-mouse", action="store_true", help=tr("leave the mouse alone, so you can select text in the terminal"))
-    ap.add_argument("--bar", nargs="?", const="on", choices=("on", "off", "stay"), metavar="{on,off}", help=tr("put a little aquarium in the menu bar, or in the tray on Linux and Windows. Add off to take it out"))        # stay is what on starts
+    ap.add_argument("--bar", nargs="?", const="on", choices=("on", "off", *["stay"] * (sys.argv[1:] == ["--bar", "stay"])), metavar="{on,off}", help=tr("put a little aquarium in the menu bar, or in the tray on Linux and Windows. Add off to take it out"))        # stay is what on starts, and nothing to offer
     ap.add_argument("--line", nargs="+", metavar="AI", help=tr("put a two-line aquarium in the status line of claude, agy, copilot or qwen. Add off to take it out"))
     ap.add_argument("--udp", nargs="?", const="on", choices=("on", "off"), help=tr("count UDP in network use too. Needs admin rights once to allow it. Add off to turn it off (Linux)"))
     ap.add_argument("--claude", nargs="?", const="on", choices=("on", "off"), help=argparse.SUPPRESS)        # The old name. The same as --line claude
@@ -2260,7 +2306,10 @@ def main() -> int:
         return tell(lambda: photo(source, max(MIN_COLS, cols), max(MIN_ROWS, min(rows - 2, 22)), args.demo, parse(args.only or ""), lit(args.theme)))
     sought = " ".join(args.find).strip()
     if sought and not sys.stdout.isatty():
-        told = listing(source, sought)
+        try:
+            told = listing(source, sought)
+        except (OSError, subprocess.SubprocessError) as problem:
+            return unread(problem)
         if told:
             return tell(lambda: told)
         print(nothing(source, sought), file=sys.stderr)

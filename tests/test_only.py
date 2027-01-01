@@ -370,6 +370,20 @@ class JustThese(unittest.TestCase):
         app.receive(Sample([*app.everyone(), proc(14, "Terminal Helper")], 0, 0))
         self.assertIn("Terminal Helper", self.names(app))                                         # Similar names started later count too
 
+    def test_the_name_of_an_ai_is_not_filled_in(self):
+        """It goes on with a folder, and the next one may be started in another."""
+        one, two = (replace(proc(pid, "claude"), app=f"claude {folder}", task=f"claude {folder}") for pid, folder in ((20, "shop"), (21, "api")))
+        found = offers("claude", [one], {}, 501, {})
+        self.assertEqual((found[0].name, found[0].want.fits(two)), ("claude", True))
+        self.assertEqual([o.name for o in offers("claude shop", [one], {}, 501, {})], ["claude shop"])
+
+    def test_numbers_used_again_over_the_hours(self):
+        """A number that belonged to make may belong to a browser hours later, and its children aren't make's."""
+        make, cc = proc(90, "make", start=1000.0), proc(91, "cc", ppid=90, start=1010.0)
+        zen, tab = proc(90, "Zen", start=9000.0), proc(92, "tab", ppid=90, start=9010.0)
+        for order in ([make, cc, zen, tab], [zen, tab, make, cc]):
+            self.assertEqual(Only(parse("make"), 1.0).recall(order).inside, {make.key, cc.key})
+
     def test_hints_never_end_with_dots(self):
         app = self.app()
         for state in "", "code", "없는것":

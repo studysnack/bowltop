@@ -178,8 +178,19 @@ class Only:
 
     def recall(self, procs: list[Proc]) -> Tree:
         """Of what the tape recorded, the ones in this scope and their family. Ones from before "show only this" are recognized by name too."""
-        tree = Tree(procs, {})
-        inside = tree.below([p for p in procs if p.key in self.ever or any(not w.key and w.fits(p) for w in self.wants)])
+        tree, held, kids = Tree(procs, {}), {}, {}
+        for p in procs:
+            held.setdefault(p.pid, set()).add(p.key)
+        for p in procs:                                         # Over hours a number may have belonged to several. The parent is the last one that started before the child
+            if before := [key for key in held.get(p.ppid, ()) if key[1] <= p.start + 1]:
+                kids.setdefault(max(before, key=lambda key: key[1]), []).append(p)
+        inside = {p.key: p for p in procs if p.key in self.ever or any(not w.key and w.fits(p) for w in self.wants)}
+        todo = list(inside)
+        while todo:
+            for p in kids.get(todo.pop(), ()):
+                if p.key not in inside:
+                    inside[p.key] = p
+                    todo.append(p.key)
         tree.inside, tree.up = set(inside), {p.pid: tree.up[p.pid] for p in inside.values()}
         return tree
 
@@ -292,7 +303,7 @@ def offers(text: str, procs: list[Proc], owners: dict[int, int], uid: int, place
                 homes[place] = Want(tidy(place), folder=place)
             place = os.path.dirname(place)
     rooms = sorted((offer(want, hits(want)) for want in homes.values() if want != typed), key=lambda o: (-len(o.procs), o.want.word))
-    if len(found) == 1 and set(found[0].procs) == set(whole.procs):
+    if len(found) == 1 and set(found[0].procs) == set(whole.procs) and not (typed.word.casefold() != found[0].want.word.casefold() and any(p.agent for p in found[0].tops)):       # The name of an AI goes on with its folder, and the next one may be in another
         app, found = found[0].want.word, []
         if app.casefold().startswith(typed.word.casefold()):                # If there is only one, complete the name. Similar ones started later still match
             whole = offer(Want(app), hits(Want(app)))

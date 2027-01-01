@@ -2,6 +2,7 @@
 import io
 import os
 import socket
+import subprocess
 import sys
 import time
 import unittest
@@ -192,6 +193,34 @@ class Rewind(unittest.TestCase):
             self.assertEqual(end.exception.code, 2)
             self.assertIn(told, said.getvalue())
             self.assertLessEqual(said.getvalue().count("\n"), 3)
+
+    def test_what_cannot_be_read_is_told_in_a_line(self):
+        for words in (["--why"], ["node"]):
+            with mock.patch.object(sys, "argv", ["bowltop", *words]), mock.patch.object(sys, "stderr", io.StringIO()) as said, mock.patch("src.app.time.sleep"), \
+                    mock.patch("src.app.RealSource.sample", side_effect=subprocess.TimeoutExpired("ps", 5)), mock.patch("src.app.RealSource.watch_net"), mock.patch.object(sys, "stdout", io.StringIO()):
+                self.assertEqual(main(), 1, words)
+            self.assertEqual(said.getvalue().count("\n"), 1, said.getvalue())
+
+    def test_words_measure_the_network_too(self):
+        source = mock.Mock(sample=lambda: Sample([], 0, 0))
+        with mock.patch("src.app.time.sleep"):
+            spell(source, False)
+        source.watch_net.assert_called_once_with()
+        source.close.assert_called_once_with()
+
+    def test_the_way_to_start_the_tray_is_not_offered(self):
+        with mock.patch.object(sys, "argv", ["bowltop", "--bar", "stop"]), mock.patch.object(sys, "stderr", io.StringIO()) as said, self.assertRaises(SystemExit):
+            main()
+        self.assertIn("on, off", said.getvalue())
+        self.assertNotIn("stay", said.getvalue())
+
+    def test_small_ones_that_kept_the_disk_busy_are_noted(self):
+        uid = DemoSource().uid
+        many = [proc(1000 + i, f"app{i}", mb=500, cpu=20, uid=uid) for i in range(400)]
+        busy = [replace(proc(5000, "backup", mb=1, uid=uid), disk=(3e8, 0.0)), replace(proc(5001, "sync", mb=1, uid=uid), net=(5e6, 0.0)), replace(proc(5002, "render", mb=1, uid=uid), gpu=90.0)]
+        tape = Tape(uid)
+        tape.add(Sample([*many, *busy], 0, 0), time.time())
+        self.assertLessEqual({"backup", "sync", "render"}, {p.name for p in tape.show(0).procs})
 
     def test_words_only_tell_what_the_system_is_at(self):
         source = DemoSource()
