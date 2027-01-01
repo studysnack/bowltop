@@ -17,9 +17,9 @@ from .procs import kept
 
 def stamp(source: Path) -> str:
     """Tells one version of the source from another. The times of installed files can't be trusted, so the contents are read."""
-    if source.suffix == ".exe":                                  # Made beforehand
+    if source.suffix == ".exe" or source.name == "udp.c":        # Made beforehand, or made of this one file. Building the helper again loses its permission
         return hashlib.sha256(source.read_bytes()).hexdigest()
-    return hashlib.sha256(b"".join(p.read_bytes() for p in sorted(source.parent.iterdir()) if p.suffix in (".c", ".h", ".swift"))).hexdigest()
+    return hashlib.sha256(b"".join(p.read_bytes() for p in sorted(source.parent.iterdir()) if p.suffix in (".c", ".h", ".swift") and p.name != "udp.c")).hexdigest()
 
 
 def current(source: Path, made: Path) -> bool:
@@ -39,13 +39,18 @@ def liner() -> tuple[Path, Path]:
     return ready if WINDOWS and ready.exists() else folder / "line.c", kept("bowltop-line" + ".exe" * WINDOWS)
 
 
+def equipped(tool: str) -> bool:
+    """Whether the compiler is really there. On a Mac without the tools, clang and swiftc only open a window asking to install them."""
+    return bool(shutil.which(tool)) and not (MAC and subprocess.run(["xcode-select", "-p"], capture_output=True).returncode)
+
+
 def renew() -> None:
     """After an upgrade, builds the status line aquarium again, or the old one would stay for good. Only if it was built before. Quiet: if it fails, the old one keeps working."""
     try:
         source, made = liner()
         if not made.exists() or current(source, made):
             return
-        if MAC and subprocess.run(["xcode-select", "-p"], capture_output=True).returncode:       # Without the tools, clang is only a window asking to install them
+        if not equipped(compiler()):
             return
         build(source, made, compiler(), "-O2", quiet=True)
     except (OSError, RuntimeError, ValueError):                  # RuntimeError: no home folder
@@ -58,7 +63,7 @@ def build(source: Path, made: Path, *tool: str, quiet: bool = False) -> bool:
     if current(source, made):
         return True
     ready = source.suffix == ".exe"
-    if not ready and not shutil.which(tool[0]):
+    if not ready and not equipped(tool[0]):
         say(tr("This install doesn't include the status line aquarium. Install with uv tool install bowltop, or get the zip from Releases") if WINDOWS else
             tr("The build tools are missing. Run xcode-select --install and try again") if MAC else
             tr("There's no C compiler. Install gcc and try again (sudo apt install gcc on Ubuntu, sudo dnf install gcc on Fedora)"), file=sys.stderr)
@@ -134,8 +139,8 @@ def shortened(made: Path) -> Path:
 
 def ours(command: str) -> bool:
     """Whether this is what calling wrote: the aquarium alone, maybe with a language. Up to 0.1.8 Windows could shorten its name too. A script of the user's own that only uses it isn't."""
-    one = re.fullmatch(r"""((?:'[^']*'|"[^"]*"|[^\s;&|<>'"])+)(?: \w+)?""", command)
-    return bool(one and re.search(r"[/\\](?:bowltop-line(?:\.exe)?|BOWLTO~\d\.EXE)$", re.sub("['\"]", "", one[1])))
+    one = re.fullmatch(r"""(?!\w+=)((?:'[^']*'|"[^"]*"|[^\s;&|<>'"])+)(?: [a-z]{2,3})?""", command)
+    return bool(one and re.search(r"[/\\](?:bowltop-line(?:\.exe)?|bowltop[/\\]BOWLTO~\d\.EXE)$", re.sub("['\"]", "", one[1])))
 
 
 def line(who: str, how: str, again: bool = True) -> int:
@@ -247,7 +252,7 @@ def bar(what: str = "on") -> int:
     if not build(source, made, "swiftc", "-O"):
         return 1
     start = kept("bowltop.command")                              # The file the menu's "Open the big aquarium" runs. Keeps the path with links unresolved, so it stays right after an upgrade
-    start.write_text(f"#!/bin/sh\nexec {shlex.quote(sys.executable)} {shlex.quote(os.path.abspath(sys.argv[0]))}\n", "utf-8")
+    start.write_text(f"#!/bin/sh\nexport BOWLTOP_LANG={shlex.quote(LANG)}\nexec {shlex.quote(sys.executable)} {shlex.quote(os.path.abspath(sys.argv[0]))}\n", "utf-8")
     start.chmod(0o755)
     subprocess.Popen([str(made)], env={**os.environ, "BOWLTOP_WORDS": str(LOCALES / f"{LANG}.json"), "BOWLTOP_OPEN": str(start)}, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True, cwd="/")
     print(tr("It's in the menu bar now, and stays when you close the terminal"))

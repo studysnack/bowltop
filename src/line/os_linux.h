@@ -55,6 +55,7 @@ static int words(int pid, char *buf, size_t room, char **out, int most) {
     char path[64];
     snprintf(path, sizeof path, "/proc/%d/cmdline", pid);
     int size = slurp(path, buf, room), n = 0;
+    if (size <= 0) return out[0] = NULL, 0;         // It has just ended
     while (size > 0 && !buf[size - 1]) size--;      // A program that wrote its own title leaves zeros behind
     for (char *s = buf; n < most && s < buf + size; s += strlen(s) + 1) out[n++] = s;
     if (n < most) out[n] = NULL;                    // The reader stops here

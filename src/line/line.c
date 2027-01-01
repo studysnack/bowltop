@@ -254,13 +254,12 @@ static double command(int pid, double born, int ai) {
     return !power ? 0 : ahead ? begun(pid) : born;                                         // That cmd has /q only when it was opened ahead of time
 }
 
-/// Gathers everything under one shell into one fish
-static void gather(Fish *a, int root) {
+/// Gathers everything under one shell into one fish. own: with exec the shell has become the command itself
+static void gather(Fish *a, int root, bool own) {
     int line[DEEP] = {root}, n = 1;
     double best = -1, sum = 0;
     bool named = false;                             // By what holds the port. npm and the like only stand above it
-    char said[64], *w[1];
-    const bool shell = !words(root, args, sizeof args, w, 1) || is_shell(base(w[0]));       // With exec it has become the command itself
+    char said[64];
     a->port = 0;                                    // Look again every time, so it doesn't stay a crab after the server stops
     for (int i = 0; i < n; i++) {
         double cpu = spent(line[i]);
@@ -269,9 +268,9 @@ static void gather(Fish *a, int root) {
         title(line[i], said, sizeof said);
         if (port) {
             a->port = port;
-            if ((i || !shell) && *said) { named = true; snprintf(a->name, sizeof a->name, "%s", said); }
+            if ((i || own) && *said) { named = true; snprintf(a->name, sizeof a->name, "%s", said); }
         }
-        if ((i || !shell) && !named && *said && cpu + i * 1e-6 >= best) { best = cpu + i * 1e-6; snprintf(a->name, sizeof a->name, "%s", said); }
+        if ((i || own) && !named && *said && cpu + i * 1e-6 >= best) { best = cpu + i * 1e-6; snprintf(a->name, sizeof a->name, "%s", said); }
         for (int k = 0; k < count && n < DEEP; k++) if (all[k].parent == line[i] && all[k].pid != line[i]) line[n++] = all[k].pid;
     }
     a->cpu = sum;                                   // Here this is still the total time used so far
@@ -433,7 +432,8 @@ int main(int argc, char **argv) {
         double since = all[i].parent != me || all[i].pid == came ? 0 : command(all[i].pid, all[i].start, me);
         Fish *a = NULL;
         for (int k = 0; k < t.many; k++) if (t.some[k].pid == all[i].pid && t.some[k].start > all[i].start - 1) a = &t.some[k];
-        if (!since && a && all[i].parent == me && words(a->pid, args, sizeof args, w, 64) && !is_shell(base(w[0]))) since = a->start;       // A shell that became its command with exec
+        bool own = !since && a && all[i].parent == me && (title(a->pid, name, sizeof name), *name);       // A shell that became its command with exec
+        if (own) since = a->start;
         if (!since && (!a || a->quiet || all[i].parent != me)) continue;
         bool fresh = !a;
         if (a) a->quiet = !since;                   // Between two short commands nothing may be running, so once is let pass
@@ -443,7 +443,7 @@ int main(int argc, char **argv) {
             *a = (Fish){.pid = all[i].pid, .start = since, .x = all[i].pid * 37 % 73, .way = all[i].pid % 2 ? 1 : -1};
         }
         a->seen = true;
-        gather(a, a->pid);
+        gather(a, a->pid, own);
         double total = a->cpu;
         a->cpu = fresh || gap <= 0.05 ? total / fmax(1, now - a->start) * 100 : fmax(0, total - a->used) / (now - t.at) * 100;
         a->used = total;
@@ -458,7 +458,7 @@ int main(int argc, char **argv) {
 
     // Draw
     int cols = (env = getenv("COLUMNS")) && atoi(env) > 0 ? atoi(env) - 4 : 76;
-    int room = cols >= 60 ? 34 : cols * 2 / 5;
+    int room = cols >= 76 ? 41 : cols >= 60 ? 34 : cols * 2 / 5;      // 41 fits "100% of 5-hour limit used, back in 4h 59m"
     wide = cols - room - 2;
     wide = wide > 48 ? 48 : wide;
     if (wide < 12) wide = 0, room = cols;

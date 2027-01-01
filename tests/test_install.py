@@ -99,6 +99,13 @@ class StatusLine(unittest.TestCase):
         self.assertEqual(self.words(json.dumps(tricky)), ["context 8% 남음", "5시간 한도 72% 씀, 1시간 1분 뒤 다시"])
         self.assertEqual(self.words('{"context_window": {"remaining_percentage": null}, "rate_limits": {"five_hour": {"used_percentage": 12}}}'), ["context 100% 남음", "5시간 한도 12% 씀"])
 
+    def test_when_a_limit_ends_is_never_cut(self):
+        text = json.dumps({"rate_limits": {"five_hour": {"used_percentage": 100, "resets_at": time.time() + 4 * 3600 + 59 * 60 + 30}}})
+        for cols in (80, 90, 120):
+            self.assertEqual(self.words(text, cols=cols)[1], "5시간 한도 100% 씀, 4시간 59분 뒤 다시", cols)
+            english = subprocess.run([str(self.made), "en"], input=text.encode(), capture_output=True, env={**os.environ, "COLUMNS": str(cols), "BOWLTOP_LINE_PID": "999999"}).stdout.decode()
+            self.assertIn("100% of 5-hour limit used, back in 4h 59m", re.sub(r"\x1b\[[\d;]*m", "", english), cols)
+
     def test_other_tools(self):
         """agy gives limits as a remaining fraction per name, and Copilot gives the context on its own screen separately."""
         agy = {"context_window": {"remaining_percentage": 85.76}, "quota": {"a}{": {"remaining_fraction": 0.9}, "gemini-weekly": {"remaining_fraction": 0.3, "reset_in_seconds": 7300, "more": {"x": ["}"]}}, "off": {"remaining_fraction": 0, "disabled": True}}}
@@ -253,6 +260,30 @@ class StatusLine(unittest.TestCase):
             shell.stdin.close()
 
     @unittest.skipUnless(SHELL and not WINDOWS, "셸이 있어야 한다")
+    def test_a_shell_that_becomes_a_script(self):
+        """Run by a shell, a script is a shell too by its first word."""
+        room = Path(self.folder.name) / "exec script"
+        (room / "shell-snapshots").mkdir(parents=True)
+        (room / "shell-snapshots" / "x.sh").write_text("")
+        script = room / "deploy.sh"
+        script.write_text("echo 1\nsleep 60\necho 2\n")
+        job = subprocess.Popen([SHELL, "-c", f"source {shlex.quote(str(room))}/shell-snapshots/x.sh; echo 0; read line; exec {shlex.join([SHELL, str(script)])}"],
+                               stdin=subprocess.PIPE, stdout=subprocess.PIPE, start_new_session=True, text=True)
+        try:
+            job.stdout.readline()
+            self.draw(pid=os.getpid())
+            job.stdin.write("\n")
+            job.stdin.flush()
+            job.stdout.readline()
+            for _ in range(3):
+                self.assertRegex(self.words(pid=os.getpid())[1], r"^deploy\.sh")
+                time.sleep(0.1)
+        finally:
+            end(job)
+            job.stdin.close()
+            job.stdout.close()
+
+    @unittest.skipUnless(SHELL and not WINDOWS, "셸이 있어야 한다")
     def test_a_shell_that_becomes_its_command(self):
         """With exec the same process goes on under another name."""
         room = Path(self.folder.name) / "exec"
@@ -380,6 +411,45 @@ class StatusLine(unittest.TestCase):
                 end(kid)
 
     @unittest.skipIf(WINDOWS or not CC, "거의 모든 윈도우에는 컴파일러가 없다")
+    def test_a_mac_without_the_tools(self):
+        """clang and swiftc are always there, and only open a window asking to install the real ones."""
+        from src import install
+        with tempfile.TemporaryDirectory() as home, mock.patch.object(install, "MAC", True), mock.patch.object(install.shutil, "which", return_value="/usr/bin/clang"), \
+                mock.patch.object(install.subprocess, "run", return_value=mock.Mock(returncode=2)) as run, mock.patch("builtins.print"):
+            source = Path(home) / "a.c"
+            source.write_text("int main(void) { return 0; }")
+            self.assertFalse(install.build(source, Path(home) / "a", "clang"))
+        self.assertEqual([call[0][0][0] for call in run.call_args_list], ["xcode-select"])
+
+    def test_the_helper_is_built_again_only_for_itself(self):
+        """Building it again loses the permission it was given."""
+        from src import install
+        with tempfile.TemporaryDirectory() as home:
+            line, udp = Path(home) / "line.c", Path(home) / "udp.c"
+            line.write_text("1")
+            udp.write_text("2")
+            before = install.stamp(line), install.stamp(udp)
+            line.write_text("3")
+            self.assertEqual([install.stamp(p) == was for p, was in zip((line, udp), before)], [False, True])
+            line.write_text("1")
+            udp.write_text("4")
+            self.assertEqual([install.stamp(p) == was for p, was in zip((line, udp), before)], [True, False])
+
+    @unittest.skipUnless(sys.platform == "darwin", "macOS에서만")
+    def test_the_big_aquarium_speaks_the_same_language(self):
+        from src import install
+        with tempfile.TemporaryDirectory() as home, mock.patch.object(install, "kept", lambda name: Path(home) / name), mock.patch.object(install, "build", return_value=True), \
+                mock.patch.object(install.subprocess, "run", return_value=mock.Mock(returncode=1)), mock.patch.object(install.subprocess, "Popen"), mock.patch.object(install, "LANG", "en"), mock.patch("builtins.print"):
+            self.assertEqual(install.bar(), 0)
+            said = (Path(home) / "bowltop.command").read_text()
+        self.assertIn("BOWLTOP_LANG=en\n", said)
+
+    def test_someone_elses_command_is_not_ours(self):
+        from src import install
+        for said, want in (("/x/bowltop/bowltop-line", True), ("/x/bowltop/bowltop-line en", True), ("FOO=1 /x/bowltop/bowltop-line", False), ("/x/bowltop/bowltop-line always", False),
+                           (r"C:\x\OTHER\BOWLTO~1.EXE", False)):
+            self.assertEqual(bool(install.ours(said)), want, said)
+
     def test_rebuilds_only_when_the_source_changed(self):
         """Writes nothing into the install folder, and judges by contents, not file times."""
         from src import install
