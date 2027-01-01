@@ -57,6 +57,7 @@ ReleaseNotesUrl: """ + f"https://github.com/studysnack/bowltop/releases/tag/v{ve
 ManifestType: defaultLocale
 """ + last, "utf-8")
 (folder / f"{name}.locale.ko-KR.yaml").write_text(head("locale") + """PackageLocale: ko-KR
+PrivacyUrl: https://github.com/studysnack/bowltop/blob/main/README.ko.md#%EA%B0%9C%EC%9D%B8%EC%A0%95%EB%B3%B4
 ShortDescription: 돌아가는 프로그램이 물고기로 헤엄치는 터미널 어항. 남아서 도는 것과 CPU를 많이 쓰는 것을 찾아 끕니다.
 ManifestType: locale
 """ + last, "utf-8")
