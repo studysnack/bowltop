@@ -406,10 +406,19 @@ def kept(name: str) -> Path:
     return (Path(data) if os.path.isabs(data) else Path.home() / ".local" / "share") / "bowltop" / name
 
 
+TASK = "bowltop awake"                                          # The task that --awake adds on Windows
+
+
+def vigil() -> Path:
+    """Where that task writes what it was told. In Program Files, where only an administrator can write."""
+    return Path(os.environ.get("ProgramFiles") or "C:/Program Files") / TASK / "requests.txt"
+
+
 class RealSource:
     """The real processes. What differs by system is in mac.py, linux.py and windows.py, and calling this gives the right one."""
 
     uid = 0
+    guessed = False            # Whether the power of each program is only a guess
 
     def __new__(cls):
         if cls is RealSource:
@@ -703,6 +712,7 @@ def unslow(source, slowed: list[Proc], brood: dict, procs: list[Proc]) -> list[P
 
 class DemoSource:
     """Fake processes. Catching them does nothing."""
+    guessed = False
 
     APPS = [("Browser", 1400, 14, 6), ("Editor", 620, 5, 3), ("Chat", 420, 4, 4), ("Music", 260, 2, 4),
             ("node", 310, 3, 60), ("python3", 900, 1, 130), ("Terminal", 120, 1, 5), ("Notes", 90, 1, 0),

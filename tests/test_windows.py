@@ -13,7 +13,7 @@ from unittest import mock
 
 from tests.common import HERE, proc, WINDOWS
 from src import procs
-from src.procs import MIC, SOUND, RealSource
+from src.procs import AWAKE, MIC, SOUND, RealSource
 
 
 @unittest.skipUnless(WINDOWS, "윈도우에서만")
@@ -175,7 +175,7 @@ class Windows(unittest.TestCase):
         self.src.sample()
         self.src.senses_at = 0
         self.src.sample()
-        self.assertEqual(set(self.src.senses) | set(self.src.numb), {"chip", "ears"})
+        self.assertEqual(set(self.src.senses) | set(self.src.numb), {"chip", "ears", "meter", "vigil"})
         broken = mock.Mock(side_effect=[OSError, mock.Mock(read=lambda: {7: 1.0})])
         self.assertEqual([self.src._sense("x", broken, {}) for _ in range(3)], [{}] * 3)
         self.assertEqual(broken.call_count, 1)
@@ -183,9 +183,39 @@ class Windows(unittest.TestCase):
         self.assertEqual(self.src._sense("x", broken, {}), {7: 1.0})
         del self.src.senses["x"]
         self.assertTrue(all(0 <= share <= 100 for share in self.src.gpu.values()))
-        self.assertTrue(all(set(holds) <= {MIC, SOUND} for holds in self.src.holds.values()))
+        self.assertTrue(all(set(holds) <= {MIC, SOUND, AWAKE} for holds in self.src.holds.values()))
         self.src.close()
         self.assertEqual(self.src.senses, {})
+
+    def test_whether_sleep_is_prevented(self):
+        """Anyone may ask this much. 0x80000002 keeps the screen on."""
+        from src.senses import asleep
+        before = asleep()
+        child = self.start("awake.py", "import ctypes, time\nctypes.windll.kernel32.SetThreadExecutionState(0x80000002)\nprint(2, flush=True)\ntime.sleep(60)\n")
+        child.stdout.readline()
+        time.sleep(0.5)
+        self.assertEqual(asleep(), before | 2)
+
+    def test_who_keeps_it_awake(self):
+        """What the task wrote names only the program, so of several processes the topmost is taken."""
+        from src import senses
+        uid, path = self.src.uid, "C:/Apps/Zen.exe"
+        ps = [replace(proc(10, "Zen", path=path), uid=uid), replace(proc(11, "Zen", path=path, ppid=10), uid=uid), replace(proc(12, "Zen", path="C:/Other/Zen.exe"), uid=uid), replace(proc(13, "Zen", path=path), uid=0)]
+        self.assertEqual(self.src.awake(ps, {"/apps/zen.exe"}), {10})
+        file = self.place / "requests.txt"
+        with mock.patch.object(senses, "vigil", return_value=file), mock.patch.object(senses, "asleep", side_effect=[1, 1, 3, 0]), mock.patch.object(senses.subprocess, "Popen") as run:
+            one = senses.Vigil()
+            self.assertEqual(one.read(), set())                  # Asked, and not answered yet
+            file.write_bytes(b"SYSTEM:\r\n[PROCESS] \\Device\\HarddiskVolume3\\Apps\\Zen.exe\r\n")
+            run.return_value.poll.return_value = 0
+            self.assertEqual((one.read(), run.call_count), ({"/apps/zen.exe"}, 1))
+            self.assertEqual((one.read(), run.call_count), ({"/apps/zen.exe"}, 2))       # Something more is prevented now, so it asks again
+            self.assertEqual(one.read(), set())
+
+    def test_nothing_is_asked_unless_allowed(self):
+        from src import senses
+        with mock.patch.object(senses, "vigil", return_value=self.place / "nowhere" / "requests.txt"), self.assertRaises(OSError):
+            senses.Vigil()
 
     def test_console_tells_how_wide_letters_are(self):
         done = self.place / "wide"

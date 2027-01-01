@@ -1,4 +1,4 @@
-"""Everything put outside the main screen: the aquariums in the menu bar and in an AI's status line, and the helper that counts UDP. Builds them and puts them in place."""
+"""Everything put outside the main screen: the aquariums in the menu bar and in an AI's status line, the helper that counts UDP, and the task that asks who keeps Windows awake. Builds them and puts them in place."""
 from __future__ import annotations
 
 import hashlib
@@ -12,7 +12,7 @@ import sys
 from pathlib import Path
 
 from .lang import LANG, LOCALES, MAC, WINDOWS, tr
-from .procs import kept
+from .procs import TASK, kept, vigil
 
 
 def stamp(source: Path) -> str:
@@ -232,6 +232,48 @@ def udp(how: str) -> int:
         print(tr("UDP is counted too. Open bowltop and video calls and games show up under network use. To turn it off: --udp off"))
         return 0
     print(tr("The helper is built. Now give it the permission by running this yourself:\n\n  sudo setcap cap_net_raw=ep {quote}\n\nThen run --udp again to see whether it works.\nOnly this small helper gets the permission, not bowltop. It looks at the address, port and length of packets and counts bytes for each port. It never reads or stores what is in them.", quote=shlex.quote(str(made))))
+    return 0
+
+
+def allowing(folder: str, sid: str) -> str:
+    """What is run with admin rights to turn --awake on. The task belongs to the system and runs Windows' own powercfg and nothing of ours, and its folder is one only administrators can write to.
+    So nobody gains anything by changing what the user can change. The user may only start it."""
+    ask = f'/d /c ""%SystemRoot%\\System32\\powercfg.exe" /requests > "{folder}\\new.txt" & move /y "{folder}\\new.txt" "{folder}\\requests.txt""'        # In one go, so half an answer is never read
+    return "; ".join(("$ErrorActionPreference = 'Stop'", f"New-Item -ItemType Directory -Force -Path '{folder}' | Out-Null",
+                      f"$a = New-ScheduledTaskAction -Execute ($env:SystemRoot + '\\System32\\cmd.exe') -Argument '{ask}'",
+                      "$p = New-ScheduledTaskPrincipal -UserId 'S-1-5-18' -RunLevel Highest",
+                      "$s = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 1)",
+                      f"Register-ScheduledTask -TaskName '{TASK}' -Action $a -Principal $p -Settings $s -Force | Out-Null",
+                      "$t = New-Object -ComObject Schedule.Service", "$t.Connect()",
+                      f"$t.GetFolder('\\').GetTask('{TASK}').SetSecurityDescriptor('O:BAG:SYD:P(A;;FA;;;BA)(A;;FA;;;SY)(A;;GRGX;;;{sid})', 0)",
+                      f"Start-ScheduledTask -TaskName '{TASK}'"))
+
+
+def forbidding(folder: str) -> str:
+    """And off again."""
+    return f"Unregister-ScheduledTask -TaskName '{TASK}' -Confirm:$false -ErrorAction SilentlyContinue; Remove-Item -Recurse -Force -Path '{folder}' -ErrorAction Stop"
+
+
+def awake(how: str) -> int:
+    """Lets Windows tell who keeps the computer awake. It only tells administrators, so the user allows one fixed question once."""
+    if not WINDOWS:
+        print(tr("Only Windows needs this. Here it is already shown"), file=sys.stderr)
+        return 1
+    from .windows import elevate, me
+    file = vigil()
+    if (how == "off") == (not file.parent.is_dir()):
+        print(tr("It's already off") if how == "off" else tr("It's already on. To turn it off: --awake off"))
+        return 0
+    print(tr("Windows will ask for admin rights to take out what --awake added") if how == "off" else
+          tr("Windows will ask for admin rights once. They go to a task that runs 'powercfg /requests' and nothing else, not to bowltop"), flush=True)
+    done = elevate(forbidding(str(file.parent)) if how == "off" else allowing(str(file.parent), me()))
+    if done is None:
+        print(tr("It wasn't allowed, so nothing has changed"), file=sys.stderr)
+        return 1
+    if done or (how == "off") == file.parent.is_dir():
+        print(tr("That didn't work"), file=sys.stderr)
+        return 1
+    print(tr("Turned off") if how == "off" else tr("Done. Open bowltop, and what keeps the computer awake has a cup of coffee. To turn it off: --awake off"))
     return 0
 
 

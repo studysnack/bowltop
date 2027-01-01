@@ -4,12 +4,12 @@ from __future__ import annotations
 from . import fish as art
 from .draw import ACCENT, FAINT, GRAY, Canvas, fit, width
 from .lang import MAC, WINDOWS, tr
-from .procs import AWAKE, PAUSED, SOUND, Proc
+from .procs import AWAKE, PAUSED, SOUND, Proc, vigil
 from .world import Creature, World
 
-# (caption, a few more words for a roomy window, [(body size, cells to the side, rows down, process state)], where it can be seen: m macOS, l Linux, w Windows)
+# (caption, a few more words for a roomy window, [(body size, cells to the side, rows down, process state)], where it can be seen: m macOS, l Linux, w Windows, W Windows with --awake)
 # If the caption is [(text, cells to the side)], each fish gets its own. Two different animals always do, and the words below then tell about both.
-HERE = "m" if MAC else "w" if WINDOWS else "l"
+HERE = "m" if MAC else "w" + "W" * vigil().parent.is_dir() if WINDOWS else "l"
 PAGES = (
     (tr("Size = memory"), tr("bigger uses more"), [("fish", 0, -5, 0.4, {}), ("fish", 3, 3, 0, {})], "mlw"),
     (tr("Color = CPU"), tr("orange is busy"), [("fish", 0, -5, 0.4, {"cpu": 2}), ("fish", 0, 0, 0.4, {"cpu": 40}), ("fish", 0, 5, 0.4, {"cpu": 100, "toil": 1})], "mlw"),
@@ -21,7 +21,7 @@ PAGES = (
     (tr("Using network"), tr("blue dots when heavy"), [("fish", 1, -4, 0, {"net": (3e6, 0)})], "mlw"),
     ([(tr("Disk"), -4.5), ("GPU", 4)], tr("sand and sparkles"), [("fish", 1, -4.5, -0.8, {"disk": (0, 2e7), "path": "e"}), ("fish", 1, 4, 0, {"gpu": 80, "path": "d"})], "mlw"),
     ([(tr("Sound"), -4), (tr("● mic"), 4)], tr("♪ playing, ● listening"), [("fish", 1, -4, 0.4, {"holds": (SOUND,)}), ("fish", 1, 4, 0.4, {})], "mlw"),
-    (tr("Prevents sleep"), tr("the computer stays on"), [("fish", 1, -2, 0, {"holds": (AWAKE,), "path": "fish"})], "ml"),
+    (tr("Prevents sleep"), tr("the computer stays on"), [("fish", 1, -2, 0, {"holds": (AWAKE,), "path": "fish"})], "mlW"),
     ([(tr("Orphan"), -5), (tr("Lost shell"), 4.5)], tr("their parent is gone"), [("fish", 1, -5, 0.4, {"orphan": True, "path": "fish"}), ("snail", 0, 4.5, 0.8, {"orphan": True})], "mlw"),
     (tr("Stopped"), tr("f lets it go on"), [("fish", 1, 0, 0, {"stat": "T", "path": "f"})], "mlw"),
     (tr("Waiting on disk"), tr("holding its breath"), [("fish", 1, 0, 0, {"stat": "U"})], "ml"),
@@ -32,7 +32,7 @@ COLUMNS, TALL = 5, 5            # Five across, five rows each
 
 def pages(here: str = HERE) -> list:
     """Leaves out what this system can never show."""
-    return [page for page in PAGES if here in page[3]]
+    return [page for page in PAGES if set(here) & set(page[3])]
 
 
 class Guide(World):

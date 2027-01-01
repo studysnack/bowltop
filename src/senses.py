@@ -1,11 +1,15 @@
-"""What Windows tells about the graphics chip and sound, for each program and without admin rights. Through PDH and COM, with only the standard library."""
+"""What Windows tells about the graphics chip, sound, power and sleep. Through PDH and COM, with only the standard library. Only who prevents sleep needs admin rights, once (--awake)."""
 from __future__ import annotations
 
 import ctypes
+import os
 import re
+import subprocess
 import threading
 import time
 from ctypes import wintypes as w
+
+from .procs import TASK, vigil
 
 PTR, SIZE = ctypes.c_void_p, ctypes.c_size_t
 RENDER, CAPTURE = 0, 1           # Speakers, microphones
@@ -43,9 +47,9 @@ class Share(ctypes.Structure):
 
 
 class Chip:
-    """The "GPU Engine" counters."""
+    """The "GPU Engine" counters, or others of the kind."""
 
-    def __init__(self) -> None:
+    def __init__(self, what: str = r"\GPU Engine(*)\Utilization Percentage") -> None:
         self.pdh = pdh = ctypes.WinDLL("pdh")
         for call, takes in ((pdh.PdhOpenQueryW, (w.LPCWSTR, SIZE, PTR)), (pdh.PdhAddEnglishCounterW, (PTR, w.LPCWSTR, SIZE, PTR)), (pdh.PdhCollectQueryData, (PTR,)),
                             (pdh.PdhGetFormattedCounterArrayW, (PTR, w.DWORD, PTR, PTR, PTR)), (pdh.PdhCloseQuery, (PTR,))):
@@ -53,18 +57,22 @@ class Chip:
         self.query, self.counter, self.lock = PTR(), PTR(), threading.Lock()        # bowltop may close it while it is being read in the background
         if pdh.PdhOpenQueryW(None, 0, ctypes.byref(self.query)):
             raise OSError("pdh")
-        if pdh.PdhAddEnglishCounterW(self.query, r"\GPU Engine(*)\Utilization Percentage", 0, ctypes.byref(self.counter)):
+        if pdh.PdhAddEnglishCounterW(self.query, what, 0, ctypes.byref(self.counter)):
             self.close()
-            raise OSError("no GPU Engine")
+            raise OSError("no such counter")
 
     def read(self) -> dict[int, float]:
         """How busy it was since the last read. Nothing the first time."""
-        with self.lock:
-            return self._read() if self.query else {}
+        return busiest(self.rows())
 
-    def _read(self) -> dict[int, float]:
+    def rows(self) -> list[tuple[str, float]]:
+        """[(name, value)], as they are."""
+        with self.lock:
+            return self._rows() if self.query else []
+
+    def _rows(self) -> list[tuple[str, float]]:
         if self.pdh.PdhCollectQueryData(self.query):
-            return {}
+            return []
         size, many = w.DWORD(0), w.DWORD(0)
         for _ in range(3):                                     # The list can grow between asking how long it is and getting it
             room = ctypes.create_string_buffer(size.value + 1)
@@ -73,15 +81,103 @@ class Chip:
             if said != 0x800007D2:                             # PDH_MORE_DATA
                 break
         if said or not size.value:
-            return {}
+            return []
         rows = ctypes.cast(room, ctypes.POINTER(Share))
-        return busiest([(rows[i].name, rows[i].said.value) for i in range(many.value) if rows[i].said.status in (0, 1) and rows[i].name])
+        return [(rows[i].name, rows[i].said.value) for i in range(many.value) if rows[i].said.status in (0, 1) and rows[i].name]
 
     def close(self) -> None:
         with self.lock:
             if self.query:
                 self.pdh.PdhCloseQuery(self.query)
                 self.query = PTR()
+
+
+class Meter:
+    """How much power the processor draws (W), which it counts itself. Windows 11 passes it on. Nothing in a virtual machine, or where the chip doesn't tell."""
+
+    def __init__(self) -> None:
+        self.chip = Chip(r"\Energy Meter(*)\Power")
+
+    def read(self) -> float:
+        """The average since the last read. 0 if unknown."""
+        return sum(much for name, much in self.chip.rows() if re.match(r"RAPL_Package\d+_PKG$", name, re.I)) / 1000       # In mW. The other rows are parts of it, or the memory
+
+    def close(self) -> None:
+        self.chip.close()
+
+
+class Bill:
+    """Splits the power of the processor among programs by CPU use. Windows tells nobody's own share, so this is a guess: some work draws half again as much as other work.
+    A processor at rest draws power too, and that is nobody's. How much it is shows once the load has gone up and down a little. Until then nothing is said."""
+    MOST, FEWEST = 150, 6            # How many past looks to learn from
+
+    def __init__(self) -> None:
+        self.past: list[tuple[float, float]] = []              # (CPU use of everyone in cores, W)
+
+    def __call__(self, drawn: float, loads: dict) -> dict:
+        """{who: W} from {who: cores in use}."""
+        load = sum(loads.values())
+        if drawn <= 0:
+            return {}
+        self.past = [*self.past, (load, drawn)][-self.MOST:]
+        each, rest = self.line()
+        if not each or not load:
+            return {}
+        known = each * load                                    # What such a load draws on average, and then what was really drawn now, unless that is far off
+        whole = max(known * 0.6, min(known * 1.6, drawn - rest))
+        return {who: whole * much / load for who, much in loads.items()}
+
+    def line(self) -> tuple[float, float]:
+        """(W for each core in use, W at rest). (0, 0) while that can't be told."""
+        many = len(self.past)
+        if many < self.FEWEST:
+            return 0.0, 0.0
+        x, y = (sum(at[i] for at in self.past) / many for i in (0, 1))
+        wide = sum((a - x) ** 2 for a, _ in self.past)
+        both, tall = sum((a - x) * (b - y) for a, b in self.past), sum((b - y) ** 2 for _, b in self.past)
+        if wide / many < 0.15 ** 2 or both <= 0 or both * both < 0.3 * wide * tall:        # It hardly changed, or not along with the load
+            return 0.0, 0.0
+        each = min(both / wide, y / x)                         # At rest it can't draw less than nothing
+        return each, y - each * x
+
+
+def asleep() -> int:
+    """What is being prevented right now: 1 sleep, 2 turning the screen off, 3 both. Anyone may ask this much, but not who does it."""
+    call, out = ctypes.WinDLL("powrprof").CallNtPowerInformation, w.ULONG()
+    call.argtypes, call.restype = (ctypes.c_int, PTR, w.ULONG, PTR, w.ULONG), ctypes.c_long
+    return out.value & 3 if call(16, None, 0, ctypes.byref(out), 4) == 0 else 0
+
+
+def askers(said: str) -> set[str]:
+    """The programs in what powercfg /requests prints, as paths without the drive. Windows writes \\Device\\HarddiskVolume3 in its place."""
+    return {found.replace("\\", "/").casefold() for found in re.findall(r"^\[[^\]]*\] \\Device\\[^\\\r\n]+(\\[^\r\n]+\.exe)[ \t\r]*$", said, re.M | re.I)}
+
+
+class Vigil:
+    """Who keeps the computer awake. Windows tells only administrators, so with --awake the user adds a task that runs powercfg /requests and nothing else. Here it is only started, and its answer read."""
+    AGAIN = 20                       # Seconds between asking, and how old an answer may be at most is twice that
+
+    def __init__(self) -> None:
+        self.file = vigil()
+        self.asked, self.state, self.job = float("-inf"), 0, None
+        if not self.file.parent.is_dir():
+            raise OSError("not turned on")
+
+    def read(self) -> set[str]:
+        state, now = asleep(), time.monotonic()
+        if state and (state != self.state or now - self.asked > self.AGAIN) and (self.job is None or self.job.poll() is not None):
+            self.asked = now
+            self.job = subprocess.Popen(["schtasks", "/run", "/tn", TASK], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=0x08000000)       # No window
+        self.state = state
+        if not state:
+            return set()
+        try:
+            if time.time() - self.file.stat().st_mtime > self.AGAIN * 2 + 10:
+                return set()
+            with open(self.file, "rb") as f:
+                return askers(f.read(1 << 18).decode("oem" if os.name == "nt" else "utf-8", "replace"))
+        except OSError:                                        # Not written yet
+            return set()
 
 
 class Guid(ctypes.Structure):

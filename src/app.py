@@ -19,11 +19,11 @@ from . import fish as art
 from .draw import ACCENT, FAINT, GRAY, LAMP, Canvas, Painter, bright, fit, fold, heat, still, width
 from .diary import CAUGHT, LONG, WORTH, Diary
 from .guide import Guide
-from .install import bar, line, renew, udp
+from .install import awake, bar, line, renew, udp
 from .lang import LANGS, MAC, WINDOWS, also, tr
 from .only import ADDRESS, Offer, Only, Run, Tree, Want, homely, number, offers, parse, tidy
 from .procs import (AWAKE, HOME, LONG_ARGS, MIC, NAP, ORPHAN, SHELLS, SOUND, STATES, STOPPED, ZOMBIE, DemoSource, Proc, RealSource, Sampler,
-                   clean, descendants, leader_of, says, unslow)
+                   clean, descendants, leader_of, says, unslow, vigil)
 from .tape import Past, Tape, busiest
 from .term import Console, Terminal, browse, copy, guard, notifies, notify, prepare, window
 from .why import BAD, NOTE, Reason, chore, reasons
@@ -53,7 +53,7 @@ LEGEND = [(tr("Size"), tr("memory")), (tr("Color"), "CPU"), (tr("Depth"), tr("ag
           (tr("Bones"), tr("zombie")), (tr("Specks"), tr("network")), (tr("Note"), tr("sound", "holding")), (tr("Coffee"), tr("no sleep")), (tr("Surface"), tr("past CPU")), (tr("Sand"), tr("disk")), (tr("Slug"), tr("lost shell")), (tr("Moss"), tr("over a day"))]
 
 ALL = tr("show all")            # The way back from "show only this"
-ABSENT = {tr("Coffee"), tr("Puffer"), tr("Bones")} if WINDOWS else set()        # What this system can never show
+ABSENT = {tr("Puffer"), tr("Bones"), *[tr("Coffee")] * (not vigil().parent.is_dir())} if WINDOWS else set()        # What this system can never show
 
 TOPICS = [tr("busy"), tr("server"), tr("DB"), tr("orphan"), tr("stopped"), tr("zombie"), tr("memory"), tr("network"), tr("disk"), tr("GPU"), tr("battery"), tr("mic"), tr("sound"), tr("awake"), tr("AI")]
 HOLDS = {MIC: (tr("using the mic"), ("mic", "microphone")), SOUND: (tr("playing sound"), ("sound", "speaker")), AWAKE: (tr("prevents sleep"), ("awake", "sleep", "coffee"))}      # Description and search words
@@ -424,7 +424,7 @@ class App:
             name, keys, before, _ = self.easing
             after, self.easing = sum(p.watts for p in sample.procs if p.key in keys), None
             if before >= 0.5 and after < before * 0.7 and keys & here.keys():
-                self.say(tr("{name}: power went down from {before:.1f}W to {after:.1f}W", name=name, before=before, after=after), 8)
+                self.say(tr("{name}: power went down from {before} to {after}", name=name, before=self.power(before), after=self.power(after)), 8)
         self.iced = {k: p for k, p in self.iced.items() if k in still or now - p[1] < 5}
         for key, when in list(self.thawed.items()):
             if now - when > 1:
@@ -512,10 +512,14 @@ class App:
         if ring:
             self.alarms.append(text)
 
+    def power(self, much: float, unit: str = "W", digits: int = 1) -> str:
+        """As in 4.1W. Where it is only a guess, it says so and leaves out what nobody can know."""
+        return tr("~{much}", much=f"{much:.0f}{unit}" if much >= 9.5 else f"{much:.1g}{unit}") if self.source.guessed else f"{much:.{digits}f}{unit}"
+
     def record(self, run: Run) -> str:
         """2m 13s · peak CPU 640% · 3.1GB · 14 fish · 41s faster than the last"""
         gap, power = self.only.quicker(), run.joules / 3600
-        return self.facts(took(run.took), tr("peak CPU {cpu:.0f}%", cpu=run.cpu), size(run.mb), tr("{many} fish", many=run.many), *[f"{power:.1f}Wh"] * (power >= 0.05),
+        return self.facts(took(run.took), tr("peak CPU {cpu:.0f}%", cpu=run.cpu), size(run.mb), tr("{many} fish", many=run.many), *[self.power(power, "Wh")] * (power >= 0.05),
                           *[tr("{took} faster than before", took=took(gap)) if gap > 0 else tr("{took} slower than before", took=took(-gap))] * bool(gap))
 
     def narrow(self, wants: list[Want], along: Only | None = None) -> None:
@@ -1414,7 +1418,7 @@ class App:
                 (traffic(p.net), sum(p.net)) if p.online and says(q, "internet", "network") else
                 (digging(p.disk), sum(p.disk)) if max(p.disk) >= 5e5 and says(q, "disk") else
                 (f"{p.gpu:.0f}%", p.gpu) if p.gpu >= 3 and says(q, "gpu", "graphics") else
-                (f"{p.watts:.2f}W", p.watts) if p.watts >= 0.02 and says(q, "power", "battery") else
+                (self.power(p.watts, digits=2), p.watts) if p.watts >= 0.02 and says(q, "power", "battery") else
                 (f"+{size(gain)}", gain) if gain and says(q, "memory") else
                 (lasting(toil), toil) if toil and q in also("busy", "sweat") else ("", 0.0))
 
@@ -1600,7 +1604,7 @@ class App:
                 keys.remove(("x", tr("kill")))
         if c:
             p = c.proc
-            facts = [size(p.mb), f"CPU {p.cpu:.0f}%" + (f" {p.watts:.1f}W" if p.watts >= 0.05 else "") + (f" {lasting(self.world.toiled[p.key])}" if p.key in self.world.toiled else ""), ago(time.time() - p.start), f"PID {p.pid}"]
+            facts = [size(p.mb), f"CPU {p.cpu:.0f}%" + (" " + self.power(p.watts) if p.watts >= (0.5 if self.source.guessed else 0.05) else "") + (f" {lasting(self.world.toiled[p.key])}" if p.key in self.world.toiled else ""), ago(time.time() - p.start), f"PID {p.pid}"]
             state = self.state(c)
             if state:
                 facts.insert(0, state)
@@ -1705,7 +1709,7 @@ class App:
             text = fit(name, wide - width(many)) + many
             left = sum(p.key in here for p in ps)
             power = sum(p.watts for p in ps)
-            lines.append([("  " + text + " " * (wide - width(text) + 2), INK), (f"CPU {load:>4.0f}%", heat(load)), (f"  {size(sum(p.mb for p in ps)):>7}", GRAY), ((f"  {power:>5.1f}W" if power >= 0.05 else " " * 8) * drained, GRAY),
+            lines.append([("  " + text + " " * (wide - width(text) + 2), INK), (f"CPU {load:>4.0f}%", heat(load)), (f"  {size(sum(p.mb for p in ps)):>7}", GRAY), ((f"{'':{max(1, 8 - width(said))}}{said}" if (said := self.power(power) if power >= 0.05 else "") else " " * 8) * drained, GRAY),
                           ("" if left else gone, FAINT)])
         if len(lines) == 1:
             lines.append([(tr("  It was quiet then") if self.past.inside(then.procs) else tr("  It wasn't running then"), GRAY)])
@@ -1914,7 +1918,7 @@ class App:
         lines: list = [[(tr("Ended programs"), HOT), (tr("  Since you opened the aquarium"), GRAY)]]
         whole, eaters = self.diary.eaters()
         if eaters:                                          # If they don't all fit, drop the smallest first
-            total = tr(" ({whole:.1f}Wh in all)", whole=whole) if whole >= 0.1 else ""
+            total = tr(" ({whole} in all)", whole=self.power(whole, "Wh")) if whole >= 0.1 else ""
             while len(eaters) > 1 and width(self.facts(*(f"{fit(a, 18)} {n}%" for a, n in eaters)) + total) > self.cols - 16:
                 eaters.pop()
             lines.append([(tr("  Energy  "), GRAY), (self.facts(*(f"{fit(a, 18)} {n}%" for a, n in eaters)), INK), (total, FAINT)])
@@ -2279,6 +2283,7 @@ def main() -> int:
     ap.add_argument("--bar", nargs="?", const="on", choices=("on", "off", *["stay"] * (sys.argv[1:] == ["--bar", "stay"])), metavar="{on,off}", help=tr("put a little aquarium in the menu bar, or in the tray on Linux and Windows. Add off to take it out"))        # stay is what on starts, and nothing to offer
     ap.add_argument("--line", nargs="+", metavar="AI", help=tr("put a two-line aquarium in the status line of claude, agy, copilot or qwen. Add off to take it out"))
     ap.add_argument("--udp", nargs="?", const="on", choices=("on", "off"), help=tr("count UDP in network use too. Needs admin rights once to allow it. Add off to turn it off (Linux)"))
+    ap.add_argument("--awake", nargs="?", const="on", choices=("on", "off"), help=tr("show what keeps the computer awake. Needs admin rights once to allow it. Add off to turn it off (Windows)"))
     ap.add_argument("--claude", nargs="?", const="on", choices=("on", "off"), help=argparse.SUPPRESS)        # The old name. The same as --line claude
     ap.add_argument("--why", action="store_true", help=tr("just say in words why things are slow, then exit"))
     ap.add_argument("--photo", action="store_true", help=tr("print one still picture and exit"))
@@ -2293,6 +2298,8 @@ def main() -> int:
         args.line = ["claude", args.claude]
     if args.udp:
         return udp(args.udp)
+    if args.awake:
+        return awake(args.awake)
     if args.line:
         who, how = args.line[0], args.line[1:] or ["on"]
         if who not in ("claude", "agy", "copilot", "qwen") or how not in (["on"], ["off"]):

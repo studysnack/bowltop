@@ -6,13 +6,14 @@ import io
 import os
 import re
 import socket
+import subprocess
 import time
 from ctypes import wintypes as w
 from dataclasses import replace
 
 from .lang import tr
-from .procs import MIC, RUNNERS, SHELLS, SOUND, Pace, Proc, RealSource, clean
-from .senses import Chip, Ears
+from .procs import AWAKE, MIC, RUNNERS, SHELLS, SOUND, Pace, Proc, RealSource, clean
+from .senses import Bill, Chip, Ears, Meter, Vigil
 
 kernel, nt, user = (ctypes.WinDLL(name, use_last_error=True) for name in ("kernel32", "ntdll", "user32"))
 advapi, iphlp = ctypes.WinDLL("advapi32", use_last_error=True), ctypes.WinDLL("iphlpapi")
@@ -27,7 +28,7 @@ for call, back, takes in (
         (kernel.ReadProcessMemory, w.BOOL, (w.HANDLE, PTR, PTR, SIZE, PTR)), (kernel.GlobalMemoryStatusEx, w.BOOL, (PTR,)), (kernel.GetSystemPowerStatus, w.BOOL, (PTR,)),
         (nt.NtQuerySystemInformation, ctypes.c_long, (w.ULONG, PTR, w.ULONG, PTR)), (nt.NtQueryInformationProcess, ctypes.c_long, (w.HANDLE, w.ULONG, PTR, w.ULONG, PTR)),
         (nt.NtSuspendProcess, ctypes.c_long, (w.HANDLE,)), (nt.NtResumeProcess, ctypes.c_long, (w.HANDLE,)),
-        (advapi.OpenProcessToken, w.BOOL, (w.HANDLE, w.DWORD, PTR)), (advapi.GetTokenInformation, w.BOOL, (w.HANDLE, w.DWORD, PTR, w.DWORD, PTR)), (advapi.GetLengthSid, w.DWORD, (PTR,)),
+        (advapi.OpenProcessToken, w.BOOL, (w.HANDLE, w.DWORD, PTR)), (advapi.GetTokenInformation, w.BOOL, (w.HANDLE, w.DWORD, PTR, w.DWORD, PTR)), (advapi.GetLengthSid, w.DWORD, (PTR,)), (advapi.ConvertSidToStringSidW, w.BOOL, (PTR, PTR)), (kernel.LocalFree, PTR, (PTR,)), (kernel.GetExitCodeProcess, w.BOOL, (w.HANDLE, PTR)),
         (iphlp.GetExtendedTcpTable, w.DWORD, (PTR, PTR, w.BOOL, w.ULONG, w.ULONG, w.ULONG)),
         (user.IsWindowVisible, w.BOOL, (w.HWND,)), (user.GetWindowThreadProcessId, w.DWORD, (w.HWND, PTR)), (user.PostMessageW, w.BOOL, (w.HWND, w.UINT, w.WPARAM, w.LPARAM)),
         (user.CreateWindowExW, w.HWND, (w.DWORD, w.LPCWSTR, w.LPCWSTR, w.DWORD, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, w.HWND, PTR, PTR, PTR)), (user.DestroyWindow, w.BOOL, (w.HWND,)),
@@ -146,6 +147,39 @@ def owner_of(handle: int) -> bytes:
         return ctypes.string_at(sid, advapi.GetLengthSid(sid))
     finally:
         kernel.CloseHandle(token)
+
+
+def me() -> str:
+    """Who the user is, as in S-1-5-21-…"""
+    sid, text = ctypes.create_string_buffer(owner_of(kernel.GetCurrentProcess())), w.LPWSTR()
+    check(advapi.ConvertSidToStringSidW(sid, ctypes.byref(text)))
+    try:
+        return text.value or ""
+    finally:
+        kernel.LocalFree(ctypes.cast(text, PTR))
+
+
+class Launch(ctypes.Structure):
+    """SHELLEXECUTEINFOW"""
+    _fields_ = [("size", w.DWORD), ("mask", w.ULONG), ("owner", PTR), ("verb", w.LPCWSTR), ("file", w.LPCWSTR), ("words", w.LPCWSTR), ("folder", w.LPCWSTR), ("show", ctypes.c_int), ("made", PTR),
+                ("ids", PTR), ("kind", w.LPCWSTR), ("key", PTR), ("hot", w.DWORD), ("icon", PTR), ("job", PTR)]
+
+
+def elevate(script: str) -> int | None:
+    """Runs this in PowerShell after Windows has asked for admin rights. Gives its exit code, or None if the user said no."""
+    call = ctypes.WinDLL("shell32", use_last_error=True).ShellExecuteExW
+    call.argtypes, call.restype = (PTR,), w.BOOL
+    asked = Launch(size=ctypes.sizeof(Launch), mask=0x40, verb="runas", file=os.environ.get("SystemRoot", r"C:\Windows") + r"\System32\WindowsPowerShell\v1.0\powershell.exe",
+                   words=subprocess.list2cmdline(["-NoProfile", "-NonInteractive", "-Command", script]), show=0)
+    if not call(ctypes.byref(asked)) or not asked.job:
+        return None
+    try:
+        kernel.WaitForSingleObject(asked.job, 60000)
+        code = w.DWORD()
+        check(kernel.GetExitCodeProcess(asked.job, ctypes.byref(code)))
+        return code.value
+    finally:
+        kernel.CloseHandle(asked.job)
 
 
 def boxed(handle: int) -> bool:
@@ -330,6 +364,7 @@ class Pipe(io.RawIOBase):
 
 
 class WindowsSource(RealSource):
+    guessed = True
     uid = 1000                 # Windows has no numeric users, so the user's own count as 1000 and others as 0
 
     def __init__(self) -> None:
@@ -344,6 +379,7 @@ class WindowsSource(RealSource):
         self.senses: dict[str, object] = {}                    # The graphics chip and sound
         self.numb: dict[str, float] = {}                       # When to ask again after one failed
         self.senses_at = float("-inf")
+        self.bill, self.watts = Bill(), {}
 
     def face(self, pid: int) -> tuple[bool, str, bool]:
         try:
@@ -427,8 +463,9 @@ class WindowsSource(RealSource):
         self.metered = carried(kernel.GetCurrentProcess()) is not None
 
     def close(self) -> None:
-        if self.senses.get("chip"):
-            self.senses["chip"].close()
+        for name in ("chip", "meter"):
+            if self.senses.get(name):
+                self.senses[name].close()
         self.senses = {}
 
     def _sense(self, name: str, kind, nothing):
@@ -465,13 +502,23 @@ class WindowsSource(RealSource):
             self.senses_at = now + 1
             self.gpu = self._sense("chip", Chip, {})
             playing, recording = self._sense("ears", Ears, (set(), set()))
-            self.holds = {pid: (*([MIC] if pid in recording else ()), *([SOUND] if pid in playing else ())) for pid in playing | recording}
+            awake = self.awake(procs, self._sense("vigil", Vigil, set()))
+            self.holds = {pid: (*([MIC] if pid in recording else ()), *([SOUND] if pid in playing else ()), *([AWAKE] if pid in awake else ())) for pid in playing | recording | awake}
+            self.watts = self.bill(self._sense("meter", Meter, 0.0), {p.key: p.cpu / 100 for p in procs})
         if now < self.ports_at:
             return
         self.ports_at = now + 6
         self.ports = listening()
         power = Power()
         self.mood = 0, bool(kernel.GetSystemPowerStatus(ctypes.byref(power)) and power.saver == 1)
+
+    def awake(self, procs: list[Proc], paths: set[str]) -> set[int]:
+        """The user's programs at these paths. Of an app with many processes only the topmost, since it can't be told which one it was."""
+        mine = {p.pid: p for p in procs if p.uid == self.uid and p.path[1:2] == ":" and p.path[2:].casefold() in paths}
+        return {pid for pid, p in mine.items() if p.ppid not in mine or mine[p.ppid].path != p.path}
+
+    def inside(self, procs: list[Proc]) -> dict[tuple, tuple]:
+        return {p.key: (p.rss, p.disk, self.watts.get(p.key, 0.0), p.used) for p in procs}
 
     def weigh(self) -> Memory:
         found = Memory(size=ctypes.sizeof(Memory))

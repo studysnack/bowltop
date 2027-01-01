@@ -1,5 +1,7 @@
 """Why it is slow, and what a system program is doing"""
+import io
 import os
+import random
 import subprocess
 import sys
 import tempfile
@@ -8,9 +10,8 @@ from dataclasses import replace
 from unittest import mock
 
 from tests.common import proc
-from src import why
-from src.app import App
-from src import mac
+from src import mac, senses, why
+from src.app import App, main
 from src.procs import DemoSource, RealSource, Sample
 from src.world import SIGNS, Creature, World
 
@@ -154,6 +155,52 @@ class Insides(unittest.TestCase):
                 child.stdin.close()
                 child.stdout.close()
         self.assertEqual(mac.Insides().read([replace(me[0], pid=1)]), {})                    # Can't see someone else's
+
+    def test_power_is_split_by_use(self):
+        """Windows only tells what the whole processor draws: here 40W at rest and 14W for each core in use."""
+        bill, rng = senses.Bill(), random.Random(1)
+        drawn = lambda load: 40 + 14 * load + rng.uniform(-3, 3)
+        self.assertEqual(bill(0.0, {"a": 1.0}), {})                # No such counter here
+        for _ in range(20):
+            self.assertEqual(bill(40 + rng.uniform(-3, 3), {"a": 0.02, "b": 0.03}), {})     # At rest there is no telling yet
+        for load in (2.0, 4.0, 1.0, 0.1, 3.0, 0.2):
+            said = bill(drawn(load), {"a": load * 0.75, "b": load * 0.25})
+        for load in (4.0, 2.0):
+            said = bill(drawn(load), {"a": load * 0.75, "b": load * 0.25, "c": 0.0})
+            self.assertAlmostEqual(said["a"] / said["b"], 3)
+            self.assertTrue(0.7 < sum(said.values()) / (14 * load) < 1.3, (load, said))
+            self.assertEqual(said["c"], 0)
+        self.assertLess(bill(drawn(0.05), {"a": 0.05})["a"], 2)    # What the processor draws at rest isn't put on whoever does a little
+        self.assertEqual(bill(50.0, {}), {})
+
+    def test_power_that_does_not_follow_the_load(self):
+        bill = senses.Bill()
+        for i in range(60):
+            said = bill(60.0 if i % 2 else 30.0, {"a": [0.1, 0.1, 3.0, 3.0][i % 4]})
+        self.assertEqual(said, {})
+
+    def test_a_guess_looks_like_one(self):
+        app = App(DemoSource(), 110, 34, demo=True)
+        self.assertEqual([app.power(w) for w in (4.13, 41.0)], ["4.1W", "41.0W"])
+        app.source.guessed = True
+        self.assertEqual([app.power(w) for w in (0.62, 4.13, 9.7, 41.3)], ["약 0.6W", "약 4W", "약 10W", "약 41W"])
+        for _ in range(3):
+            app.receive(app.source.sample())
+        app.show(max(app.everyone(), key=lambda p: p.watts))
+        self.assertIn("약 ", "".join(c for row in app.draw().cells[-4:] for c, _ in row).replace("\0", ""))
+
+    def test_who_asked_to_stay_awake(self):
+        said = ("DISPLAY:\r\n[PROCESS] \\Device\\HarddiskVolume3\\Program Files\\My Player\\play it.exe\r\nVideo Wake Lock\r\n\r\n"
+                "SYSTEM:\r\n[DRIVER] Realtek Audio (HDAUDIO\\FUNC_01)\r\nAn audio stream is currently in use.\r\n[프로세스] \\Device\\HarddiskVolume3\\Apps\\Zen.exe\r\n"
+                "[SERVICE] \\Device\\HarddiskVolume3\\Windows\\System32\\svchost.exe (UsoSvc)\r\n\r\nEXECUTION:\r\nNone.\r\n")
+        self.assertEqual(senses.askers(said), {"/program files/my player/play it.exe", "/apps/zen.exe"})
+        self.assertEqual(senses.askers("DISPLAY:\r\nNone.\r\n"), set())
+
+    @unittest.skipIf(sys.platform == "win32", "윈도우가 아닌 곳")
+    def test_only_windows_needs_to_be_asked(self):
+        with mock.patch.object(sys, "argv", ["bowltop", "--awake"]), mock.patch.object(sys, "stderr", io.StringIO()) as told:
+            self.assertEqual(main(), 1)
+        self.assertIn("윈도우에서만", told.getvalue())
 
     def test_sand_and_sparks(self):
         for kind, y in (("fish", 5), ("fish", 27), ("crab", 27)):
