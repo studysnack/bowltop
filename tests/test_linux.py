@@ -255,6 +255,28 @@ class Linux(unittest.TestCase):
             self.assertIsNone(src.slow(one, False))
         self.assertEqual((nices, src.nices, src.strands), ({400: 0, 401: 12, 402: 0}, {}, {}))
 
+    def test_how_to_undo_names_such_threads_too(self):
+        src, nices = RealSource(), {400: 0, 401: 12}
+        one = replace(proc(400, "player"), uid=src.uid)
+        with mock.patch.object(src, "again", lambda: [one]), mock.patch("src.linux.os.listdir", lambda _: ["400", "401"]), \
+                mock.patch("src.linux.os.getpriority", lambda _, tid: nices[tid]), mock.patch("src.linux.os.setpriority", lambda _, tid, to: nices.update({tid: to})):
+            src.slow(one, True)
+            self.assertEqual(src.undo(one, "slow"), "sudo renice -n 0 -p $(ls /proc/400/task); sudo renice -n 12 -p 401")
+
+    def test_network_that_was_only_busy(self):
+        src = RealSource()
+        src.metered = True
+        with mock.patch("src.linux.flows", return_value={}):
+            src._read_net([])
+        with mock.patch("src.linux.flows", side_effect=OSError), mock.patch("src.linux.time.monotonic", return_value=time.monotonic() + 5):
+            src._read_net([])
+        self.assertTrue(src.metered)
+        src = RealSource()                                       # It never worked here
+        src.metered = True
+        with mock.patch("src.linux.flows", side_effect=OSError):
+            src._read_net([])
+        self.assertFalse(src.metered)
+
     def test_slow_goes_back_to_its_own_nice(self):
         src = RealSource()
         src.me = 0

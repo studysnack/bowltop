@@ -18,12 +18,15 @@ LANGS = tuple(sorted({"en", *(p.stem for p in LOCALES.glob("*.json"))}))        
 
 def asked(args: list[str], env) -> str:
     """The language the user picked: --lang en, --lang=en, BOWLTOP_LANG=en. Constants need it already, so this looks before argparse does."""
+    found = ""
     for i, arg in enumerate(args):
-        if arg == "--lang" and i + 1 < len(args):
-            return args[i + 1]
-        if arg.startswith("--lang="):
-            return arg[7:]
-    return env.get("BOWLTOP_LANG", "")
+        if arg == "--":
+            break
+        if arg == "--lang" and i + 1 < len(args):                # The last one counts, as it does for argparse: the first may come from an alias
+            found = args[i + 1]
+        elif arg.startswith("--lang="):
+            found = arg[7:]
+    return found or env.get("BOWLTOP_LANG", "")
 
 
 def system(env) -> str:

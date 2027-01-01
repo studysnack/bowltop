@@ -112,6 +112,46 @@ class Reading(unittest.TestCase):
         got = parse_ps(" 12  1 12 501 2048 1.0 31 ?? S Thu Dec 24 00:39:16 2026 evil\x1b[2Jname\x07\n")
         self.assertNotIn("\x1b", got[0].name + got[0].path + got[0].app)
 
+    def test_words_of_a_command(self):
+        from src.procs import apart, phrase
+        for words in (["python3", "/a b/train it.py", "--x=1"], ["a"], ["node", "it's", ""]):
+            self.assertEqual(apart(phrase(list(words))), words if words[-1] else words[:-1])
+        self.assertEqual(phrase(["title: of its own", "", ""]), "title: of its own")
+        self.assertEqual(apart("sh 'cut off he"), ["sh", "'cut", "off", "he"])
+
+    @unittest.skipIf(WINDOWS, "맥과 리눅스")
+    def test_a_script_in_a_folder_with_spaces(self):
+        with tempfile.TemporaryDirectory() as home:
+            script = Path(home) / "my shop" / "train it.py"
+            script.parent.mkdir()
+            script.write_text("print(1, flush=True); import time; time.sleep(60)")
+            child = subprocess.Popen([sys.executable, str(script)], stdout=subprocess.PIPE)
+            try:
+                child.stdout.readline()
+                me = RealSource()
+                me.me = 0
+                self.assertEqual(next(p for p in me.sample().procs if p.pid == child.pid).task, "train it.py")
+            finally:
+                child.kill()
+                child.communicate()
+
+    @unittest.skipUnless(sys.platform == "darwin", "macOS에서만")
+    def test_slow_answers_are_asked_again_soon(self):
+        """It had just worked, so it was only busy. What it said before is no longer true."""
+        src = RealSource()
+        for read, known, at in ((src._read_ports, "ports", "ports_at"), (src._read_holds, "holds", "holds_at")):
+            for was, soon in (({5: (3000,)}, True), ({}, False)):
+                setattr(src, known, was)
+                setattr(src, at, float("-inf"))
+                with mock.patch("src.mac.subprocess.run", side_effect=subprocess.TimeoutExpired("x", 4)):
+                    read()
+                self.assertEqual((getattr(src, known), getattr(src, at) - time.monotonic() < 60), ({}, soon), known)
+
+    def test_the_language_picked_last(self):
+        from src.lang import asked
+        for args, want in ((["--lang", "ko", "--lang", "en"], "en"), (["--lang=en", "--lang=ko"], "ko"), (["--lang", "ko", "--", "--lang", "en"], "ko"), ([], "fr")):
+            self.assertEqual(asked(args, {"BOWLTOP_LANG": "fr"}), want, args)
+
     def test_real(self):
         sample = RealSource().sample()
         me = [p for p in sample.procs if p.pid == os.getpid()]
@@ -198,6 +238,22 @@ class HowMuchIsLeft(unittest.TestCase):
             self.assertEqual(left(now, one), [None])
             os.utime(pages[0], (now + 1, now + 1))                                      # Now it has written something itself
             self.assertEqual(left(now + 2, one), [90.0])
+
+    def test_codex_when_two_were_there_before_us(self):
+        """One of the two has ended, and which of the records is whose can't be told."""
+        from src.usage import Codex
+        now = time.time()
+        with tempfile.TemporaryDirectory() as home:
+            pages = [self.record(home, name, "/a", self.count(used)) for name, used in (("old", 32000), ("new", 112000))]
+            for page, ago in zip(pages, (20, 10)):
+                os.utime(page, (now - ago, now - ago))
+            codex, one = Codex(Path(home)), (1, "/a", now - 99)
+            left = lambda at: [u.left for u in codex.read([one], at).values()]
+            self.assertEqual([left(now), left(now + 1)], [[None], [None]])
+            os.utime(pages[0], (now + 2, now + 2))
+            self.assertEqual(left(now + 3), [90.0])
+            late = Codex(Path(home)).read([(1, "/a", now - 15)], now + 3)                # An older record is from before this one started
+            self.assertEqual([u.left for u in late.values()], [None])
 
     def test_words(self):
         from src.usage import Usage

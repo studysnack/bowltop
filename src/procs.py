@@ -215,6 +215,21 @@ TRAY = re.compile(r"\bbow(?:l|ltop)(?:\.py|\.exe)?[\"']?\s+--bar stay\s*$")     
 NPM = re.compile(r"(npm|npx|pnpm|yarn)(?:-cli)?(?:\.c?js)?")
 
 
+def phrase(parts: list[str]) -> str:
+    """The words of a command as one text, quoted where that is needed to tell them apart."""
+    while parts and not parts[-1]:
+        parts = parts[:-1]
+    return shlex.join(parts) if len(parts) > 1 else "".join(parts)        # A single word is often a title the program wrote over itself
+
+
+def apart(text: str) -> list[str]:
+    """And back into words."""
+    try:
+        return shlex.split(text)
+    except ValueError:                                         # It was so long that it got cut inside quotes
+        return text.split()
+
+
 def task_of(name: str, args: str | list[str]) -> str:
     """python3 train.py --lr 3 → train.py. Empty if unknown."""
     name = re.sub(r"\.exe$", "", name)                          # npm installs bun under that name on Linux too
@@ -409,6 +424,7 @@ class RealSource:
     def __init__(self) -> None:
         self.me = os.getpid()
         self.commands: dict[tuple, str] = {}
+        self.altered: set[tuple] = set()                       # Whose command holds line breaks and the like, which are not shown as they are
         self.desks: dict[tuple, tuple[str, float]] = {}        # The folder an AI works in, and when to ask again
         self.gauges = Gauges()
         self.ports: dict[int, tuple] = {}
@@ -550,9 +566,12 @@ class RealSource:
         new = {p.pid: (p.key, p.path) for p in procs if (p.key, p.path) not in self.commands}
         here = {(p.key, p.path) for p in procs}
         self.commands = {k: v for k, v in self.commands.items() if k in here}
+        self.altered &= {key for key, _ in here}
         for pid, args in (self.spoken(new) if new else {}).items():
             if pid in new:
                 self.commands[new[pid]] = clean(args.strip())[:LONG_ARGS]
+                if not args.strip().isprintable():             # What is on screen isn't the command itself
+                    self.altered.add(new[pid][0])
 
     def folder(self, proc: Proc) -> str:
         return self.folder_at(proc.pid) if proc.uid == self.uid else ""
@@ -670,6 +689,18 @@ def descendants(procs: list[Proc], pid: int) -> list[Proc]:
     return out
 
 
+def unslow(source, slowed: list[Proc], brood: dict, procs: list[Proc]) -> list[Proc]:
+    """Puts these back to full speed. If one has ended, what was slowed along with it may still be there. Returns the ones that stay slow."""
+    here = {p.key: p for p in procs}
+
+    def back(p: Proc, under: list[Proc]) -> list[Proc]:
+        problem = source.slow(p, False)
+        if problem != tr("It's already gone"):
+            return [p] if problem else []
+        return [q for kid in under if kid.ppid == p.pid for q in back(kid, under)]
+    return [q for p in slowed for q in back(p, [here[k] for k in brood.get(p.key, ()) if k in here])]
+
+
 class DemoSource:
     """Fake processes. Catching them does nothing."""
 
@@ -775,6 +806,8 @@ class DemoSource:
         reason = self.protected(proc, self.procs)
         if reason:
             return reason
+        if all(p.key != proc.key for p in self.procs):
+            return tr("It's already gone")
         family = {proc.pid} | {p.pid for p in descendants(self.procs, proc.pid)}
         self.procs = [replace(p, slow=on) if p.pid in family else p for p in self.procs]
         return None

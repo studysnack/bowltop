@@ -10,7 +10,7 @@ import time
 from functools import lru_cache
 
 from .lang import tr
-from .procs import AWAKE, MIC, SOUND, Proc, clean, mark_orphans, names
+from .procs import AWAKE, MIC, RUNNERS, SOUND, Proc, apart, clean, mark_orphans, names, phrase
 from .unix import UnixSource
 
 GAP = 3                        # How long network use is measured over (seconds)
@@ -298,7 +298,14 @@ class MacSource(UnixSource):
         except (OSError, subprocess.SubprocessError):
             return {}                                          # Read it again next time
         lines = (line.strip().partition(" ") for line in out.splitlines())
-        return {int(pid): args for pid, _, args in lines if pid.isdigit()}
+        said = {int(pid): args for pid, _, args in lines if pid.isdigit()}
+        for pid in said.keys() & new.keys():                   # ps puts only spaces between the words, so a script in a folder with spaces would lose its name
+            if RUNNERS.match(new[pid][1].rsplit("/", 1)[-1].lstrip("-")) and (whole := phrase(self.argv(pid))):
+                said[pid] = whole
+        return said
+
+    def words(self, args: str) -> list[str]:
+        return apart(args)
 
     def argv(self, pid: int) -> list[str]:
         """ps joins the words with spaces, so ask the kernel instead (KERN_PROCARGS2). The order is count, executable, zeros, words, environment variables.
@@ -313,6 +320,11 @@ class MacSource(UnixSource):
             return []
         return [word.decode("utf-8", "replace") for word in said[4 + (end - 4) // 8 * 8 + 8:].split(b"\0")[:many]]
 
+    @staticmethod
+    def later(now: float, known: dict) -> tuple[float, dict]:
+        """When to try again after something was missing or slow, and what to show until then. Only busy if it has just worked, so soon. Otherwise a long while, because asking costs something."""
+        return now + (30 if known else 300), {}
+
     def _read_ports(self) -> None:
         now = time.monotonic()
         if now < self.ports_at:
@@ -322,7 +334,7 @@ class MacSource(UnixSource):
             out = subprocess.run(["lsof", "-b", "-w", "-nP", "-a", "-u", str(self.uid), "-iTCP", "-sTCP:LISTEN", "-F", "pn"],
                                  capture_output=True, timeout=4, stdin=subprocess.DEVNULL).stdout.decode("utf-8", "replace")
         except (OSError, subprocess.SubprocessError):
-            self.ports_at = now + 300                          # If it's missing or slow, wait a long while before trying again
+            self.ports_at, self.ports = self.later(now, self.ports)
             return
         self.ports = parse_ports(out)
 
@@ -334,7 +346,7 @@ class MacSource(UnixSource):
         try:
             out = subprocess.run(["pmset", "-g", "assertions"], capture_output=True, timeout=4, stdin=subprocess.DEVNULL).stdout
         except (OSError, subprocess.SubprocessError):
-            self.holds_at = now + 300
+            self.holds_at, self.holds = self.later(now, self.holds)
             return
         self.holds = parse_holds(out.decode("utf-8", "replace"))
 

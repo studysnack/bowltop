@@ -266,7 +266,7 @@ def windows_of() -> dict[int, list[int]]:
             user.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
             found.setdefault(pid.value, []).append(hwnd)
         return True
-    user.EnumWindows(ENUM(see), 0)
+    check(user.EnumWindows(ENUM(see), 0))                       # With half of the list, something with a window would be killed without being asked
     return found
 
 
@@ -339,7 +339,7 @@ class WindowsSource(RealSource):
         self.widowed: set[tuple] = set()                       # Its parent ended first
         self.held: set[tuple] = set()                          # What was paused here
         self.classes: dict[tuple, int] = {}                    # The original priority of what was slowed here
-        self.mine = owner_of(kernel.GetCurrentProcess())
+        self.mine = owner_of(kernel.GetCurrentProcess()) or None        # Never the same as one that can't be told
         self.flow, self.metered = Pace(), False
         self.senses: dict[str, object] = {}                    # The graphics chip and sound
         self.numb: dict[str, float] = {}                       # When to ask again after one failed
@@ -403,8 +403,10 @@ class WindowsSource(RealSource):
     def mark(self, procs: list[Proc]) -> list[Proc]:
         """On Windows healthy apps often outlive their parent. Only shells and scripts left without a window count as orphans."""
         lost = {p.pid for p in procs if p.key in self.widowed and p.uid == self.uid and not p.system and not MSYS.search(p.path) and (p.name.lower() in SHELLS or RUNNERS.match(p.name))}
-        if lost:
-            lost -= windows_of().keys()
+        try:
+            lost = lost and lost - windows_of().keys()
+        except OSError:                                        # Then nobody is called an orphan
+            lost = set()
         return [replace(p, orphan=True) if p.pid in lost else p for p in procs]
 
     def spoken(self, new: dict[int, tuple]) -> dict[int, str]:
@@ -525,10 +527,14 @@ class WindowsSource(RealSource):
                     kernel.SetProcessInformation(w.HANDLE(handle), 4, quiet, ctypes.sizeof(quiet))
                 except AttributeError:                             # Not in old Windows
                     pass
+                if not on:
+                    self.classes.pop(now.key, None)            # It may have another one by the next time
         return self._with_kin(proc, move, on)
 
     def command(self, proc: Proc) -> str:
         """Windows commands arrive with their quotes. PowerShell gives another meaning to things like ; outside quotes, and to $ and ` anywhere."""
+        if proc.key in self.altered:
+            return ""
         path, text = proc.path.replace("/", "\\"), proc.args
         for head in (path, re.sub(r"\.exe$", "", path, flags=re.I)):       # A path with spaces written without quotes. Windows runs it, with or without .exe
             if not text or " " in head and text.replace("/", "\\").casefold().startswith(head.casefold()) and text[len(head):][:1] in ("", " ", "\t"):

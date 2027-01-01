@@ -6,7 +6,6 @@ import json
 import os
 import re
 import select
-import shlex
 import shutil
 import socket
 import struct
@@ -15,7 +14,7 @@ import time
 from dataclasses import replace
 
 from .lang import tr
-from .procs import AWAKE, MIC, SOUND, Pace, Proc, clean, kept, mark_orphans, names
+from .procs import AWAKE, MIC, SOUND, Pace, Proc, apart, clean, kept, mark_orphans, names, phrase
 from .unix import UnixSource
 
 HERTZ, PAGE = os.sysconf("SC_CLK_TCK"), os.sysconf("SC_PAGE_SIZE")
@@ -284,7 +283,8 @@ class LinuxSource(UnixSource):
                     path = clean(re.sub(r" \(deleted\)$", "", os.readlink(f"/proc/{pid}/exe")))
                 except OSError:
                     path = ""                                  # Someone else's, or a zombie
-            paths[at] = path
+            if path or uid != self.uid:                        # One of the user's may only not be ready yet, and the path tells whether the system needs it
+                paths[at] = path
             name, app = call(clean(comm), path)
             out.append(Proc(int(pid), int(f[1]), uid, max(0, whole - shared) * PAGE // 1024, 0.0, f[0].decode() + "s" * (f[3] == pid.encode()), start,
                             path or name, name, app, int(f[2]), slow=int(f[16]) >= GENTLE, tty="" if f[4] == b"0" else f[4].decode(),
@@ -315,17 +315,11 @@ class LinuxSource(UnixSource):
     def spoken(self, new: dict[int, tuple]) -> dict[int, str]:
         out = {}
         for pid in new:
-            parts = self.argv(pid)
-            while parts and not parts[-1]:
-                parts.pop()
-            out[pid] = shlex.join(parts) if len(parts) > 1 else "".join(parts)        # A single word is often a title the program wrote over itself
+            out[pid] = phrase(self.argv(pid))
         return out
 
     def words(self, args: str) -> list[str]:
-        try:
-            return shlex.split(args)
-        except ValueError:                                     # It was so long that it got cut inside quotes
-            return args.split()
+        return apart(args)
 
     def watch_net(self) -> None:
         self.metered, self.udp = True, Udp()
@@ -437,8 +431,8 @@ class LinuxSource(UnixSource):
             return
         try:
             self.flowed = flows(self.uid)
-        except (OSError, AttributeError, struct.error):        # An old kernel, or a sandbox that doesn't let us ask
-            self.metered, self.rates = False, {}
+        except (OSError, AttributeError, struct.error):        # An old kernel, or a sandbox that doesn't let us ask. If it worked before, it was only busy
+            self.metered, self.flowed, self.flowed_at, self.rates = self.flowed_at > 0, None, now + 30, {}
             return
         gap, self.flowed_at = now - self.flowed_at, now
         if before is None:
@@ -584,7 +578,10 @@ class LinuxSource(UnixSource):
     def undo(self, proc: Proc, what: str) -> str:
         if what == "freeze":
             return f"kill -CONT {proc.pid}"
-        base, homes = self.nices.get(proc.key, 0), {}
+        base, homes, odd = self.nices.get(proc.key, 0), {}, {}
         for p in self.slowed_kin(proc):
             homes.setdefault(self.nices.get(p.key, base), []).append(f"$(ls /proc/{p.pid}/task)")        # renice -p changes only one thread, so name them all
-        return "; ".join(f"sudo renice -n {nice} -p {' '.join(tasks)}" for nice, tasks in homes.items())
+            for tid, nice in self.strands.get(p.key, {}).items():
+                if nice != self.nices.get(p.key, base):
+                    odd.setdefault(nice, []).append(str(tid))     # Threads that had a nice of their own. They come after the rest
+        return "; ".join(f"sudo renice -n {nice} -p {' '.join(tasks)}" for nice, tasks in [*homes.items(), *odd.items()])

@@ -65,6 +65,7 @@ class Windows(unittest.TestCase):
         self.assertIsNone(self.src.slow(p, False))
         self.assertFalse(self.find(busy).slow)
         self.assertIsNone(self.src.freeze(p, True))
+        time.sleep(0.4)                                          # Right after the last look it isn't measured again, and what it did before would count
         self.find(busy)
         time.sleep(1)
         still = self.find(busy)
@@ -219,6 +220,27 @@ class Windows(unittest.TestCase):
         self.assertIn(f"{busy.pid}", self.src.undo(p, "slow"))
         self.assertIsNone(other.freeze(seen, False))
         self.assertIsNone(other.slow(seen, False))
+
+    def test_windows_that_cannot_be_listed(self):
+        """Then nobody is called an orphan, or killed as if it had no window."""
+        from src import windows
+        with mock.patch.object(windows, "user", mock.Mock(EnumWindows=mock.Mock(return_value=0))), self.assertRaises(OSError):
+            windows.windows_of()
+        lost = replace(proc(900, "node", ppid=0), uid=self.src.uid)
+        self.src.widowed = {lost.key}
+        for answer, orphan in ((OSError(), False), ([{}], True), ([{900: [1]}], False)):
+            with mock.patch.object(windows, "windows_of", side_effect=answer):
+                self.assertEqual(self.src.mark([lost])[0].orphan, orphan)
+
+    def test_a_command_changed_for_the_screen(self):
+        src = self.src
+        one = replace(proc(900, "node", path="C:/node.exe"), uid=src.uid)
+        for said, kept in (("node.exe a\nb", False), ("node.exe ab", True)):
+            src.commands.clear()
+            src.altered.clear()
+            with mock.patch.object(src, "spoken", lambda new: {900: said}):
+                src._read_commands([one])
+            self.assertEqual(bool(src.command(replace(one, args=src.commands[one.key, one.path]))), kept, said)
 
     def test_orphans(self):
         """Only a script whose parent ended first is an orphan. This test isn't."""

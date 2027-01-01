@@ -144,14 +144,18 @@ class Codex:
                     if s.st_mtime >= since:
                         files.append((s.st_mtime, s.st_size, path))
         files.sort(reverse=True)
-        out, shared = {}, Counter(flat(where) for _, where, _ in desks)
-        self.mixed = {where: float("inf") if many > 1 else min(now, self.mixed[where]) for where, many in shared.items() if many > 1 or where in self.mixed}        # Of two, one has left. What was written before then may be the other's
+        out, shared = {}, Counter(flat(where) for _, where, _ in desks if where)
+        births = {flat(where): min(born for _, other, born in desks if flat(other) == flat(where)) for _, where, _ in desks if where}
+        written = Counter(where for at, _, path in files if at >= births.get(where := self.place(path), float("inf")))
+        for where, many in shared.items():                      # Of two, one has left. What was written before then may be the other's. Two may have been there before we came, too
+            known = self.mixed.get(where, now if written[where] > 1 else 0.0)
+            self.mixed[where] = float("inf") if many > 1 else min(now, known)
         for pid, where, born in desks:
             path = next(((at, big, path) for at, big, path in files if at >= born and where and self.place(path) == flat(where)), None)
             if not path:
                 continue
             seen = self.count(path[2], (path[1], path[0]))
-            alone = shared[flat(where)] == 1 and path[0] > self.mixed.get(flat(where), 0)
+            alone = shared[flat(where)] == 1 and path[0] > self.mixed[flat(where)]
             it = Usage(self.left(seen) if alone else None, self.limits(seen, now))
             if it != Usage():
                 out[pid] = it
