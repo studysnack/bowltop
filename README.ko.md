@@ -126,7 +126,7 @@ python3 bowltop.py --demo
 <td align="center" width="25%"><img src="pictures/fish/slow.gif" width="130" alt="거북이"><br><b>느리게</b><br>우선순위를 낮춰 도는 중</td>
 <td align="center" width="25%"><img src="pictures/fish/waiting.gif" width="130" alt="복어"><br><b>기다림</b><br>대개 디스크</td>
 <td align="center" width="25%"><img src="pictures/fish/zombie.gif" width="130" alt="물고기 뼈"><br><b>좀비</b><br>끝났는데 치워지지 않음</td>
-<td align="center" width="25%"><img src="pictures/fish/awake.gif" width="130" alt="커피잔을 둔 물고기"><br><b>절전 막는 중</b><br>맥이 잠들지 않게 함</td>
+<td align="center" width="25%"><img src="pictures/fish/awake.gif" width="130" alt="커피잔을 둔 물고기"><br><b>절전 막는 중</b><br>컴퓨터가 잠들지 않게 함</td>
 </tr>
 </table>
 

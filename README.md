@@ -126,7 +126,7 @@ python3 bowltop.py --demo
 <td align="center" width="25%"><img src="pictures/fish/slow.gif" width="130" alt="turtle"><br><b>Slowed down</b><br>Runs in the background</td>
 <td align="center" width="25%"><img src="pictures/fish/waiting.gif" width="130" alt="puffer fish"><br><b>Waiting</b><br>Most likely on the disk</td>
 <td align="center" width="25%"><img src="pictures/fish/zombie.gif" width="130" alt="fish bones"><br><b>Zombie</b><br>Ended, but not cleaned up</td>
-<td align="center" width="25%"><img src="pictures/fish/awake.gif" width="130" alt="fish with a cup of coffee"><br><b>Awake</b><br>Keeps your Mac from sleeping</td>
+<td align="center" width="25%"><img src="pictures/fish/awake.gif" width="130" alt="fish with a cup of coffee"><br><b>Awake</b><br>Keeps the computer from sleeping</td>
 </tr>
 </table>
 
