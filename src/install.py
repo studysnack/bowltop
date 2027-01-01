@@ -128,6 +128,12 @@ def calling(who: str, made: Path) -> str:
     return path if plain(path) else f'"{path}"'
 
 
+def ours(command: str) -> bool:
+    """Whether this is what calling wrote: the aquarium alone, maybe with a language. A script of the user's own that only uses it isn't."""
+    one = re.fullmatch(r"""((?:'[^']*'|"[^"]*"|[^\s;&|<>'"])+)(?: \w+)?""", command)
+    return bool(one and re.search(r"[/\\]bowltop-line(?:\.exe)?$", re.sub("['\"]", "", one[1])))
+
+
 def line(who: str, how: str, again: bool = True) -> int:
     """Puts a two-line aquarium in an AI's status line (on) or takes it out (off). Another status line already there is left alone."""
     if os.path.expanduser("~") == "~":
@@ -147,11 +153,11 @@ def line(who: str, how: str, again: bool = True) -> int:
     except (OSError, ValueError, AttributeError):
         print(tr("Couldn't read the settings file, so it was left alone: {page}", page=page), file=sys.stderr)
         return 1
-    ours = isinstance(now, dict) and "bowltop-line" in str(now.get("command"))
-    if how == "off" and not ours:
+    mine = isinstance(now, dict) and ours(str(now.get("command")))
+    if how == "off" and not mine:
         print(tr("There's no aquarium in the status line"))
         return 0
-    if now and not ours:
+    if now and not mine:
         print(tr("You already have another status line, so it was left alone. Remove statusLine from {page} and try again", page=page), file=sys.stderr)
         return 1
     if how == "off":
@@ -181,7 +187,7 @@ def line(who: str, how: str, again: bool = True) -> int:
         if page.exists():
             shutil.copymode(page, rough)
         rough.replace(page)
-    except OSError:                                             # Such as settings kept in a read-only folder by Nix
+    except (OSError, ValueError):                               # Such as settings kept in a read-only folder by Nix, or half a letter in them, which can't be written
         try:
             rough.unlink(missing_ok=True)                       # It may hold secrets
         except OSError:

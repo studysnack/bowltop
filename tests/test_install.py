@@ -340,6 +340,21 @@ class StatusLine(unittest.TestCase):
             finally:
                 end(kid)
 
+    @unittest.skipUnless(SHELL, "셸이 있어야 한다")
+    def test_a_long_korean_name(self):
+        """It is cut between letters, or the time behind it would be lost."""
+        room = Path(self.folder.name) / "long"
+        (room / "shell-snapshots").mkdir(parents=True)
+        (room / "shell-snapshots" / "x.sh").write_text("")
+        for name in ("가" * 17, "a" + "가" * 17, "ab" + "가" * 30):
+            (room / f"{name}.py").write_text("import time; time.sleep(60)", "utf-8")
+            kid = subprocess.Popen([SHELL, "-c", f"source {shlex.quote(room.as_posix())}/shell-snapshots/x.sh; {shlex.join([sys.executable, str(room / f'{name}.py')])}; true"], start_new_session=True)
+            try:
+                time.sleep(3 if WINDOWS else 1)
+                self.assertRegex(self.words(pid=os.getpid(), cols=160)[1], r"^a?b?가{15,16} \d초$", name)
+            finally:
+                end(kid)
+
     @unittest.skipIf(WINDOWS or not CC, "거의 모든 윈도우에는 컴파일러가 없다")
     def test_rebuilds_only_when_the_source_changed(self):
         """Writes nothing into the install folder, and judges by contents, not file times."""
@@ -484,6 +499,14 @@ class StatusLine(unittest.TestCase):
             self.assertEqual((page.is_symlink(), real.stat().st_mode & 0o777), (True, 0o600))
             self.assertEqual({k: v for k, v in json.loads(real.read_text()).items() if k != "statusLine"}, old)
             self.assertEqual((install.line("claude", "off"), json.loads(real.read_text())), (0, old))
+            for command in ("~/my-bowltop-line-wrapper.sh", "sh status.sh; '/x y/bowltop-line' en", "/x/bowltop-line en | head -1", "cat ~/bowltop-line.txt"):       # One of their own that only uses ours isn't ours to change
+                real.write_text(text := json.dumps({"statusLine": {"type": "command", "command": command}}))
+                self.assertEqual((install.line("claude", "on"), install.line("claude", "off"), real.read_text()), (1, 0, text))
+            for command in ("'/x y/bowltop-line' en", "/x/bowltop-line", "~/AppData/Local/bowltop/bowltop-line.exe ko", '"C:\\\\x y\\\\bowltop-line.exe" en', "'/it'\"'\"'s/bowltop-line'"):
+                real.write_text(json.dumps({"statusLine": {"type": "command", "command": command}}))
+                self.assertEqual((install.line("claude", "off"), json.loads(real.read_text())), (0, {}), command)
+            real.write_text(text := '{"a": "\\ud800"}')             # Half a letter, which can't be written back
+            self.assertEqual((install.line("claude", "on"), real.read_text(), sorted(p.name for p in Path(home).iterdir())), (1, text, sorted([page.name, real.name])))
             for text in ('{"statusLine": {"type": "command", "command": "내것.sh"}}', "{망가짐", "[]"):       # Someone else's, and unreadable ones, stay as they are
                 real.write_text(text)
                 self.assertEqual((install.line("claude", "on"), real.read_text()), (1, text))

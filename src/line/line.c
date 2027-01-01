@@ -135,6 +135,14 @@ static bool is_shell(const char *s) { return one_of(s, " sh bash zsh dash fish k
 static bool is_power(const char *s) { return one_of(s, " powershell pwsh cmd "); }        // Their options look nothing like those of the others
 static bool is_window(const char *s) { return one_of(s, " conhost openconsole "); }        // The window of a command on Windows, not the command
 
+/// Drops a last letter that was cut in the middle. What follows a broken one isn't shown
+static void whole(char *s) {
+    size_t n = strlen(s), at = n;
+    while (at && (s[at - 1] & 0xC0) == 0x80) at--;
+    unsigned char c = at ? (unsigned char)s[at - 1] : 0;
+    if (c >= 0xC0 && n - at + 1 < (c < 0xE0 ? 2u : c < 0xF0 ? 3u : 4u)) s[at - 1] = 0;
+}
+
 static char args[1 << 20];
 
 /// A name people recognize. python3 train.py becomes train.py. Empty for a shell
@@ -157,6 +165,7 @@ static void title(int pid, char *out, size_t room) {
         break;
     }
     snprintf(out, room, "%s", said);
+    whole(out);
     for (; *out; out++) if ((unsigned char)*out < 32 || *out == 127) *out = ' ';
 }
 
@@ -496,6 +505,7 @@ int main(int argc, char **argv) {
     if (lead) {
         span(now - lead->start, took, sizeof took);
         snprintf(name, sizeof name, "%.48s", *lead->name ? lead->name : tr("command"));
+        whole(name);
         if (lead->port) snprintf(text, sizeof text, "%s :%d", name, lead->port);
         else snprintf(text, sizeof text, "%s %s", name, took);
         int rest = say(lead->port ? SHELL : heat(lead->cpu), text, room);
@@ -503,6 +513,7 @@ int main(int argc, char **argv) {
             const Fish *a = &t.some[k];
             if (!a->seen || a == lead) continue;
             snprintf(name, sizeof name, "%.48s", *a->name ? a->name : tr("command"));
+            whole(name);
             if (a->port) snprintf(text, sizeof text, " · %s :%d", name, a->port);
             else snprintf(text, sizeof text, " · %s", name);
             rest = say(FAINT, text, rest);
