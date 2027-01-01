@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.1.9
+
+- Windows shows the power of each program, as in `~40W`. It is a guess: Windows 11 tells what the whole processor draws, and bowltop splits it by CPU use. Nothing is shown where the processor doesn't tell, as in a virtual machine
+- On Windows, `bowltop --awake` shows what keeps the computer awake, with a cup of coffee. Windows tells only administrators, so it asks once and adds a scheduled task that runs `powercfg /requests` and nothing else. bowltop itself gets no rights. `bowltop --awake off` takes it out
+- The AI status line shows the lowest port of a server, as the big aquarium does. It used to show whichever came first, often a temporary one, and a program with only a temporary port was drawn as a server
+- The AI status line no longer cuts off when a limit ends or the time behind a long Korean name, and names scripts that a shell runs with `exec`
+- `--line` no longer loses a setting that the AI wrote while the small aquarium was being built, and leaves a status line of your own alone even if it uses `bowltop-line`
+- The context of a Codex session that has ended is no longer shown as that of another in the same folder
+- A question is answered with a single key only. Several keys arriving at once, as from a Korean keyboard, could answer it by accident
+- Keys in `w` and `x` act only on what the list points at. With nothing there, they used to go to the fish picked before
+- A key cut in two on a slow connection is put together again, and no longer counts as several keys
+- What you slowed down goes back to full speed even if the program above it has ended, and each goes back to exactly the speed it had. The same goes for the menu bar and the tray
+- Force kill is offered only for what was asked to quit before, and the menu bar and the tray close only the server that the menu showed
+- On Windows, a paused program with a window is asked to close. It used to be killed at once
+- On a Mac, a script in a folder with spaces in its name is called by its own name
+- `c` refuses to copy a command that had to be changed to fit the screen
+- Killing more from `x` while the first ones are still closing no longer forgets the first ones
+- On a Mac, a slow or failed answer from the system no longer looks as if everything had ended
+- Narrow windows keep names readable in `w` and `r`, and when you pick a fish
+
 ## 0.1.8
 
 - Typing with the Korean keyboard on no longer breaks the screen. The letter being put together used to be drawn over the fish, wherever the hidden cursor was. Now it shows in an empty place at the bottom, or where you type
