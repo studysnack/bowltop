@@ -174,6 +174,7 @@ class Windows(unittest.TestCase):
         """A server has neither. Then nothing is shown, and it is asked again only a minute later."""
         self.src.sample()
         self.src.senses_at = 0
+        self.src.stays = True
         self.src.sample()
         self.assertEqual(set(self.src.senses) | set(self.src.numb), {"chip", "ears", "meter", "vigil"})
         broken = mock.Mock(side_effect=[OSError, mock.Mock(read=lambda: {7: 1.0})])

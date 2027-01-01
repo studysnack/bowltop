@@ -375,7 +375,7 @@ class WindowsSource(RealSource):
         self.held: set[tuple] = set()                          # What was paused here
         self.classes: dict[tuple, int] = {}                    # The original priority of what was slowed here
         self.mine = owner_of(kernel.GetCurrentProcess()) or None        # Never the same as one that can't be told
-        self.flow, self.metered = Pace(), False
+        self.flow, self.metered, self.stays = Pace(), False, False
         self.senses: dict[str, object] = {}                    # The graphics chip and sound
         self.numb: dict[str, float] = {}                       # When to ask again after one failed
         self.senses_at = float("-inf")
@@ -460,7 +460,7 @@ class WindowsSource(RealSource):
         return split(args)
 
     def watch_net(self) -> None:
-        self.metered = carried(kernel.GetCurrentProcess()) is not None
+        self.metered, self.stays = carried(kernel.GetCurrentProcess()) is not None, True
 
     def close(self) -> None:
         for name in ("chip", "meter"):
@@ -502,7 +502,7 @@ class WindowsSource(RealSource):
             self.senses_at = now + 1
             self.gpu = self._sense("chip", Chip, {})
             playing, recording = self._sense("ears", Ears, (set(), set()))
-            awake = self.awake(procs, self._sense("vigil", Vigil, set()))
+            awake = self.awake(procs, self._sense("vigil", Vigil, set()) if self.stays else set())        # The tray shows no coffee, so it doesn't ask
             self.holds = {pid: (*([MIC] if pid in recording else ()), *([SOUND] if pid in playing else ()), *([AWAKE] if pid in awake else ())) for pid in playing | recording | awake}
             self.watts = self.bill(self._sense("meter", Meter, 0.0), {p.key: p.cpu / 100 for p in procs})
         if now < self.ports_at:

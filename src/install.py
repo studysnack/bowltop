@@ -239,19 +239,21 @@ def allowing(folder: str, sid: str) -> str:
     """What is run with admin rights to turn --awake on. The task belongs to the system and runs Windows' own powercfg and nothing of ours, and its folder is one only administrators can write to.
     So nobody gains anything by changing what the user can change. The user may only start it."""
     ask = f'/d /c ""%SystemRoot%\\System32\\powercfg.exe" /requests > "{folder}\\new.txt" & move /y "{folder}\\new.txt" "{folder}\\requests.txt""'        # In one go, so half an answer is never read
-    return "; ".join(("$ErrorActionPreference = 'Stop'", f"New-Item -ItemType Directory -Force -Path '{folder}' | Out-Null",
+    return "; ".join(("$ErrorActionPreference = 'Stop'",
                       f"$a = New-ScheduledTaskAction -Execute ($env:SystemRoot + '\\System32\\cmd.exe') -Argument '{ask}'",
                       "$p = New-ScheduledTaskPrincipal -UserId 'S-1-5-18' -RunLevel Highest",
                       "$s = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 1)",
                       f"Register-ScheduledTask -TaskName '{TASK}' -Action $a -Principal $p -Settings $s -Force | Out-Null",
                       "$t = New-Object -ComObject Schedule.Service", "$t.Connect()",
                       f"$t.GetFolder('\\').GetTask('{TASK}').SetSecurityDescriptor('O:BAG:SYD:P(A;;FA;;;BA)(A;;FA;;;SY)(A;;GRGX;;;{sid})', 0)",
+                      f"New-Item -ItemType Directory -Force -Path '{folder}' | Out-Null",       # Last, because it tells that all of the above worked
                       f"Start-ScheduledTask -TaskName '{TASK}'"))
 
 
 def forbidding(folder: str) -> str:
     """And off again."""
-    return f"Unregister-ScheduledTask -TaskName '{TASK}' -Confirm:$false -ErrorAction SilentlyContinue; Remove-Item -Recurse -Force -Path '{folder}' -ErrorAction Stop"
+    return (f"$ErrorActionPreference = 'Stop'; if (Get-ScheduledTask | Where-Object TaskName -eq '{TASK}') {{ Unregister-ScheduledTask -TaskName '{TASK}' -Confirm:$false }}; "
+            f"Remove-Item -Recurse -Force -Path '{folder}'")        # Only once the task is gone
 
 
 def awake(how: str) -> int:

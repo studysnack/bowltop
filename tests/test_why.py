@@ -196,6 +196,15 @@ class Insides(unittest.TestCase):
         self.assertEqual(senses.askers(said), {"/program files/my player/play it.exe", "/apps/zen.exe"})
         self.assertEqual(senses.askers("DISPLAY:\r\nNone.\r\n"), set())
 
+    def test_the_folder_tells_that_all_of_it_worked(self):
+        """Made last and removed last, so a step that fails halfway can be tried again."""
+        from src import install
+        on, off = install.allowing("X", "S-1-5-21-1"), install.forbidding("X")
+        self.assertLess(on.index("SetSecurityDescriptor"), on.index("New-Item"))
+        self.assertLess(on.index("New-Item"), on.index("Start-ScheduledTask"))
+        self.assertLess(off.index("Unregister-ScheduledTask"), off.index("Remove-Item"))
+        self.assertTrue(on.startswith("$ErrorActionPreference = 'Stop'") and off.startswith("$ErrorActionPreference = 'Stop'"))
+
     @unittest.skipIf(sys.platform == "win32", "윈도우가 아닌 곳")
     def test_only_windows_needs_to_be_asked(self):
         with mock.patch.object(sys, "argv", ["bowltop", "--awake"]), mock.patch.object(sys, "stderr", io.StringIO()) as told:
