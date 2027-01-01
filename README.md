@@ -252,7 +252,7 @@ On a Mac both `--line` and `--bar` need the Xcode command line tools the first t
 
 **How far it was tested**
 
-- **macOS**: bowltop is developed here and used every day, on an Apple M5 Mac with macOS 27, in the Mac's own Terminal. The tests pass on macOS 26 too. Not tried on an Intel Mac yet.
+- **macOS**: bowltop is developed here, on an Apple M5 Mac with macOS 27, in the Mac's own Terminal. The tests pass on macOS 26 too. Not tried on an Intel Mac yet.
 - **Linux**: the tests pass on Ubuntu. The real screen was seen on an Xfce desktop, in GNOME Terminal, Konsole and Xfce Terminal, and in Debian and Alpine containers. The tray was tried on GNOME, KDE Plasma and Xfce. All of these desktops ran on a virtual screen, not on a PC.
 - **Windows**: tried on a Windows 11 PC, in Windows Terminal and in the old console window, and so was the tray. The tests pass on Windows Server 2025 too.
 
